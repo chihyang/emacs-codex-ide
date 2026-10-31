@@ -52,14 +52,10 @@
   "Mode for inspecting one Codex agent session and its relationships."
   (setq-local revert-buffer-function #'codex-ide-agent-detail-refresh))
 
-(defun codex-ide-agent-detail--response-thread (response)
-  "Return thread metadata from a `thread/read' RESPONSE."
-  (or (alist-get 'thread response) response))
-
 (defun codex-ide-agent-detail--read-thread (session thread-id)
   "Read THREAD-ID metadata using query SESSION."
   (let ((thread
-         (codex-ide-agent-detail--response-thread
+         (codex-ide--thread-read-response-thread
           (codex-ide--read-thread session thread-id nil))))
     (unless (and (listp thread)
                  (equal (alist-get 'id thread) thread-id))

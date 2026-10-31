@@ -307,6 +307,10 @@ When FORCE-RELOAD is non-nil, ask app-server to bypass its skills cache."
    "thread/read"
    (codex-ide--thread-read-params thread-id include-turns)))
 
+(defun codex-ide--thread-read-response-thread (response)
+  "Return thread metadata from a `thread/read' RESPONSE."
+  (or (alist-get 'thread response) response))
+
 (defun codex-ide--list-skills (&optional session force-reload)
   "List available skills using SESSION.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."

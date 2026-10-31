@@ -18,6 +18,7 @@
 (require 'codex-ide-core)
 
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
+(autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
 (autoload 'codex-ide-session-buffer-list "codex-ide-session-buffer-list" nil t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
 (autoload 'codex-ide-loop-jump-or-create "codex-ide-loop" nil t)
@@ -41,6 +42,11 @@
     "Browse Codex sessions across all working directories.")
   "Default slash command entry for the global agents browser.")
 
+(defconst codex-ide-slash-command--subagents-entry
+  '("subagents" codex-ide-subagents
+    "Switch among this session's subagents.")
+  "Default slash command entry for switching among subagents.")
+
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
     ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
@@ -52,7 +58,8 @@
      "Set the model and reasoning effort for this session.")
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
-    ("sessions" codex-ide-status "Open the Codex session status buffer."))
+    ("sessions" codex-ide-status "Open the Codex session status buffer.")
+    ,codex-ide-slash-command--subagents-entry)
   "Slash command registry.
 
 Each entry is a list of the form (NAME COMMAND DESCRIPTION), where NAME is the
@@ -63,7 +70,7 @@ symbol, and DESCRIPTION is shown in completion annotations."
                        (string :tag "Description")))
   :group 'codex-ide-slash-command)
 
-(defun codex-ide-slash-command--ensure-core-loop-entry ()
+(defun codex-ide-slash-command--ensure-core-entries ()
   "Ensure newer core commands are present after reloading older defaults."
   (when (and (assoc "buffers" codex-ide-slash-commands)
              (assoc "diff" codex-ide-slash-commands)
@@ -75,9 +82,13 @@ symbol, and DESCRIPTION is shown in completion annotations."
     (unless (assoc "agents" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
-                    (list codex-ide-slash-command--agents-entry))))))
+                    (list codex-ide-slash-command--agents-entry))))
+    (unless (assoc "subagents" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--subagents-entry))))))
 
-(codex-ide-slash-command--ensure-core-loop-entry)
+(codex-ide-slash-command--ensure-core-entries)
 
 (defun codex-ide-slash-command--current-session ()
   "Return the current Codex session for a slash command."
