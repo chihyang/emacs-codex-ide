@@ -233,6 +233,51 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
                   (alist-get 'name skill))
            :test #'string=))
 
+(defun codex-ide-mention-read-skill (&optional session)
+  "Read a skill mention for SESSION using native minibuffer completion."
+  (setq session (or session (codex-ide-mention--current-session)))
+  (let ((names (codex-ide-mention--skill-names session)))
+    (if (null names)
+        (progn
+          (message "No skills available")
+          nil)
+      (let* ((table
+              (lambda (string predicate action)
+                (if (eq action 'metadata)
+                    `(metadata
+                      (category . codex-skill)
+                      (annotation-function
+                       . ,(lambda (name)
+                            (when-let* ((skill
+                                        (codex-ide-mention--skill-lookup
+                                         name session))
+                                       (description
+                                        (codex-ide-mention--skill-description
+                                         skill)))
+                              (concat "  " description)))))
+                  (complete-with-action action names string predicate))))
+             (name (completing-read "Mention skill: " table nil t))
+             (skill (codex-ide-mention--skill-lookup name session)))
+        (when-let* ((path (and skill (codex-ide-mention--skill-path skill))))
+          (list :sigil codex-ide-mention--skill-sigil
+                :kind 'skill
+                :name name
+                :path path))))))
+
+(defun codex-ide-mention-insert-skill (mention)
+  "Insert selected skill MENTION at point with a stable binding."
+  (let ((start (point))
+        (name (plist-get mention :name)))
+    (insert codex-ide-mention--skill-sigil name)
+    (add-text-properties
+     start
+     (point)
+     (list codex-ide-mention--binding-property
+           (list :sigil codex-ide-mention--skill-sigil
+                 :kind 'skill
+                 :name name
+                 :path (plist-get mention :path))))))
+
 (defun codex-ide-mention--skill-path (skill)
   "Return SKILL's path, or nil."
   (let ((path (alist-get 'path skill)))
@@ -348,8 +393,8 @@ including `..'.  The returned mention name is relative to that root."
           :name name
           :path path)))
 
-(defun codex-ide-mention-path-boundary-p (&optional session)
-  "Return non-nil when point starts a path mention in SESSION.
+(defun codex-ide-mention-boundary-p (&optional session)
+  "Return non-nil when point starts a mention in SESSION.
 This deliberately excludes ordinary in-word uses such as email addresses."
   (when-let* ((start (codex-ide-mention--input-start-position session)))
     (and (<= start (point))
@@ -357,6 +402,9 @@ This deliberately excludes ordinary in-word uses such as email addresses."
              (let ((before (char-before)))
                (or (memq before '(?\s ?\t ?\n ?\r ?\( ?\[ ?\{))
                    (eq (char-syntax before) ?\s)))))))
+
+(defalias 'codex-ide-mention-path-boundary-p
+  #'codex-ide-mention-boundary-p)
 
 (defun codex-ide-mention-open-path (button)
   "Open the file or directory represented by path mention BUTTON."
@@ -860,155 +908,6 @@ whitespace.  Otherwise return a plist with :name, :display, and :extra."
                (markerp marker)
                (eq (marker-buffer marker) buffer))
       (marker-position marker))))
-
-(defun codex-ide-mention--current-input (session)
-  "Return SESSION's active prompt input text, or nil."
-  (when-let* ((start (codex-ide-mention--input-start-position session))
-              (end (codex-ide-mention--input-end-position session))
-              (buffer (and session (codex-ide-session-buffer session))))
-    (when (<= start end)
-      (with-current-buffer buffer
-        (buffer-substring-no-properties start end)))))
-
-(defun codex-ide-mention--mention-bounds-at-point (session)
-  "Return `$' skill mention bounds at point for SESSION, or nil.
-The return value is a plist with :sigil, :name-start, :name-end, and :name."
-  (when-let* ((input-start (codex-ide-mention--input-start-position
-                            session))
-              (buffer (and session (codex-ide-session-buffer session))))
-    (when (and (buffer-live-p buffer)
-               (eq (current-buffer) buffer))
-      (let ((pos (point))
-            (input-end (or (codex-ide-mention--input-end-position
-                            session)
-                           (point-max))))
-        (when (and (<= input-start pos)
-                   (<= pos input-end))
-          (let ((scan pos))
-            (while (and (> scan input-start)
-                        (codex-ide-mention--name-char-p
-                         (char-before scan)))
-              (setq scan (1- scan)))
-            (when (and (> scan input-start)
-                       (eq (char-before scan) ?$))
-              (let ((sigil (1- scan))
-                    (name-start scan)
-                    (name-end pos))
-                (while (and (< name-end input-end)
-                            (codex-ide-mention--name-char-p
-                             (char-after name-end)))
-                  (setq name-end (1+ name-end)))
-                (list :sigil codex-ide-mention--skill-sigil
-                      :sigil-position sigil
-                      :kind 'skill
-                      :name-start name-start
-                      :name-end name-end
-                      :name (buffer-substring-no-properties
-                             name-start
-                             name-end))))))))))
-
-(defun codex-ide-mention--completion-exact-at-point-p (session)
-  "Return non-nil when the active `$' mention at point is a known skill."
-  (when-let* ((bounds (codex-ide-mention--mention-bounds-at-point
-                       session))
-              (name (plist-get bounds :name)))
-    (and (not (string-empty-p name))
-         (codex-ide-mention--skill-lookup name session))))
-
-(defun codex-ide-mention--apply-completion-binding (session name)
-  "Record a selected skill completion NAME at point for SESSION."
-  (when-let* ((bounds (codex-ide-mention--mention-bounds-at-point
-                       session))
-              (skill (codex-ide-mention--skill-lookup name session))
-              (path (codex-ide-mention--skill-path skill)))
-    (let ((sigil (plist-get bounds :sigil))
-          (sigil-position (plist-get bounds :sigil-position))
-          (name-start (plist-get bounds :name-start))
-          (name-end (plist-get bounds :name-end)))
-      (when (string= (buffer-substring-no-properties name-start name-end)
-                     name)
-        (add-text-properties
-         sigil-position
-         name-end
-         (list codex-ide-mention--binding-property
-               (list :sigil sigil
-                     :kind 'skill
-                     :name name
-                     :path path)))))))
-
-(defun codex-ide-mention--complete-at-point ()
-  "Run mention completion at point."
-  (completion-at-point))
-
-(defun codex-ide-mention--completion-candidates-p (capf)
-  "Return non-nil when CAPF has candidates for its current prefix."
-  (let ((start (nth 0 capf))
-        (end (nth 1 capf))
-        (table (nth 2 capf)))
-    (and start
-         end
-         table
-         (consp
-          (all-completions
-           (buffer-substring-no-properties start end)
-           table)))))
-
-;;;###autoload
-(defun codex-ide-mention-complete-or-newline ()
-  "Complete the active mention or insert a newline.
-Unlike slash commands, this never submits the prompt."
-  (interactive)
-  (let* ((session (codex-ide-mention--current-session))
-         (capf (and session
-                    (codex-ide-mention-completion-at-point session))))
-    (if (and session
-             capf
-             (not (codex-ide-mention--completion-exact-at-point-p
-                   session)))
-        (codex-ide-mention--complete-at-point)
-      (newline))))
-
-(defun codex-ide-mention--completion-bounds (session)
-  "Return completion bounds for SESSION's active `$' skill mention at point."
-  (when-let* ((bounds (codex-ide-mention--mention-bounds-at-point
-                       session)))
-    (cons (plist-get bounds :name-start)
-          (plist-get bounds :name-end))))
-
-(defun codex-ide-mention-active-completion-p (&optional session)
-  "Return non-nil when point is in a supported mention completion context."
-  (and (codex-ide-mention-completion-at-point session) t))
-
-(defun codex-ide-mention-completion-at-point (&optional session)
-  "Return mention completion data for SESSION at point.
-Only `$' skill mentions are completed today."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when-let* ((bounds (codex-ide-mention--completion-bounds session)))
-    (let* ((table (completion-table-dynamic
-                   (lambda (_)
-                     (codex-ide-mention--skill-names session))))
-           (capf
-            (list (car bounds)
-                  (cdr bounds)
-                  table
-                  :exclusive 'no
-                  :annotation-function
-                  (lambda (name)
-                    (when-let* ((skill (codex-ide-mention--skill-lookup
-                                        name
-                                        session))
-                                (description
-                                 (codex-ide-mention--skill-description
-                                  skill)))
-                      (concat "  " description)))
-                  :exit-function
-                  (lambda (name status)
-                    (when (memq status '(finished exact sole))
-                      (codex-ide-mention--apply-completion-binding
-                       session
-                       name))))))
-      (when (codex-ide-mention--completion-candidates-p capf)
-        capf))))
 
 (provide 'codex-ide-mention)
 

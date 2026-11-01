@@ -25,10 +25,6 @@ is used as the app-server interface short description."
     ,@(when short-description
         `((interface . ((shortDescription . ,short-description)))))))
 
-(defun codex-ide-mention-test--capf-candidates (capf)
-  "Return all completion candidates exposed by CAPF."
-  (all-completions "" (nth 2 capf)))
-
 (defun codex-ide-mention-test--binding (name path)
   "Return a generic skill mention binding for NAME at PATH."
   (list :sigil "$"
@@ -46,6 +42,48 @@ is used as the app-server interface short description."
     (should (plist-get directory-provider :implemented))
     (should (equal (plist-get plugin-provider :sigil) "@"))
     (should-not (plist-get plugin-provider :implemented))))
+
+(ert-deftest codex-ide-mention-reads-skills-with-native-annotated-completion ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session))
+        candidates annotation category)
+    (codex-ide--session-metadata-put
+     session
+     :skills-list
+     (list (codex-ide-mention-test--skill
+            "imagegen" "Generate images." t)))
+    (codex-ide--session-metadata-put session :skills-list-state 'ready)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq candidates (all-completions "" collection))
+                 (let ((metadata (completion-metadata "" collection nil)))
+                   (setq category
+                         (completion-metadata-get metadata 'category))
+                   (setq annotation
+                         (funcall (completion-metadata-get
+                                   metadata 'annotation-function)
+                                  "imagegen")))
+                 "imagegen")))
+      (let ((mention (codex-ide-mention-read-skill session)))
+        (should (equal candidates '("imagegen")))
+        (should (eq category 'codex-skill))
+        (should (equal annotation "  Generate images."))
+        (should (eq (plist-get mention :kind) 'skill))
+        (should (equal (plist-get mention :name) "imagegen"))
+        (should (equal (plist-get mention :path)
+                       "/tmp/imagegen/SKILL.md"))))))
+
+(ert-deftest codex-ide-mention-inserts-skill-with-binding ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-skill
+     '(:kind skill :name "imagegen" :path "/tmp/imagegen/SKILL.md"))
+    (should (equal (buffer-string) "$imagegen"))
+    (let ((binding (get-text-property
+                    (point-min) codex-ide-mention--binding-property)))
+      (should (eq (plist-get binding :kind) 'skill))
+      (should (equal (plist-get binding :name) "imagegen"))
+      (should (equal (plist-get binding :path)
+                     "/tmp/imagegen/SKILL.md")))))
 
 (ert-deftest codex-ide-mention-uses-native-file-reader-with-parent-navigation ()
   (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
@@ -160,125 +198,6 @@ is used as the app-server interface short description."
                    '("imagegen")))
     (should (= (length (plist-get normalized :errors)) 1))))
 
-(ert-deftest codex-ide-mention-completes-skill-names-after-dollar ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq)))
-    (with-temp-buffer
-      (let* ((input-start (copy-marker (point)))
-             (session (make-codex-ide-session
-                       :buffer (current-buffer)
-                       :input-start-marker input-start)))
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)
-               (codex-ide-mention-test--skill
-                "skill-creator"
-                "Create skills."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (insert "$i")
-        (let ((capf (codex-ide-mention-completion-at-point session)))
-          (should capf)
-          (should (= (nth 0 capf) (1+ (marker-position input-start))))
-          (should (= (nth 1 capf) (point)))
-          (should (equal (all-completions "i" (nth 2 capf))
-                         '("imagegen"))))))))
-
-(ert-deftest codex-ide-mention-completion-starts-at-empty-name ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq)))
-    (with-temp-buffer
-      (let* ((input-start (copy-marker (point)))
-             (session (make-codex-ide-session
-                       :buffer (current-buffer)
-                       :input-start-marker input-start)))
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)
-               (codex-ide-mention-test--skill
-                "skill-creator"
-                "Create skills."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (insert "$")
-        (let ((capf (codex-ide-mention-completion-at-point session)))
-          (should capf)
-          (should (equal (sort (codex-ide-mention-test--capf-candidates
-                                capf)
-                               #'string<)
-                         '("imagegen" "skill-creator"))))))))
-
-(ert-deftest codex-ide-mention-completion-requires-matching-candidate ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq)))
-    (with-temp-buffer
-      (let* ((input-start (copy-marker (point)))
-             (session (make-codex-ide-session
-                       :buffer (current-buffer)
-                       :input-start-marker input-start)))
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (insert "$missing")
-        (should-not (codex-ide-mention-completion-at-point session))
-        (should-not (codex-ide-mention-active-completion-p session))))))
-
-(ert-deftest codex-ide-mention-annotates-skill-candidates ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq)))
-    (with-temp-buffer
-      (let* ((input-start (copy-marker (point)))
-             (session (make-codex-ide-session
-                       :buffer (current-buffer)
-                       :input-start-marker input-start)))
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t
-                "Images")))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (insert "$i")
-        (let* ((capf (codex-ide-mention-completion-at-point session))
-               (annotation (plist-get (nthcdr 3 capf) :annotation-function)))
-          (should annotation)
-          (should (equal (funcall annotation "imagegen") "  Images")))))))
-
-(ert-deftest codex-ide-mention-completes-skill-names-mid-prompt ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq)))
-    (with-temp-buffer
-      (let* ((input-start (copy-marker (point)))
-             (session (make-codex-ide-session
-                       :buffer (current-buffer)
-                       :input-start-marker input-start)))
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (insert "hello $i")
-        (let ((capf (codex-ide-mention-completion-at-point session)))
-          (should capf)
-          (should (= (nth 0 capf)
-                     (+ (marker-position input-start) (length "hello $"))))
-          (should (= (nth 1 capf) (point)))
-          (should (equal (all-completions "i" (nth 2 capf))
-                         '("imagegen"))))))))
-
 (ert-deftest codex-ide-mention-exact-p-requires-known-skill-without-extra-text ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session)))
@@ -295,67 +214,6 @@ is used as the app-server interface short description."
     (should-not (codex-ide-mention-exact-p "$missing" session))
     (should-not (codex-ide-mention-exact-p "$imagegen make a logo" session))
     (should-not (codex-ide-mention-exact-p "use $imagegen" session))))
-
-(ert-deftest codex-ide-mention-complete-or-newline-does-not-submit ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (codex-ide--insert-input-prompt session "$imagegen")
-        (goto-char (codex-ide--input-end-position session))
-        (cl-letf (((symbol-function 'codex-ide-submit)
-                   (lambda ()
-                     (interactive)
-                     (setq submitted t))))
-          (codex-ide-mention-complete-or-newline))
-        (should-not submitted)
-        (should (equal (codex-ide-mention--current-input session)
-                       "$imagegen\n"))))))
-
-(ert-deftest codex-ide-mention-complete-or-newline-inserts-newline-without-matches ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            completed)
-        (setq-local codex-ide--session session)
-        (codex-ide--session-metadata-put
-         session
-         :skills-list
-         (list (codex-ide-mention-test--skill
-                "imagegen"
-                "Generate images."
-                t)))
-        (codex-ide--session-metadata-put session :skills-list-state 'ready)
-        (codex-ide--insert-input-prompt session "Please check $foo")
-        (goto-char (codex-ide--input-end-position session))
-        (cl-letf (((symbol-function 'codex-ide-mention--complete-at-point)
-                   (lambda ()
-                     (setq completed t))))
-          (codex-ide-mention-complete-or-newline))
-        (should-not completed)
-        (should (equal (codex-ide-mention--current-input session)
-                       "Please check $foo\n"))))))
 
 (ert-deftest codex-ide-mention-builds-skill-input-items ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
