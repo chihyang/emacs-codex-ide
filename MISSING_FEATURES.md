@@ -33,7 +33,7 @@ official Codex documentation as reviewed on 2026-10-22.
 | TODO | Skills UI | Browse skill details and errors and enable, disable, install, or refresh skills. Skill discovery and `$skill` completion already exist. |
 | TODO | Lifecycle hooks | Inspect configured hooks and manage hook trust and enabled state. |
 | TODO | Background terminals | List long-running commands, show recent output, and stop background terminal processes. |
-| TODO | Local shell input | Provide an Emacs-native equivalent of the CLI's `!` composer shortcut using the active sandbox and approval policy. |
+| COMPLETE | Local shell input | Run synchronous local shell commands with `!`, using the native shell-command minibuffer for executable and path completion, the session directory as the working directory, transcript output and exit status, and normal `C-g` interruption. |
 | TODO | Web-search control | Add a first-class per-session control for native web search. Web-search events already render correctly when search is enabled. |
 | TODO | Additional runtime settings | Add structured controls for configuration profiles, OSS providers, extra writable directories, automatic approval review, strict configuration, and feature flags. Raw app-server flags are currently available only through `codex-ide-cli-extra-flags`. |
 

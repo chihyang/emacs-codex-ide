@@ -31,6 +31,7 @@
 (require 'codex-ide-mention)
 (require 'codex-ide-nav)
 (require 'codex-ide-renderer)
+(require 'codex-ide-shell-command)
 (require 'codex-ide-slash-command)
 (require 'imenu)
 
@@ -94,6 +95,9 @@
 (define-key codex-ide-session-mode-map (kbd "<backtab>") #'codex-ide-session-mode-nav-backward)
 (define-key codex-ide-session-prompt-minor-mode-map (kbd "M-p") #'codex-ide-previous-prompt-history)
 (define-key codex-ide-session-prompt-minor-mode-map (kbd "M-n") #'codex-ide-next-prompt-history)
+(define-key codex-ide-session-prompt-minor-mode-map
+            (kbd "!")
+            #'codex-ide-session-mode-read-shell-command-or-insert-bang)
 (define-key codex-ide-session-slash-command-minor-mode-map
             (kbd "RET")
             #'codex-ide-slash-command-complete-or-submit)
@@ -292,6 +296,19 @@ The value is either `standard' or `compact'.")
                        (codex-ide-session-mode--mention-input-p session))))
       (unless (eq active codex-ide-session-mention-minor-mode)
         (codex-ide-session-mention-minor-mode (if active 1 -1))))))
+
+(defun codex-ide-session-mode-read-shell-command-or-insert-bang ()
+  "Read a shell command when input is empty, or insert `!' normally."
+  (interactive)
+  (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
+    (if (and session
+             (codex-ide--point-in-active-prompt-p session)
+             (string-empty-p (codex-ide--current-input session)))
+        (let ((command (codex-ide-shell-command-read)))
+          (unless (string-empty-p command)
+            (codex-ide--replace-current-input session (concat "! " command))
+            (codex-ide-submit)))
+      (self-insert-command 1))))
 
 (defun codex-ide-session-mode--show-slash-command-completions ()
   "Show slash command completions using the active completion frontend."
@@ -765,6 +782,8 @@ When point is in the active prompt, `codex-ide-session-prompt-minor-mode'
 adds these bindings:
 
 * \\<codex-ide-session-prompt-minor-mode-map>\\[codex-ide-previous-prompt-history] and \\[codex-ide-next-prompt-history] move through prompt history.
+
+* \\[codex-ide-session-mode-read-shell-command-or-insert-bang] reads a local shell command from an empty prompt.
 
 When the active prompt begins with a slash,
 `codex-ide-session-slash-command-minor-mode' adds this binding:

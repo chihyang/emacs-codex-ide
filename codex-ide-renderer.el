@@ -355,6 +355,11 @@ window size change."
   "Face used for the visible prompt prefix."
   :group 'codex-ide)
 
+(defface codex-ide-shell-command-prefix-face
+  '((t :inherit font-lock-keyword-face :weight bold))
+  "Face used for the leading `!' of a local shell command."
+  :group 'codex-ide)
+
 (defface codex-ide-steering-prompt-face
   '((t :inherit (font-lock-comment-face codex-ide-user-prompt-face)))
   "Face used to distinguish steering input from top-level user prompts."

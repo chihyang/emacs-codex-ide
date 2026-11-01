@@ -52,6 +52,7 @@
 (require 'codex-ide-mcp-elicitation)
 (require 'codex-ide-nav)
 (require 'codex-ide-renderer)
+(require 'codex-ide-shell-command)
 (require 'codex-ide-slash-command)
 (require 'codex-ide-thread-history)
 (require 'codex-ide-usage)
@@ -7302,8 +7303,8 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the queued turn payload."
                   (apply orig-minibuffer-message format-string args))))
        ,@body)))
 
-(defun codex-ide--restore-input-prompt-after-slash-command (session)
-  "Restore SESSION's empty input prompt after a slash command completes."
+(defun codex-ide--restore-input-prompt-after-local-action (session)
+  "Restore SESSION's empty input prompt after a local action completes."
   (let ((buffer (codex-ide-session-buffer session)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
@@ -7319,7 +7320,7 @@ restoration to the asynchronous turn they started."
   (if (eq result :codex-ide-slash-command-started-turn)
       (unless (codex-ide-session-output-prefix-inserted session)
         (codex-ide--begin-turn-display session))
-    (codex-ide--restore-input-prompt-after-slash-command session)))
+    (codex-ide--restore-input-prompt-after-local-action session)))
 
 (defun codex-ide--submit-slash-command (session prompt)
   "Submit PROMPT as a slash command for SESSION when applicable.
@@ -7347,7 +7348,7 @@ Return non-nil when PROMPT was a slash command."
         (quit
          (codex-ide--slash-command-detail-line session "Interrupted")
          (codex-ide--slash-command-block-trailing-spacing session)
-         (codex-ide--restore-input-prompt-after-slash-command session)
+         (codex-ide--restore-input-prompt-after-local-action session)
          (signal (car err) (cdr err)))
         (error
          (codex-ide--slash-command-detail-line
@@ -7360,6 +7361,70 @@ Return non-nil when PROMPT was a slash command."
           (error-message-string err))
          (codex-ide--reopen-input-after-submit-error session prompt err)
          (signal (car err) (cdr err)))))))
+
+(defun codex-ide--shell-command-result-detail (result)
+  "Return the transcript detail string for shell command RESULT."
+  (pcase (plist-get result :status)
+    ('success "Success")
+    ('interrupted "Interrupted")
+    ('error (format "Failed: %s"
+                    (error-message-string (plist-get result :error))))
+    (_ (if-let* ((exit-code (plist-get result :exit-code)))
+           (format "Failed with exit code %s" exit-code)
+         (format "Failed: %s" (or (plist-get result :signal)
+                                   "unknown process failure"))))))
+
+(defun codex-ide--append-shell-command-output (session output)
+  "Append shell command OUTPUT to SESSION's transcript."
+  (unless (string-empty-p output)
+    (codex-ide--append-agent-text
+     (codex-ide-session-buffer session)
+     (if (string-suffix-p "\n" output) output (concat output "\n"))
+     'codex-ide-command-output-face)))
+
+(defun codex-ide--submit-shell-command (session prompt)
+  "Run the local shell command in PROMPT for SESSION.
+Return non-nil when PROMPT was a shell command."
+  (when (codex-ide-shell-command-prompt-p prompt)
+    (let* ((command (codex-ide-shell-command-from-prompt prompt))
+           (canonical-prompt (concat "! " command))
+           (buffer (codex-ide-session-buffer session))
+           prefix-position
+           result)
+      (unless (buffer-live-p buffer)
+        (user-error "Current Codex session buffer is no longer live"))
+      (with-current-buffer buffer
+        (unless (codex-ide--input-prompt-active-p session)
+          (codex-ide--insert-input-prompt session canonical-prompt))
+        (unless (equal (codex-ide--current-input session) canonical-prompt)
+          (codex-ide--replace-current-input session canonical-prompt))
+        (setq prefix-position
+              (marker-position (codex-ide-session-input-start-marker session)))
+        (codex-ide--freeze-active-input-prompt session)
+        (let ((inhibit-read-only t))
+          (add-text-properties
+           prefix-position
+           (1+ prefix-position)
+           '(face codex-ide-shell-command-prefix-face)))
+        (codex-ide--append-agent-text
+         buffer "* Running shell-command\n" 'codex-ide-item-summary-face)
+        (codex-ide--append-shell-command-detail buffer command))
+      (setq result
+            (codex-ide-shell-command-execute
+             command
+             (or (codex-ide-session-directory session) default-directory)))
+      (codex-ide--append-shell-command-output
+       session
+       (or (plist-get result :output) ""))
+      (codex-ide--append-item-detail-text
+       buffer
+       (codex-ide--item-detail-line
+        (codex-ide--shell-command-result-detail result)))
+      (codex-ide--append-agent-text buffer "\n")
+      (codex-ide--restore-input-prompt-after-local-action session)
+      (when (eq (plist-get result :status) 'interrupted)
+        (signal 'quit nil))
+      t)))
 
 (defun codex-ide--submit-prompt-to-session
     (session &optional prompt local-images image-detail metadata-line suppress-context)
@@ -7377,10 +7442,12 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
           (codex-ide--submission-image-detail image-detail))
          prompt-to-send
          payload)
-    (if (codex-ide-session-current-turn-id session)
+    (setq prompt-to-send (codex-ide--prompt-for-submission session prompt))
+    (if (codex-ide--submit-shell-command session prompt-to-send)
+        nil
+      (if (codex-ide-session-current-turn-id session)
         (progn
           (codex-ide--ensure-busy-session-submission-origin session)
-          (setq prompt-to-send (codex-ide--prompt-for-submission session prompt))
           (unless (codex-ide--submit-slash-command session prompt-to-send)
             (pcase codex-ide-running-submit-action
               ('queue (codex-ide--queue-prompt
@@ -7391,7 +7458,6 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
                   prompt-to-send
                   local-images
                   image-detail)))))
-      (setq prompt-to-send (codex-ide--prompt-for-submission session prompt))
       (unless (codex-ide--submit-slash-command session prompt-to-send)
         (unless thread-id
           (user-error "Codex session has no active thread"))
@@ -7430,7 +7496,7 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
           (error
            (codex-ide-log-message session "Prompt submission failed: %s" (error-message-string err))
            (codex-ide--reopen-input-after-submit-error session prompt-to-send err)
-           (signal (car err) (cdr err))))))))
+           (signal (car err) (cdr err)))))))))
 
 (defun codex-ide--submit-prompt (&optional prompt local-images image-detail)
   "Submit PROMPT to the current Codex session.

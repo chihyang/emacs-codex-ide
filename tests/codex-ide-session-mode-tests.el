@@ -43,6 +43,7 @@
                        "* \\[codex-ide-previous-prompt-line]"
                        "* \\[codex-ide-session-mode-nav-forward]"
                        "* \\<codex-ide-session-prompt-minor-mode-map>\\[codex-ide-previous-prompt-history]"
+                       "* \\[codex-ide-session-mode-read-shell-command-or-insert-bang]"
                        "* \\<codex-ide-session-slash-command-minor-mode-map>\\[codex-ide-slash-command-complete-or-submit]"
                        "* \\<codex-ide-session-mention-minor-mode-map>\\[codex-ide-mention-complete-or-newline]"))
       (should (string-match-p (regexp-quote binding) doc)))))
@@ -64,6 +65,13 @@
     (codex-ide-session-mode)
     (should (eq (key-binding (kbd "C-c C-p"))
                 #'codex-ide-apply-config-preset))))
+
+(ert-deftest codex-ide-session-mode-prompt-bang-reads-shell-command ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (codex-ide-session-prompt-minor-mode 1)
+    (should (eq (key-binding (kbd "!"))
+                #'codex-ide-session-mode-read-shell-command-or-insert-bang))))
 
 (ert-deftest codex-ide-session-mode-installs-slash-command-auto-completion ()
   (with-temp-buffer
