@@ -18,20 +18,6 @@
   (interactive)
   (setq codex-ide-slash-command-test--called t))
 
-(defun codex-ide-slash-command-test--capf-candidates (capf)
-  "Return all completion candidates exposed by CAPF."
-  (all-completions "" (nth 2 capf)))
-
-(defmacro codex-ide-slash-command-test--with-this-command (command &rest body)
-  "Run BODY with `this-command' set to COMMAND."
-  (declare (indent 1))
-  `(let ((previous-command this-command))
-     (unwind-protect
-         (progn
-           (setq this-command ,command)
-           ,@body)
-       (setq this-command previous-command))))
-
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
                  '("agents" "buffers" "compact" "diff" "fast" "loop" "model"
@@ -135,268 +121,36 @@
     (should-not (codex-ide-slash-command-exact-p "/test later"))
     (should-not (codex-ide-slash-command-exact-p "explain /test"))))
 
-(ert-deftest codex-ide-slash-command-completes-command-names-after-slash ()
-  (with-temp-buffer
-    (let* ((codex-ide-slash-commands
-            '(("menu" ignore "Open menu.")
-              ("model" ignore "Set model.")
-              ("status" ignore "Open status.")))
-           (input-start (copy-marker (point)))
-           (session (make-codex-ide-session
-                     :buffer (current-buffer)
-                     :input-start-marker input-start)))
-      (insert "/m")
-      (let ((capf (codex-ide-slash-command-completion-at-point session)))
-        (should capf)
-        (should (= (nth 0 capf) (1+ (marker-position input-start))))
-        (should (= (nth 1 capf) (point)))
-        (should (equal (sort (all-completions "m" (nth 2 capf)) #'string<)
-                       '("menu" "model")))))))
+(ert-deftest codex-ide-slash-command-reads-native-annotated-completion ()
+  (let ((codex-ide-slash-commands
+         '(("menu" ignore "Open menu.")
+           ("model" ignore "Set model.")))
+        candidates annotation category)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq candidates (all-completions "" collection))
+                 (let ((metadata (completion-metadata "" collection nil)))
+                   (setq category
+                         (completion-metadata-get metadata 'category))
+                   (setq annotation
+                         (funcall (completion-metadata-get
+                                   metadata 'annotation-function)
+                                  "model")))
+                 "model")))
+      (let ((entry (codex-ide-slash-command-read)))
+        (should (equal candidates '("menu" "model")))
+        (should (eq category 'codex-slash-command))
+        (should (equal annotation "  Set model."))
+        (should (equal (codex-ide-slash-command--entry-name entry)
+                       "model"))))))
 
-(ert-deftest codex-ide-slash-command-completion-starts-at-empty-name ()
-  (with-temp-buffer
-    (let* ((codex-ide-slash-commands
-            '(("menu" ignore "Open menu.")
-              ("status" ignore "Open status.")))
-           (input-start (copy-marker (point)))
-           (session (make-codex-ide-session
-                     :buffer (current-buffer)
-                     :input-start-marker input-start)))
-      (insert "/")
-      (let ((capf (codex-ide-slash-command-completion-at-point session)))
-        (should capf)
-        (should (equal (sort (codex-ide-slash-command-test--capf-candidates capf)
-                             #'string<)
-                       '("menu" "status")))))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-submits-exact-command ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/test")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 5)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (codex-ide-slash-command-test--with-this-command
-                'minibuffer-choose-completion
-              (funcall exit-function "test" 'finished))))
-        (should submitted)))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-submits-corfu-insert ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/test")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 5)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (codex-ide-slash-command-test--with-this-command 'corfu-insert
-              (funcall exit-function "test" 'finished))))
-        (should submitted)))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-does-not-submit-on-tab ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/test")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 5)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (codex-ide-slash-command-test--with-this-command 'completion-at-point
-              (funcall exit-function "test" 'finished))))
-        (should-not submitted)))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-does-not-submit-on-corfu-complete ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/test")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 5)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (codex-ide-slash-command-test--with-this-command 'corfu-complete
-              (funcall exit-function "test" 'finished))))
-        (should-not submitted)))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-can-suppress-submit ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/test")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 5)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (let ((codex-ide-slash-command--suppress-completion-submit t))
-              (codex-ide-slash-command-test--with-this-command
-                  'minibuffer-choose-completion
-                (funcall exit-function "test" 'finished)))))
-        (should-not submitted)))))
 
-(ert-deftest codex-ide-slash-command-complete-or-submit-completes-partial-and-submits ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/tes")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 4)
-        (cl-letf (((symbol-function 'codex-ide-slash-command--complete-at-point)
-                   (lambda ()
-                     (delete-region
-                      (1+ (codex-ide-session-input-start-marker session))
-                      (codex-ide-slash-command--input-end-position session))
-                     (insert "test")))
-                  ((symbol-function 'run-at-time)
-                   (lambda (_secs _repeat function &rest args)
-                     (apply function args)))
-                  ((symbol-function 'codex-ide-submit)
-                   (lambda ()
-                     (interactive)
-                     (setq submitted t))))
-          (codex-ide-slash-command-complete-or-submit))
-        (should (equal (codex-ide-slash-command--current-input session)
-                       "/test"))
-        (should submitted)))))
 
-(ert-deftest codex-ide-slash-command-completion-exit-ignores-partial-command ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (codex-ide-session-mode)
-      (let ((codex-ide-slash-commands
-             '(("test" codex-ide-slash-command-test--command "Test command.")))
-            (session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            submitted)
-        (setq-local codex-ide--session session)
-        (codex-ide--insert-input-prompt session "/tes")
-        (goto-char (codex-ide-session-input-start-marker session))
-        (forward-char 4)
-        (let* ((capf (codex-ide-slash-command-completion-at-point session))
-               (exit-function (plist-get (nthcdr 3 capf) :exit-function)))
-          (should exit-function)
-          (cl-letf (((symbol-function 'run-at-time)
-                     (lambda (_secs _repeat function &rest args)
-                       (apply function args)))
-                    ((symbol-function 'codex-ide-submit)
-                     (lambda ()
-                       (interactive)
-                       (setq submitted t))))
-            (codex-ide-slash-command-test--with-this-command
-                'minibuffer-choose-completion
-              (funcall exit-function "tes" 'finished))))
-        (should-not submitted)))))
-
-(ert-deftest codex-ide-slash-command-completion-is-only-at-prompt-start ()
-  (with-temp-buffer
-    (let* ((codex-ide-slash-commands
-            '(("menu" ignore "Open menu.")))
-           (input-start (copy-marker (point)))
-           (session (make-codex-ide-session
-                     :buffer (current-buffer)
-                     :input-start-marker input-start)))
-      (insert "hello /m")
-      (should-not (codex-ide-slash-command-completion-at-point session)))))
 
 (ert-deftest codex-ide-submit-renders-slash-command-event-without-sending-prompt ()
   (codex-ide-test-with-fixture temporary-file-directory

@@ -63,8 +63,6 @@
 (declare-function codex-ide--show-session-buffer "codex-ide-session"
                   (session &key newly-created select))
 (declare-function codex-ide--sync-prompt-minor-mode "codex-ide-session-mode" (&optional session))
-(declare-function codex-ide-session-mode-sync-slash-command-minor-mode
-                  "codex-ide-session-mode" (&optional session))
 (declare-function codex-ide-session-mode-sync-approval-minor-mode
                   "codex-ide-session-mode" (&optional session))
 (declare-function codex-ide-config-effective-value "codex-ide-config" (key &optional session))
@@ -7309,8 +7307,7 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the queued turn payload."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (unless (codex-ide--input-prompt-active-p session)
-          (codex-ide--insert-input-prompt session nil))
-        (codex-ide-session-mode-sync-slash-command-minor-mode session)))))
+          (codex-ide--insert-input-prompt session nil))))))
 
 (defun codex-ide--finish-successful-slash-command (session result)
   "Finish SESSION's successful slash command with RESULT.

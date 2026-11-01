@@ -21,6 +21,11 @@
 (defvar codex-ide-cli-extra-flags ""
 "Additional flags appended to the `codex app-server` command.")
 (custom-autoload 'codex-ide-cli-extra-flags "codex-ide" t)
+(defvar codex-ide-app-server-transport 'daemon
+"Transport used to communicate with Codex app-server.
+`daemon' connects through `codex app-server proxy' to the shared managed
+daemon.  `stdio' starts an independent app-server process for each session.")
+(custom-autoload 'codex-ide-app-server-transport "codex-ide" t)
 (defvar codex-ide-model nil
 "Optional model name for new or resumed threads and later turns.")
 (custom-autoload 'codex-ide-model "codex-ide" t)
@@ -310,7 +315,7 @@ Decode JSON PAYLOAD, dispatch a bridge tool call, and return JSON.
 ;;; Generated autoloads from codex-ide-delete-session-thread.el
 
 (autoload 'codex-ide-delete-session-thread "codex-ide-delete-session-thread"
-  "Permanently delete Codex THREAD-ID through the app server.
+"Permanently delete Codex THREAD-ID through the app server.
 
 If a live session buffer is attached to THREAD-ID, prompt before requesting
 deletion.  Tear down that local session only after the server confirms success.
@@ -487,6 +492,8 @@ Interactively, prompt for LEVEL.  LEVEL must be `standard' or `compact'.
 
 * \\[codex-ide-interrupt] interrupts the current turn.
 
+* \\[codex-ide-agents] opens the global agents browser.
+
 * \\[codex-ide-session-diff-open] opens the session diff buffer.
 
 * \\[codex-ide-apply-config-preset] prompts for and applies a config preset.
@@ -503,10 +510,13 @@ adds these bindings:
 
 * \\<codex-ide-session-prompt-minor-mode-map>\\[codex-ide-previous-prompt-history] and \\[codex-ide-next-prompt-history] move through prompt history.
 
-When the active prompt begins with a slash,
-`codex-ide-session-slash-command-minor-mode' adds this binding:
+* \\[codex-ide-session-mode-read-shell-command-or-insert-bang] reads a local shell command from an empty prompt.
 
-* \\<codex-ide-session-slash-command-minor-mode-map>\\[codex-ide-slash-command-complete-or-submit] completes or submits the slash command.
+* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention.
+
+* \\[codex-ide-session-mode-read-skill-mention-or-insert-dollar] reads a skill mention.
+
+* \\[codex-ide-session-mode-read-slash-command-or-insert-slash] reads and runs a slash command from an empty prompt.
 
 In addition to any hooks its parent mode `text-mode' might have run,
 this mode runs the hook `codex-ide-session-mode-hook', as the final or
@@ -607,8 +617,6 @@ otherwise use the most recent completed turn.
 (fn &optional VALUE)" t)
 (autoload 'codex-ide-slash-command-toggle-fast "codex-ide-slash-command"
 "Toggle fast mode for the current session." t)
-(autoload 'codex-ide-slash-command-complete-or-submit "codex-ide-slash-command"
-"Complete the active slash command or submit it when complete." t)
 (register-definition-prefixes "codex-ide-slash-command" '("codex-ide-slash-command"))
 
 
@@ -656,10 +664,45 @@ interval as the default.  Active loops are rescheduled from now.
 
 ;;; Generated autoloads from codex-ide-agents.el
 
+(defvar codex-ide-agents-auto-refresh-interval 5
+"Seconds between fallback refreshes of visible agents buffers.
+Set this to nil or a non-positive number to disable timer polling.  Session
+events can still schedule automatic refreshes when polling is disabled.")
+(custom-autoload 'codex-ide-agents-auto-refresh-interval "codex-ide-agents" t)
+(defvar codex-ide-agents-event-refresh-delay 0.1
+"Idle delay used to coalesce agents refreshes after session events.")
+(custom-autoload 'codex-ide-agents-event-refresh-delay "codex-ide-agents" t)
 (autoload 'codex-ide-agents "codex-ide-agents"
 "Show a flat list of Codex sessions across all working directories." t)
 (register-definition-prefixes "codex-ide-agents" '("codex-ide-agents-"))
 
+
+;;; Generated autoloads from codex-ide-agent-detail.el
+
+(register-definition-prefixes "codex-ide-agent-detail" '("codex-ide-agent-detail-"))
+
+
+;;; Generated autoloads from codex-ide-compaction.el
+
+(autoload 'codex-ide-compact "codex-ide-compaction"
+"Request first-class context compaction for the current Codex session." t)
+
+
+;;; Generated autoloads from codex-ide-mention.el
+
+(register-definition-prefixes "codex-ide-mention" '("codex-ide-mention-"))
+
+
+;;; Generated autoloads from codex-ide-shell-command.el
+
+(register-definition-prefixes "codex-ide-shell-command" '("codex-ide-shell-command-"))
+
+
+;;; Generated autoloads from codex-ide-subagents.el
+
+(autoload 'codex-ide-subagents "codex-ide-subagents"
+"Switch among the current Codex session and all of its subagents." t)
+(register-definition-prefixes "codex-ide-subagents" '("codex-ide-subagents--"))
 
 ;;; End of scraped data
 

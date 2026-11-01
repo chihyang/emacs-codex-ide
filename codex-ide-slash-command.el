@@ -30,9 +30,6 @@
   "Slash command support for Codex IDE prompts."
   :group 'codex-ide)
 
-(defvar codex-ide-slash-command--suppress-completion-submit nil
-  "Non-nil while slash command completion should not submit on exit.")
-
 (defconst codex-ide-slash-command--loop-entry
   '("loop" codex-ide-loop-jump-or-create
     "Jump to or create this session's loop buffer.")
@@ -169,6 +166,26 @@ symbol, and DESCRIPTION is shown in completion annotations."
            :key #'codex-ide-slash-command--entry-name
            :test #'string=))
 
+(defun codex-ide-slash-command-read ()
+  "Read a registered slash command with native minibuffer completion."
+  (let* ((names (codex-ide-slash-command-names))
+         (table
+          (lambda (string predicate action)
+            (if (eq action 'metadata)
+                `(metadata
+                  (category . codex-slash-command)
+                  (annotation-function
+                   . ,(lambda (name)
+                        (when-let* ((entry
+                                    (codex-ide-slash-command-lookup name))
+                                   (description
+                                    (codex-ide-slash-command--entry-description
+                                     entry)))
+                          (concat "  " description)))))
+              (complete-with-action action names string predicate))))
+         (name (completing-read "Codex command: /" table nil t)))
+    (codex-ide-slash-command-lookup name)))
+
 (defun codex-ide-slash-command--parse (prompt)
   "Parse PROMPT as a slash command.
 Return nil when PROMPT does not begin with a slash after trimming outer
@@ -233,135 +250,6 @@ unrecognized slash commands or unsupported arguments."
   (when-let* ((entry (codex-ide-slash-command-resolve-prompt prompt)))
     (codex-ide-slash-command-execute-entry entry)
     t))
-
-(defun codex-ide-slash-command--input-end-position (session)
-  "Return SESSION's active prompt input end position, or nil."
-  (when-let* ((marker (and session
-                           (codex-ide--session-metadata-get
-                            session
-                            :input-end-marker)))
-              (buffer (and session (codex-ide-session-buffer session))))
-    (when (and (buffer-live-p buffer)
-               (markerp marker)
-               (eq (marker-buffer marker) buffer))
-      (marker-position marker))))
-
-(defun codex-ide-slash-command--input-start-position (session)
-  "Return SESSION's active prompt input start position, or nil."
-  (when-let* ((marker (and session
-                           (codex-ide-session-input-start-marker session)))
-              (buffer (and session (codex-ide-session-buffer session))))
-    (when (and (buffer-live-p buffer)
-               (markerp marker)
-               (eq (marker-buffer marker) buffer))
-      (marker-position marker))))
-
-(defun codex-ide-slash-command--current-input (session)
-  "Return SESSION's active prompt input text, or nil."
-  (when-let* ((start (codex-ide-slash-command--input-start-position session))
-              (end (codex-ide-slash-command--input-end-position session))
-              (buffer (and session (codex-ide-session-buffer session))))
-    (when (<= start end)
-      (with-current-buffer buffer
-        (buffer-substring-no-properties start end)))))
-
-(defun codex-ide-slash-command--submit-if-exact (session)
-  "Submit SESSION when its active prompt is exactly a slash command."
-  (let ((buffer (and session (codex-ide-session-buffer session))))
-    (when (and (buffer-live-p buffer)
-               (codex-ide-slash-command-exact-p
-                (or (codex-ide-slash-command--current-input session) "")))
-      (with-current-buffer buffer
-        (codex-ide-submit)))))
-
-(defun codex-ide-slash-command--complete-at-point ()
-  "Run slash command completion without using CAPF exit submission."
-  (let ((codex-ide-slash-command--suppress-completion-submit t))
-    (completion-at-point)))
-
-;;;###autoload
-(defun codex-ide-slash-command-complete-or-submit ()
-  "Complete the active slash command or submit it when complete."
-  (interactive)
-  (let ((session (codex-ide-slash-command--current-session)))
-    (if (codex-ide-slash-command-exact-p
-         (or (codex-ide-slash-command--current-input session) ""))
-        (codex-ide-submit)
-      (if (codex-ide-slash-command-completion-at-point session)
-          (progn
-            (codex-ide-slash-command--complete-at-point)
-            (run-at-time
-             0 nil
-             (lambda (target-session target-buffer)
-               (when (buffer-live-p target-buffer)
-                 (with-current-buffer target-buffer
-                   (codex-ide-slash-command--submit-if-exact target-session))))
-             session
-             (current-buffer)))
-        (codex-ide-submit)))))
-
-(defun codex-ide-slash-command--completion-submit-command-p ()
-  "Return non-nil when the current completion exit should submit."
-  (memq this-command
-        '(codex-ide-slash-command-complete-or-submit
-          minibuffer-choose-completion
-          corfu-insert)))
-
-(defun codex-ide-slash-command--completion-exit (session _string status)
-  "Maybe submit SESSION after slash command completion exits with STATUS."
-  (when (and (not codex-ide-slash-command--suppress-completion-submit)
-             (codex-ide-slash-command--completion-submit-command-p)
-             (memq status '(exact finished sole)))
-    (let ((buffer (and session (codex-ide-session-buffer session))))
-      (when (buffer-live-p buffer)
-        (run-at-time
-         0 nil
-         (lambda (target-session target-buffer)
-           (when (buffer-live-p target-buffer)
-             (with-current-buffer target-buffer
-               (codex-ide-slash-command--submit-if-exact target-session))))
-         session
-         buffer)))))
-
-(defun codex-ide-slash-command--completion-bounds (session)
-  "Return completion bounds for SESSION's active slash command at point."
-  (when-let* ((input-start (codex-ide-slash-command--input-start-position
-                            session)))
-    (let ((pos (point)))
-      (when (and (<= input-start pos)
-                 (< input-start (point-max))
-                 (eq (char-after input-start) ?/))
-        (let ((name-start (1+ input-start)))
-          (when (and (>= pos name-start)
-                     (save-excursion
-                       (goto-char name-start)
-                       (not (re-search-forward "[[:space:]\n]" pos t))))
-            (cons name-start pos)))))))
-
-(defun codex-ide-slash-command-completion-at-point (&optional session)
-  "Return slash command completion data for SESSION at point."
-  (setq session (or session
-                    (and (boundp 'codex-ide--session) codex-ide--session)))
-  (when-let* ((bounds (codex-ide-slash-command--completion-bounds session)))
-    (let ((table (completion-table-dynamic
-                  (lambda (_)
-                    (codex-ide-slash-command-names)))))
-      (list (car bounds)
-            (cdr bounds)
-            table
-            :exclusive 'no
-            :annotation-function
-            (lambda (name)
-              (when-let* ((entry (codex-ide-slash-command-lookup name))
-                          (description
-                           (codex-ide-slash-command--entry-description entry)))
-                (concat "  " description)))
-            :exit-function
-            (lambda (string status)
-              (codex-ide-slash-command--completion-exit
-               session
-               string
-               status))))))
 
 (provide 'codex-ide-slash-command)
 
