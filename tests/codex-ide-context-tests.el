@@ -334,7 +334,10 @@
             (should (equal (alist-get 'type skill-item) "skill"))
             (should (equal (alist-get 'name skill-item) "imagegen"))
             (should (equal (alist-get 'path skill-item)
-                           "/tmp/imagegen/SKILL.md"))))))))
+                           "/tmp/imagegen/SKILL.md"))
+            (should (equal (codex-ide--project-persisted-get
+                            :prompt-history session)
+                           '("Use $imagegen")))))))))
 
 (ert-deftest codex-ide-steer-prompt-sends-skill-items ()
   (let ((project-dir (codex-ide-test--make-temp-project))

@@ -184,6 +184,9 @@
         (should codex-ide-slash-command-test--called)
         (should-not active-during-command)
         (should-not sent)
+        (should (equal (codex-ide--project-persisted-get
+                        :prompt-history session)
+                       '("/test")))
         (should (string-match-p
                  (regexp-quote "> /test")
                  (buffer-string)))

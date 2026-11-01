@@ -89,6 +89,9 @@
                      (ert-fail "Local shell command started a Codex turn"))))
           (codex-ide--submit-prompt-to-session session))
         (should (equal execution (list "printf hello" default-directory)))
+        (should (equal (codex-ide--project-persisted-get
+                        :prompt-history session)
+                       '("! printf hello")))
         (should (string-match-p (regexp-quote "> ! printf hello")
                                 (buffer-string)))
         (goto-char (point-min))

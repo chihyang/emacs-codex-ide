@@ -7326,6 +7326,7 @@ Return non-nil when PROMPT was a slash command."
     (let ((buffer (codex-ide-session-buffer session)))
       (unless (buffer-live-p buffer)
         (user-error "Current Codex session buffer is no longer live"))
+      (codex-ide--push-prompt-history session prompt)
       (condition-case err
           (let (result)
             (with-current-buffer buffer
@@ -7390,6 +7391,7 @@ Return non-nil when PROMPT was a shell command."
            result)
       (unless (buffer-live-p buffer)
         (user-error "Current Codex session buffer is no longer live"))
+      (codex-ide--push-prompt-history session canonical-prompt)
       (with-current-buffer buffer
         (unless (codex-ide--input-prompt-active-p session)
           (codex-ide--insert-input-prompt session canonical-prompt))
