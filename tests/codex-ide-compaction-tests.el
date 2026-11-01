@@ -25,7 +25,8 @@
                 ((symbol-function 'message)
                  (lambda (format-string &rest args)
                    (setq message-text (apply #'format format-string args)))))
-        (codex-ide-compact)
+        (should (eq (codex-ide-compact)
+                    :codex-ide-slash-command-started-turn))
         (should (equal request (list session "thread-1")))
         (should (equal message-text "Codex context compaction started"))))))
 

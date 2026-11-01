@@ -7311,6 +7311,16 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the queued turn payload."
           (codex-ide--insert-input-prompt session nil))
         (codex-ide-session-mode-sync-slash-command-minor-mode session)))))
 
+(defun codex-ide--finish-successful-slash-command (session result)
+  "Finish SESSION's successful slash command with RESULT.
+
+Commands returning `:codex-ide-slash-command-started-turn' hand prompt
+restoration to the asynchronous turn they started."
+  (if (eq result :codex-ide-slash-command-started-turn)
+      (unless (codex-ide-session-output-prefix-inserted session)
+        (codex-ide--begin-turn-display session))
+    (codex-ide--restore-input-prompt-after-slash-command session)))
+
 (defun codex-ide--submit-slash-command (session prompt)
   "Submit PROMPT as a slash command for SESSION when applicable.
 Return non-nil when PROMPT was a slash command."
@@ -7319,7 +7329,7 @@ Return non-nil when PROMPT was a slash command."
       (unless (buffer-live-p buffer)
         (user-error "Current Codex session buffer is no longer live"))
       (condition-case err
-          (progn
+          (let (result)
             (with-current-buffer buffer
               (unless (codex-ide--input-prompt-active-p session)
                 (codex-ide--insert-input-prompt session prompt))
@@ -7327,10 +7337,12 @@ Return non-nil when PROMPT was a slash command."
               (codex-ide--append-slash-command-start session entry))
             (with-current-buffer buffer
               (codex-ide--with-slash-command-message-capture session
-							     (codex-ide-slash-command-execute-entry entry)))
+							     (setq result
+							           (codex-ide-slash-command-execute-entry
+							            entry))))
             (codex-ide--slash-command-detail-line session "Success")
             (codex-ide--slash-command-block-trailing-spacing session)
-            (codex-ide--restore-input-prompt-after-slash-command session)
+            (codex-ide--finish-successful-slash-command session result)
             t)
         (quit
          (codex-ide--slash-command-detail-line session "Interrupted")

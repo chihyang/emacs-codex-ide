@@ -450,6 +450,38 @@
         (should (codex-ide--input-prompt-active-p session))
         (should (string-empty-p (codex-ide--current-input session)))))))
 
+(ert-deftest codex-ide-submit-turn-starting-slash-command-has-no-idle-prompt ()
+  (codex-ide-test-with-fixture temporary-file-directory
+    (with-temp-buffer
+      (let ((codex-ide-slash-commands
+             '(("test" codex-ide-slash-command-test--command "Test command.")))
+            (session (make-codex-ide-session
+                      :buffer (current-buffer)
+                      :directory default-directory
+                      :thread-id "thread-1"
+                      :status "idle")))
+        (codex-ide-session-mode)
+        (setq-local codex-ide--session session)
+        (codex-ide--insert-input-prompt session "/test")
+        (cl-letf (((symbol-function 'codex-ide--session-for-current-project)
+                   (lambda () session))
+                  ((symbol-function 'codex-ide-slash-command-test--command)
+                   (lambda ()
+                     (interactive)
+                     :codex-ide-slash-command-started-turn)))
+          (codex-ide--submit-prompt))
+        (should (codex-ide-session-output-prefix-inserted session))
+        (should (codex-ide--input-prompt-active-p session))
+        (should (equal (codex-ide--input-placeholder-text session)
+                       "Working..."))
+        (should (= (how-many "^> " (point-min) (point-max)) 2))
+        (should (string-match-p
+                 (regexp-quote "* Running slash-command")
+                 (buffer-string)))
+        (should (string-match-p
+                 (regexp-quote "  └ Success")
+                 (buffer-string)))))))
+
 (ert-deftest codex-ide-submit-slash-command-preserves-pending-local-images ()
   (let* ((project-dir (codex-ide-test--make-temp-project))
          (image-path (codex-ide-test--make-project-file
