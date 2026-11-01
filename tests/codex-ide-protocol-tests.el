@@ -36,6 +36,25 @@
    (codex-ide--set-thread-name 'query-session "thread-1" "")
    :type 'error))
 
+(ert-deftest codex-ide-start-thread-compaction-sends-official-request ()
+  (let (request)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (session method params)
+                 (setq request (list session method params))
+                 '())))
+      (should-not
+       (codex-ide--start-thread-compaction 'session "thread-compact-1"))
+      (should
+       (equal request
+              '(session
+                "thread/compact/start"
+                ((threadId . "thread-compact-1"))))))))
+
+(ert-deftest codex-ide-start-thread-compaction-rejects-empty-id ()
+  (should-error
+   (codex-ide--start-thread-compaction 'session "")
+   :type 'error))
+
 (ert-deftest codex-ide-delete-thread-sends-official-request ()
   (let (request)
     (cl-letf (((symbol-function 'codex-ide--request-sync)

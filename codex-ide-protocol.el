@@ -311,6 +311,19 @@ When FORCE-RELOAD is non-nil, ask app-server to bypass its skills cache."
   "Return thread metadata from a `thread/read' RESPONSE."
   (or (alist-get 'thread response) response))
 
+(defun codex-ide--start-thread-compaction (&optional session thread-id)
+  "Start first-class context compaction for THREAD-ID using SESSION."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (unless (and (stringp thread-id)
+               (not (string-empty-p thread-id)))
+    (error "Invalid thread id: %S" thread-id))
+  (codex-ide--request-sync
+   session
+   "thread/compact/start"
+   `((threadId . ,thread-id))))
+
 (defun codex-ide--list-skills (&optional session force-reload)
   "List available skills using SESSION.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."

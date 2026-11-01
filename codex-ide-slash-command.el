@@ -18,6 +18,7 @@
 (require 'codex-ide-core)
 
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
+(autoload 'codex-ide-compact "codex-ide-compaction" nil t)
 (autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
 (autoload 'codex-ide-session-buffer-list "codex-ide-session-buffer-list" nil t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
@@ -42,6 +43,11 @@
     "Browse Codex sessions across all working directories.")
   "Default slash command entry for the global agents browser.")
 
+(defconst codex-ide-slash-command--compact-entry
+  '("compact" codex-ide-compact
+    "Compact the current session's conversation context.")
+  "Default slash command entry for explicit context compaction.")
+
 (defconst codex-ide-slash-command--subagents-entry
   '("subagents" codex-ide-subagents
     "Switch among this session's subagents.")
@@ -50,6 +56,7 @@
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
     ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
+    ,codex-ide-slash-command--compact-entry
     ("diff" codex-ide-session-diff-open "Open the session diff view.")
     ("fast" codex-ide-slash-command-toggle-fast
      "Toggle fast mode for this session.")
@@ -83,6 +90,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--agents-entry))))
+    (unless (assoc "compact" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--compact-entry))))
     (unless (assoc "subagents" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands

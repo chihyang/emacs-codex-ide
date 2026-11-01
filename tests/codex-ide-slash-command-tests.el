@@ -34,11 +34,14 @@
 
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
-                 '("agents" "buffers" "diff" "fast" "loop" "model" "reasoning"
-                   "sessions" "subagents")))
+                 '("agents" "buffers" "compact" "diff" "fast" "loop" "model"
+                   "reasoning" "sessions" "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
               'codex-ide-agents))
+  (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "compact"))
+              'codex-ide-compact))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "loop"))
               'codex-ide-loop-jump-or-create))
@@ -86,6 +89,15 @@
                  (interactive)
                  (setq called t))))
       (should (codex-ide-slash-command-dispatch-prompt "/agents"))
+      (should called))))
+
+(ert-deftest codex-ide-slash-command-compact-dispatches-compaction ()
+  (let (called)
+    (cl-letf (((symbol-function 'codex-ide-compact)
+               (lambda ()
+                 (interactive)
+                 (setq called t))))
+      (should (codex-ide-slash-command-dispatch-prompt "/compact"))
       (should called))))
 
 (ert-deftest codex-ide-slash-command-subagents-dispatches-switcher ()
