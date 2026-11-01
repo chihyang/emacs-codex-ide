@@ -31,6 +31,22 @@ BODY may refer to the lexical variable `session'."
         (copy-marker (point-min)))
        ,@body)))
 
+(ert-deftest codex-ide-renderer-user-prompt-keeps-path-mention-button-face ()
+  (with-temp-buffer
+    (insert (propertize "prefix " 'face 'default))
+    (let ((start (point)))
+      (insert-text-button
+       "@README.md"
+       'codex-ide-mention-kind 'file
+       'face 'codex-ide-path-mention-face
+       'action #'ignore)
+      (codex-ide-renderer-style-user-prompt-region
+       (point-min) (point-max))
+      (should (equal (get-text-property start 'face)
+                     '(codex-ide-path-mention-face
+                       codex-ide-user-prompt-face)))
+      (should (button-at start)))))
+
 (ert-deftest codex-ide-renderer-renders-indented-fenced-code-blocks ()
   (with-temp-buffer
     (insert "Each PR should target:\n\n    ```text\n    dgillis/emacs-codex-ide:main\n    ```\n")

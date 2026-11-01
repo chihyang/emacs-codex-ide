@@ -4,15 +4,15 @@
 
 ;;; Commentary:
 
-;; This module owns prompt mention completion.  The only implemented provider
-;; today is `$skill'.  The provider shape intentionally leaves room for future
-;; file, directory, and plugin mentions without turning those into local Emacs
-;; commands.  Mentions remain prompt text and are interpreted by Codex when the
-;; normal prompt submission path sends a turn to app-server.
+;; This module owns prompt mention completion for `$skill' and `@path'.
+;; Mentions remain prompt text and are interpreted by Codex when the normal
+;; prompt submission path sends a turn to app-server.
 
 ;;; Code:
 
 (require 'cl-lib)
+(require 'button)
+(require 'project)
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-core)
@@ -25,15 +25,16 @@
   :group 'codex-ide)
 
 (defconst codex-ide-mention--skill-sigil "$")
+(defconst codex-ide-mention--path-sigil "@")
 
 (defconst codex-ide-mention--providers
   '((skill :sigil "$" :implemented t)
-    (file :sigil "@" :implemented nil)
-    (directory :sigil "@" :implemented nil)
+    (file :sigil "@" :implemented t)
+    (directory :sigil "@" :implemented t)
     (plugin :sigil "@" :implemented nil))
   "Mention providers known to the prompt mention layer.
-Only the `skill' provider is implemented.  The remaining entries reserve the
-shape for future `@' mentions without enabling completion or parsing behavior.")
+The `skill', `file', and `directory' providers are implemented.  The plugin
+entry reserves the remaining `@' provider shape without enabling it.")
 
 (defconst codex-ide-mention--skills-cache-key :skills-list)
 (defconst codex-ide-mention--skills-cache-errors-key :skills-list-errors)
@@ -315,6 +316,83 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
       (path . ,path)
       (enabled . t))))
 
+(defun codex-ide-mention--path-root (&optional session)
+  "Return the project root used for path mentions in SESSION."
+  (setq session (or session (codex-ide-mention--current-session)))
+  (let* ((directory (file-name-as-directory
+                     (expand-file-name
+                      (or (and session
+                               (codex-ide-session-directory session))
+                          default-directory))))
+         (project (ignore-errors (project-current nil directory))))
+    (file-name-as-directory
+     (expand-file-name (if project (project-root project) directory)))))
+
+(defun codex-ide-mention-read-path (&optional session)
+  "Read a file or directory mention for SESSION using native completion.
+Completion starts at the project root and supports normal file-name navigation,
+including `..'.  The returned mention name is relative to that root."
+  (setq session (or session (codex-ide-mention--current-session)))
+  (let* ((root (codex-ide-mention--path-root session))
+         (default-directory root)
+         (selected (read-file-name "Mention file or directory: "
+                                   root nil t))
+         (path (expand-file-name selected root))
+         (kind (if (file-directory-p path) 'directory 'file))
+         (name (file-relative-name path root)))
+    (when (eq kind 'directory)
+      (setq name (file-name-as-directory name)
+            path (file-name-as-directory path)))
+    (list :sigil codex-ide-mention--path-sigil
+          :kind kind
+          :name name
+          :path path)))
+
+(defun codex-ide-mention-path-boundary-p (&optional session)
+  "Return non-nil when point starts a path mention in SESSION.
+This deliberately excludes ordinary in-word uses such as email addresses."
+  (when-let* ((start (codex-ide-mention--input-start-position session)))
+    (and (<= start (point))
+         (or (= start (point))
+             (let ((before (char-before)))
+               (or (memq before '(?\s ?\t ?\n ?\r ?\( ?\[ ?\{))
+                   (eq (char-syntax before) ?\s)))))))
+
+(defun codex-ide-mention-open-path (button)
+  "Open the file or directory represented by path mention BUTTON."
+  (interactive (list (button-at (point))))
+  (unless button
+    (user-error "No path mention at point"))
+  (let ((path (button-get button 'codex-ide-mention-path))
+        (kind (button-get button 'codex-ide-mention-kind)))
+    (if (eq kind 'directory)
+        (dired path)
+      (find-file path))))
+
+(defun codex-ide-mention--path-button-string (binding)
+  "Return a clickable path mention string for BINDING."
+  (let ((properties
+         (list codex-ide-mention--binding-property binding
+               'codex-ide-mention-path (plist-get binding :path)
+               'codex-ide-mention-kind (plist-get binding :kind)
+               'action #'codex-ide-mention-open-path
+               'follow-link t
+               'face 'codex-ide-path-mention-face
+               'help-echo (format "Open %s" (plist-get binding :path)))))
+    (apply #'make-text-button
+           (concat codex-ide-mention--path-sigil
+                   (plist-get binding :name))
+           nil
+           properties)))
+
+(defun codex-ide-mention-insert-path (mention)
+  "Insert MENTION as a clickable `@path' at point."
+  (let ((binding (list :sigil codex-ide-mention--path-sigil
+                        :kind (plist-get mention :kind)
+                        :name (plist-get mention :name)
+                        :path (plist-get mention :path))))
+    (insert (codex-ide-mention--path-button-string binding))))
+
 (defun codex-ide-mention--history-path-encode (path)
   "Return PATH encoded for a history Markdown link target."
   (mapconcat
@@ -369,6 +447,56 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
                 (plist-get binding :path)))
       binding)))
 
+(defun codex-ide-mention--path-binding-at (text start)
+  "Return a valid bound path mention in TEXT at START, or nil."
+  (let* ((binding (get-text-property
+                   start codex-ide-mention--binding-property text))
+         (name (and (consp binding) (plist-get binding :name)))
+         (end (and (stringp name) (+ start 1 (length name)))))
+    (when (and (consp binding)
+               (equal (plist-get binding :sigil)
+                      codex-ide-mention--path-sigil)
+               (memq (plist-get binding :kind) '(file directory))
+               (file-name-absolute-p (plist-get binding :path))
+               end
+               (<= end (length text))
+               (string= (substring-no-properties text start end)
+                        (concat codex-ide-mention--path-sigil name)))
+      (plist-put (copy-sequence binding) :end end))))
+
+(defun codex-ide-mention--parse-linked-path-at (text start)
+  "Return an encoded path mention at START in TEXT, or nil."
+  (when (and (< (+ start 2) (length text))
+             (eq (aref text start) ?\[)
+             (eq (aref text (1+ start)) ?@))
+    (let ((label-end (string-match "](" text (+ start 2))))
+      (when label-end
+        (let ((target-end (string-match ")" text (+ label-end 2))))
+          (when target-end
+            (let* ((name (substring text (+ start 2) label-end))
+                   (target (substring text (+ label-end 2) target-end))
+                   (kind (cond
+                          ((string-prefix-p "codex-file:" target) 'file)
+                          ((string-prefix-p "codex-directory:" target)
+                           'directory)))
+                   (prefix (and kind
+                                (if (eq kind 'file)
+                                    "codex-file:"
+                                  "codex-directory:")))
+                   (path (and prefix
+                              (codex-ide-mention--history-path-decode
+                               (string-remove-prefix prefix target)))))
+              (when (and (not (string-empty-p name))
+                         kind
+                         (file-name-absolute-p path)
+                         (or (eq kind 'file) (string-suffix-p "/" name)))
+                (list :sigil codex-ide-mention--path-sigil
+                      :kind kind
+                      :name name
+                      :path path
+                      :start start
+                      :end (1+ target-end))))))))))
+
 (defun codex-ide-mention--parse-linked-mention-at (text start)
   "Return linked mention at START in TEXT, or nil.
 The return value is a plist with :sigil, :kind, :name, :path, :start, and
@@ -415,7 +543,7 @@ The return value is a plist with :sigil, :kind, :name, :path, :start, and
   "Return supported mentions found in TEXT.
 Mentions are represented as plists.  The parser follows Codex TUI mention
 syntax for plain `$name' and linked `[$name](path)' skill mentions.  Future
-`@' file, directory, and plugin mentions are intentionally not parsed yet.
+Selected `@' file and directory mentions are recognized by their binding.
 SESSION is used to distinguish linked skill mentions from ordinary Markdown
 links whose labels happen to start with `$'."
   (let ((index 0)
@@ -423,6 +551,11 @@ links whose labels happen to start with `$'."
     (while (< index (length text))
       (let ((char (aref text index)))
         (cond
+         ((and (eq char ?\[)
+               (codex-ide-mention--parse-linked-path-at text index))
+          (let ((mention (codex-ide-mention--parse-linked-path-at text index)))
+            (push (plist-put mention :source 'binding) mentions)
+            (setq index (plist-get mention :end))))
          ((and (eq char ?\[)
                (codex-ide-mention--parse-linked-mention-at text index))
           (let ((mention (codex-ide-mention--parse-linked-mention-at
@@ -433,6 +566,16 @@ links whose labels happen to start with `$'."
                    session)
               (push (plist-put mention :source 'linked) mentions))
             (setq index (plist-get mention :end))))
+         ((eq char ?@)
+          (if-let* ((binding (codex-ide-mention--path-binding-at text index)))
+              (progn
+                (push (append binding
+                              (list :binding binding
+                                    :source 'binding
+                                    :start index))
+                      mentions)
+                (setq index (plist-get binding :end)))
+            (setq index (1+ index))))
          ((eq char ?$)
           (let ((name-start (1+ index)))
             (if (or (>= name-start (length text))
@@ -577,7 +720,10 @@ links whose labels happen to start with `$'."
   "Return structured app-server input items for supported mentions in PROMPT.
 Only `$' skill mentions produce input items today."
   (let* ((source (codex-ide-mention--source-text prompt session))
-         (mentions (codex-ide-mention--collect-mentions source session))
+         (mentions (seq-filter
+                    (lambda (mention)
+                      (eq (plist-get mention :kind) 'skill))
+                    (codex-ide-mention--collect-mentions source session)))
          (skills (codex-ide-mention--available-stored-skills session)))
     (vconcat
      (delq nil
@@ -600,43 +746,64 @@ Only `$' skill mentions produce input items today."
             (name (plist-get mention :name))
             (path (plist-get mention :path)))
         (setq text
-              (concat (substring text 0 start)
-                      (format "[%s%s](%s)"
-                              (plist-get mention :sigil)
-                              name
-                              (codex-ide-mention--history-path-encode path))
-                      (substring text end)))))
+              (concat
+               (substring text 0 start)
+               (if (memq (plist-get mention :kind) '(file directory))
+                   (format "[@%s](codex-%s:%s)"
+                           name
+                           (symbol-name (plist-get mention :kind))
+                           (codex-ide-mention--history-path-encode path))
+                 (format "[%s%s](%s)"
+                         (plist-get mention :sigil)
+                         name
+                         (codex-ide-mention--history-path-encode path)))
+               (substring text end)))))
     text))
 
 (defun codex-ide-mention-decode-history (prompt &optional session)
   "Decode linked mentions in PROMPT and restore binding properties.
-Only links that can be identified as encoded skill mentions are decoded.
+Only links identified as encoded skill or path mentions are decoded.
 User-authored Markdown links are preserved."
   (let ((index 0)
         (last 0)
         (out ""))
     (while (< index (length prompt))
-      (let ((mention (and (eq (aref prompt index) ?\[)
-                          (codex-ide-mention--parse-linked-mention-at
-                           prompt
-                           index))))
+      (let* ((path-mention
+              (and (eq (aref prompt index) ?\[)
+                   (codex-ide-mention--parse-linked-path-at prompt index)))
+             (mention
+              (or path-mention
+                  (and (eq (aref prompt index) ?\[)
+                       (codex-ide-mention--parse-linked-mention-at
+                        prompt
+                        index)))))
         (if (and mention
-                 (codex-ide-mention--encoded-skill-mention-p
-                  mention
-                  session))
+                 (or path-mention
+                     (codex-ide-mention--encoded-skill-mention-p
+                      mention
+                      session)))
             (let* ((name (plist-get mention :name))
                    (path (plist-get mention :path))
-                   (visible (concat "$" name)))
+                   (kind (plist-get mention :kind))
+                   (visible
+                    (if path-mention
+                        (codex-ide-mention--path-button-string
+                         (list :sigil codex-ide-mention--path-sigil
+                               :kind kind
+                               :name name
+                               :path path))
+                      (concat "$" name))))
               (setq out (concat out (substring prompt last index)))
-              (add-text-properties
-               0
-               (length visible)
-               (list codex-ide-mention--binding-property
-                     (list :sigil codex-ide-mention--skill-sigil
-                           :kind 'skill
-                           :name name
-                           :path path))
-               visible)
+              (unless path-mention
+                (add-text-properties
+                 0
+                 (length visible)
+                 (list codex-ide-mention--binding-property
+                       (list :sigil codex-ide-mention--skill-sigil
+                             :kind 'skill
+                             :name name
+                             :path path))
+                 visible))
               (setq out (concat out visible)
                     index (plist-get mention :end)
                     last index))

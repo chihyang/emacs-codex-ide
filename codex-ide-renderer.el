@@ -360,6 +360,11 @@ window size change."
   "Face used for the leading `!' of a local shell command."
   :group 'codex-ide)
 
+(defface codex-ide-path-mention-face
+  '((t :inherit link :weight semi-bold))
+  "Face used for clickable file and directory path mentions."
+  :group 'codex-ide)
+
 (defface codex-ide-steering-prompt-face
   '((t :inherit (font-lock-comment-face codex-ide-user-prompt-face)))
   "Face used to distinguish steering input from top-level user prompts."
@@ -754,6 +759,17 @@ Return the first steering body position."
   "Apply user prompt styling from START to END."
   (when (< start end)
     (add-text-properties start end '(face codex-ide-user-prompt-face))
+    (let ((position start))
+      (while (< position end)
+        (let ((next (or (next-single-property-change
+                         position 'codex-ide-mention-kind nil end)
+                        end)))
+          (when (get-text-property position 'codex-ide-mention-kind)
+            (add-text-properties
+             position next
+             '(face (codex-ide-path-mention-face
+                     codex-ide-user-prompt-face))))
+          (setq position next))))
     (save-excursion
       (goto-char start)
       (add-text-properties (line-beginning-position) (1+ (line-beginning-position))

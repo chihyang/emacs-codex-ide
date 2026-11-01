@@ -36,16 +36,100 @@ is used as the app-server interface short description."
         :name name
         :path path))
 
-(ert-deftest codex-ide-mention-reserves-future-provider-shape ()
+(ert-deftest codex-ide-mention-provider-shape-reflects-implemented-paths ()
   (let ((file-provider (alist-get 'file codex-ide-mention--providers))
         (directory-provider (alist-get 'directory codex-ide-mention--providers))
         (plugin-provider (alist-get 'plugin codex-ide-mention--providers)))
     (should (equal (plist-get file-provider :sigil) "@"))
-    (should-not (plist-get file-provider :implemented))
+    (should (plist-get file-provider :implemented))
     (should (equal (plist-get directory-provider :sigil) "@"))
-    (should-not (plist-get directory-provider :implemented))
+    (should (plist-get directory-provider :implemented))
     (should (equal (plist-get plugin-provider :sigil) "@"))
     (should-not (plist-get plugin-provider :implemented))))
+
+(ert-deftest codex-ide-mention-uses-native-file-reader-with-parent-navigation ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         (parent (file-name-directory (directory-file-name root)))
+         reader-args)
+    (unwind-protect
+        (cl-letf (((symbol-function 'project-current)
+                   (lambda (&rest _) 'project))
+                  ((symbol-function 'project-root) (lambda (_) root))
+                  ((symbol-function 'read-file-name)
+                   (lambda (prompt directory default must-match &rest _)
+                     (setq reader-args
+                           (list prompt directory default must-match))
+                     "../")))
+          (let ((mention (codex-ide-mention-read-path session)))
+            (should (equal reader-args
+                           (list "Mention file or directory: " root nil t)))
+            (should (eq (plist-get mention :kind) 'directory))
+            (should (equal (plist-get mention :name) "../"))
+            (should (equal (plist-get mention :path) parent))))
+      (delete-directory root t))))
+
+(ert-deftest codex-ide-mention-inserts-clickable-file-path ()
+  (with-temp-buffer
+    (let ((path "/tmp/project/README.md"))
+      (codex-ide-mention-insert-path
+       (list :kind 'file :name "README.md" :path path))
+      (should (equal (buffer-string) "@README.md"))
+      (let ((button (button-at (point-min)))
+            (binding (get-text-property
+                      (point-min) codex-ide-mention--binding-property)))
+        (should button)
+        (should (eq (button-get button 'action)
+                    #'codex-ide-mention-open-path))
+        (should (eq (plist-get binding :kind) 'file))
+        (should (equal (plist-get binding :path) path))
+        (should (eq (get-text-property (point-min) 'face)
+                    'codex-ide-path-mention-face))))))
+
+(ert-deftest codex-ide-mention-click-opens-file-or-directory ()
+  (let (opened-file opened-directory)
+    (cl-letf (((symbol-function 'find-file)
+               (lambda (path &rest _) (setq opened-file path)))
+              ((symbol-function 'dired)
+               (lambda (path &rest _) (setq opened-directory path))))
+      (with-temp-buffer
+        (codex-ide-mention-insert-path
+         '(:kind file :name "README.md" :path "/tmp/README.md"))
+        (button-activate (button-at (point-min))))
+      (with-temp-buffer
+        (codex-ide-mention-insert-path
+         '(:kind directory :name "src/" :path "/tmp/src/"))
+        (button-activate (button-at (point-min)))))
+    (should (equal opened-file "/tmp/README.md"))
+    (should (equal opened-directory "/tmp/src/"))))
+
+(ert-deftest codex-ide-mention-path-history-round-trip-restores-button ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind directory :name "src/" :path "/tmp/project/src/"))
+    (insert " please")
+    (let* ((encoded (codex-ide-mention-encode-history (buffer-string)))
+           (decoded (codex-ide-mention-decode-history encoded))
+           (binding (get-text-property
+                     0 codex-ide-mention--binding-property decoded)))
+      (should (equal encoded
+                     "[@src/](codex-directory:/tmp/project/src/) please"))
+      (should (equal (substring-no-properties decoded) "@src/ please"))
+      (should (eq (plist-get binding :kind) 'directory))
+      (should (equal (plist-get binding :path) "/tmp/project/src/"))
+      (with-temp-buffer
+        (insert decoded)
+        (should (button-at (point-min)))))))
+
+(ert-deftest codex-ide-mention-path-does-not-produce-skill-input-item ()
+  (with-temp-buffer
+    (let* ((session (make-codex-ide-session :buffer (current-buffer)))
+           (codex-ide--session-metadata (make-hash-table :test 'eq)))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/README.md"))
+      (should (equal (codex-ide-mention-input-items
+                      (buffer-string) session)
+                     [])))))
 
 (ert-deftest codex-ide-mention-builds-skills-list-params ()
   (let ((session (make-codex-ide-session

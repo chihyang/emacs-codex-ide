@@ -44,6 +44,7 @@
                        "* \\[codex-ide-session-mode-nav-forward]"
                        "* \\<codex-ide-session-prompt-minor-mode-map>\\[codex-ide-previous-prompt-history]"
                        "* \\[codex-ide-session-mode-read-shell-command-or-insert-bang]"
+                       "* \\[codex-ide-session-mode-read-path-mention-or-insert-at]"
                        "* \\<codex-ide-session-slash-command-minor-mode-map>\\[codex-ide-slash-command-complete-or-submit]"
                        "* \\<codex-ide-session-mention-minor-mode-map>\\[codex-ide-mention-complete-or-newline]"))
       (should (string-match-p (regexp-quote binding) doc)))))
@@ -72,6 +73,51 @@
     (codex-ide-session-prompt-minor-mode 1)
     (should (eq (key-binding (kbd "!"))
                 #'codex-ide-session-mode-read-shell-command-or-insert-bang))))
+
+(ert-deftest codex-ide-session-mode-prompt-at-reads-path-mention ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (codex-ide-session-prompt-minor-mode 1)
+    (should (eq (key-binding (kbd "@"))
+                #'codex-ide-session-mode-read-path-mention-or-insert-at))))
+
+(ert-deftest codex-ide-session-mode-at-completes-path-at-boundary ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (insert "Open ")
+      (cl-letf (((symbol-function 'codex-ide-mention-read-path)
+                 (lambda (_session)
+                   '(:kind file :name "README.md"
+                     :path "/tmp/project/README.md"))))
+        (codex-ide-session-mode-read-path-mention-or-insert-at))
+      (should (equal (codex-ide--current-input session)
+                     "Open @README.md"))
+      (should (button-at (- (point) (length "@README.md")))))))
+
+(ert-deftest codex-ide-session-mode-at-stays-literal-inside-word ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :status "idle"))
+          read-called)
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (insert "person")
+      (cl-letf (((symbol-function 'codex-ide-mention-read-path)
+                 (lambda (&rest _) (setq read-called t))))
+        (let ((last-command-event ?@))
+          (codex-ide-session-mode-read-path-mention-or-insert-at)))
+      (should-not read-called)
+      (should (equal (codex-ide--current-input session) "person@")))))
 
 (ert-deftest codex-ide-session-mode-installs-slash-command-auto-completion ()
   (with-temp-buffer

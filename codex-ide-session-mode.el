@@ -98,6 +98,9 @@
 (define-key codex-ide-session-prompt-minor-mode-map
             (kbd "!")
             #'codex-ide-session-mode-read-shell-command-or-insert-bang)
+(define-key codex-ide-session-prompt-minor-mode-map
+            (kbd "@")
+            #'codex-ide-session-mode-read-path-mention-or-insert-at)
 (define-key codex-ide-session-slash-command-minor-mode-map
             (kbd "RET")
             #'codex-ide-slash-command-complete-or-submit)
@@ -308,6 +311,17 @@ The value is either `standard' or `compact'.")
           (unless (string-empty-p command)
             (codex-ide--replace-current-input session (concat "! " command))
             (codex-ide-submit)))
+      (self-insert-command 1))))
+
+(defun codex-ide-session-mode-read-path-mention-or-insert-at ()
+  "Read a project path at a mention boundary, or insert `@' normally."
+  (interactive)
+  (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
+    (if (and session
+             (codex-ide--point-in-active-prompt-p session)
+             (codex-ide-mention-path-boundary-p session))
+        (when-let* ((mention (codex-ide-mention-read-path session)))
+          (codex-ide-mention-insert-path mention))
       (self-insert-command 1))))
 
 (defun codex-ide-session-mode--show-slash-command-completions ()
@@ -784,6 +798,8 @@ adds these bindings:
 * \\<codex-ide-session-prompt-minor-mode-map>\\[codex-ide-previous-prompt-history] and \\[codex-ide-next-prompt-history] move through prompt history.
 
 * \\[codex-ide-session-mode-read-shell-command-or-insert-bang] reads a local shell command from an empty prompt.
+
+* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention.
 
 When the active prompt begins with a slash,
 `codex-ide-session-slash-command-minor-mode' adds this binding:
