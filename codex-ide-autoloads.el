@@ -703,6 +703,13 @@ events can still schedule automatic refreshes when polling is disabled.")
 (autoload 'codex-ide-subagents "codex-ide-subagents"
 "Switch among the current Codex session and all of its subagents." t)
 (register-definition-prefixes "codex-ide-subagents" '("codex-ide-subagents--"))
+
+
+;;; Generated autoloads from codex-ide-session-status.el
+
+(autoload 'codex-ide-show-session-status "codex-ide-session-status"
+"Show detailed status for the current Codex session." t)
+(register-definition-prefixes "codex-ide-session-status" '("codex-ide-session-status--"))
 
 ;;; End of scraped data
 

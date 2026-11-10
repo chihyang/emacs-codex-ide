@@ -333,6 +333,7 @@ thread-list limit."
 (require 'codex-ide-threads)
 (require 'codex-ide-usage)
 (require 'codex-ide-transcript)
+(require 'codex-ide-session-status)
 (require 'codex-ide-images)
 (require 'codex-ide-transient)
 (require 'codex-ide-mcp-bridge)

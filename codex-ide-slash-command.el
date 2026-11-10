@@ -24,6 +24,7 @@
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
 (autoload 'codex-ide-loop-jump-or-create "codex-ide-loop" nil t)
 (autoload 'codex-ide-status "codex-ide-status-mode" nil t)
+(autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
 (autoload 'codex-ide-submit "codex-ide-transcript" nil t)
 
 (defgroup codex-ide-slash-command nil
@@ -50,6 +51,11 @@
     "Switch among this session's subagents.")
   "Default slash command entry for switching among subagents.")
 
+(defconst codex-ide-slash-command--status-entry
+  '("status" codex-ide-show-session-status
+    "Show detailed status for the current session.")
+  "Default slash command entry for current-session status.")
+
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
     ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
@@ -63,6 +69,7 @@
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
     ("sessions" codex-ide-status "Open the Codex session status buffer.")
+    ,codex-ide-slash-command--status-entry
     ,codex-ide-slash-command--subagents-entry)
   "Slash command registry.
 
@@ -91,6 +98,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--compact-entry))))
+    (unless (assoc "status" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--status-entry))))
     (unless (assoc "subagents" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands

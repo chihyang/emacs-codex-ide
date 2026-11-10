@@ -21,7 +21,7 @@
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
                  '("agents" "buffers" "compact" "diff" "fast" "loop" "model"
-                   "reasoning" "sessions" "subagents")))
+                   "reasoning" "sessions" "status" "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
               'codex-ide-agents))
@@ -44,11 +44,13 @@
                (codex-ide-slash-command-lookup "sessions"))
               'codex-ide-status))
   (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "status"))
+              'codex-ide-show-session-status))
+  (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "subagents"))
               'codex-ide-subagents))
   (should-not (codex-ide-slash-command-lookup "menu"))
   (should-not (codex-ide-slash-command-lookup "config"))
-  (should-not (codex-ide-slash-command-lookup "status"))
   (should-not (codex-ide-slash-command-lookup "reset"))
   (should-not (codex-ide-slash-command-lookup "stop")))
 
@@ -94,6 +96,25 @@
                  (setq called t))))
       (should (codex-ide-slash-command-dispatch-prompt "/subagents"))
       (should called))))
+
+(ert-deftest codex-ide-slash-command-status-displays-current-session ()
+  (let (called)
+    (cl-letf (((symbol-function 'codex-ide-show-session-status)
+               (lambda ()
+                 (interactive)
+                 (setq called t))))
+      (should (codex-ide-slash-command-dispatch-prompt "/status"))
+      (should called))))
+
+(ert-deftest codex-ide-slash-command-reload-adds-status-to-older-default ()
+  (let ((codex-ide-slash-commands
+         '(("buffers" codex-ide-session-buffer-list "List buffers.")
+           ("diff" codex-ide-session-diff-open "Open diff.")
+           ("sessions" codex-ide-status "Manage sessions."))))
+    (codex-ide-slash-command--ensure-core-entries)
+    (should (eq (codex-ide-slash-command-entry-command
+                 (codex-ide-slash-command-lookup "status"))
+                'codex-ide-show-session-status))))
 
 (ert-deftest codex-ide-slash-command-rejects-unknown-command ()
   (let ((codex-ide-slash-commands

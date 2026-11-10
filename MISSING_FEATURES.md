@@ -27,6 +27,7 @@ official Codex documentation as reviewed on 2026-10-22.
 | TODO | MCP management | List general MCP servers and tools, inspect diagnostics, add or remove servers, and perform MCP OAuth login/logout. Existing MCP tool calls and elicitations are already supported. |
 | TODO | Complete prompt mentions | `$skill` and project-relative `@` file/directory completion are implemented. App and plugin mentions remain. |
 | COMPLETE | Session lifecycle | Archive, unarchive, rename, and official app-server-backed deletion are implemented. |
+| COMPLETE | Session status | Show current session, process, transport, thread, turn, model, runtime configuration, context usage, token usage, and quota details with `/status`. |
 | TODO | Plan mode | Add an explicit plan-mode toggle and plan-oriented submission flow. Plan output already renders correctly. |
 | TODO | Persistent goals | Create, inspect, edit, pause, resume, and clear session goals. |
 | TODO | Memories | Control memory injection and generation and show active memory state. |
@@ -64,7 +65,7 @@ counterparts and should not be treated as missing:
 - Local image and clipboard-image attachment.
 - Model, reasoning-effort, fast-mode, personality, sandbox, and approval-policy
   configuration.
-- Token and rate-limit status.
+- Token and rate-limit status, including detailed per-session `/status` output.
 - Skill discovery and `$skill` prompt completion.
 - Live, transcript-relative, pinned, and turn-specific diff views.
 - Emacs buffer, file, selection, and window context through prompt context and
