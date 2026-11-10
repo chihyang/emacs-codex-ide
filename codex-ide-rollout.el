@@ -201,7 +201,12 @@ an \"Output:\" line.  Return a plist with :output and, when available, :exit-cod
 (defun codex-ide-rollout--recent-turn-lines (path limit)
   "Return raw JSONL lines for the most recent LIMIT completed turns in PATH."
   (when (and (integerp limit) (> limit 0))
-    (let* ((file-size (file-attribute-size (file-attributes path)))
+    (let* ((attributes (file-attributes path))
+           ;; If metadata is unavailable, skip tail seeking and use the full
+           ;; read fallback below.
+           (file-size (or (and attributes
+                               (file-attribute-size attributes))
+                          0))
            (chunk-size (min file-size
                             codex-ide-rollout--recent-turn-initial-bytes))
            lines

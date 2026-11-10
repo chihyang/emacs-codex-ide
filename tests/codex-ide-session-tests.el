@@ -105,10 +105,36 @@
                    (codex-ide--show-or-resume-thread "stored-thread" project-dir)))
               (should-not (eq session query-session))
               (should (equal codex-ide--sessions (list session)))
+              (should (codex-ide--input-prompt-active-p session))
               (should-not (process-live-p
                            (codex-ide-session-process query-session)))
               (should-not (process-live-p
                            (codex-ide-session-stderr-process query-session))))))))))
+
+(ert-deftest codex-ide-show-or-resume-thread-keeps-prompt-on-restore-error ()
+  (let ((project-dir (codex-ide-test--make-temp-project)))
+    (codex-ide-test-with-fixture project-dir
+      (codex-ide-test-with-fake-processes
+        (cl-letf (((symbol-function 'codex-ide--request-sync)
+                   (lambda (_session method _params)
+                     (pcase method
+                       ("initialize" '((ok . t)))
+                       ("thread/read"
+                        (codex-ide-session-test--thread-read "stored-thread"))
+                       ("thread/resume" '((thread . ((id . "stored-thread")))))
+                       (_ (ert-fail (format "Unexpected method %s" method))))))
+                  ((symbol-function 'codex-ide--restore-thread-read-transcript)
+                   (lambda (&rest _)
+                     (signal 'wrong-type-argument
+                             '(number-or-marker-p nil))))
+                  ((symbol-function 'codex-ide-display-buffer)
+                   (lambda (_buffer &optional _action) (selected-window))))
+          (should-error
+           (codex-ide--show-or-resume-thread "stored-thread" project-dir)
+           :type 'wrong-type-argument)
+          (let ((session (car codex-ide--sessions)))
+            (should session)
+            (should (codex-ide--input-prompt-active-p session))))))))
 
 (ert-deftest codex-ide-show-or-resume-thread-prefers-buffer-across-directories ()
   (let* ((root-dir (codex-ide-test--make-temp-project))

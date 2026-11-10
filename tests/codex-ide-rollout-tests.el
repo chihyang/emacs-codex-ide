@@ -140,6 +140,30 @@
       (when (file-exists-p path)
         (delete-file path)))))
 
+(ert-deftest codex-ide-rollout-turn-render-items-falls-back-without-file-size ()
+  (let ((path (make-temp-file "codex-ide-rollout-" nil ".jsonl")))
+    (unwind-protect
+        (progn
+          (with-temp-file path
+            (dolist (entry
+                     '(((type . "event_msg")
+                        (payload . ((type . "task_started"))))
+                       ((type . "response_item")
+                        (payload . ((type . "message")
+                                    (role . "assistant")
+                                    (content . (((type . "output_text")
+                                                 (text . "Restored.")))))))
+                       ((type . "event_msg")
+                        (payload . ((type . "task_complete"))))))
+              (insert (json-encode entry) "\n")))
+          (cl-letf (((symbol-function 'file-attributes)
+                     (lambda (&rest _) nil)))
+            (let ((turns (codex-ide-rollout-turn-render-items path 1)))
+              (should (= (length turns) 1))
+              (should (equal (alist-get 'text (caar turns)) "Restored.")))))
+      (when (file-exists-p path)
+        (delete-file path)))))
+
 (ert-deftest codex-ide-rollout-turn-render-items-decodes-limited-utf-8 ()
   (let ((path (make-temp-file "codex-ide-rollout-" nil ".jsonl")))
     (unwind-protect

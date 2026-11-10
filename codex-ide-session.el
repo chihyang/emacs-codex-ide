@@ -564,13 +564,23 @@ protocol requests such as thread listing."
      :action action)
     (codex-ide--session-metadata-put session :session-context-sent t)
     (codex-ide-log-message session "%s thread %s" action thread-id)
-    (when thread-read
-      (let ((restore-start (float-time)))
-        (codex-ide--restore-thread-read-transcript session thread-read)
-        (codex-ide-log-message
-         session
-         "Resume transcript restore completed in %.0fms"
-         (codex-ide--elapsed-ms restore-start))))
+    (unwind-protect
+        (when thread-read
+          (let ((restore-start (float-time)))
+            (codex-ide--restore-thread-read-transcript session thread-read)
+            (codex-ide-log-message
+             session
+             "Resume transcript restore completed in %.0fms"
+             (codex-ide--elapsed-ms restore-start))))
+      ;; Resumed agent-list sessions do not pass through
+      ;; `codex-ide--start-session', which normally installs the initial
+      ;; editable prompt.  A replayed transcript has output in it, so
+      ;; `codex-ide--ensure-input-prompt' would decline to add one; insert it
+      ;; explicitly after replay, including when replay fails.  `unwind-protect'
+      ;; preserves the original error and its backtrace.
+      (when (and (equal (codex-ide-session-status session) "idle")
+                 (not (codex-ide--input-prompt-active-p session)))
+        (codex-ide--insert-input-prompt session)))
     (codex-ide-log-message
      session
      "Resume thread setup completed in %.0fms"
