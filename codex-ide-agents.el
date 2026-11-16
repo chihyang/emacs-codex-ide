@@ -940,12 +940,8 @@ LABEL is the user-facing column name."
                                (codex-ide-agents--operation-query-session
                                 query-session))
                          (let ((forked-id
-                                (codex-ide--extract-thread-id
-                                 (codex-ide--fork-thread
-                                  query-session thread-id))))
-                           (unless (and (stringp forked-id)
-                                        (not (string-empty-p forked-id)))
-                             (error "App server returned no forked thread id"))
+                                (codex-ide--fork-thread-id
+                                 query-session thread-id)))
                            (push (cons forked-id directory) forks)))))
                     (push thread-id succeeded))
                 (error

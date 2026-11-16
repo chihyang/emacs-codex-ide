@@ -19,6 +19,8 @@
 
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
 (autoload 'codex-ide-compact "codex-ide-compaction" nil t)
+(autoload 'codex-ide--fork-thread-id "codex-ide-protocol")
+(autoload 'codex-ide--show-or-resume-thread "codex-ide-session")
 (autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
 (autoload 'codex-ide-session-buffer-list "codex-ide-session-buffer-list" nil t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
@@ -46,6 +48,11 @@
     "Compact the current session's conversation context.")
   "Default slash command entry for explicit context compaction.")
 
+(defconst codex-ide-slash-command--fork-entry
+  '("fork" codex-ide-slash-command-fork
+    "Fork this session's complete history and open the new thread.")
+  "Default slash command entry for forking the current session.")
+
 (defconst codex-ide-slash-command--subagents-entry
   '("subagents" codex-ide-subagents
     "Switch among this session's subagents.")
@@ -63,6 +70,7 @@
     ("diff" codex-ide-session-diff-open "Open the session diff view.")
     ("fast" codex-ide-slash-command-toggle-fast
      "Toggle fast mode for this session.")
+    ,codex-ide-slash-command--fork-entry
     ,codex-ide-slash-command--loop-entry
     ("model" codex-ide-slash-command-set-model
      "Set the model and reasoning effort for this session.")
@@ -98,6 +106,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--compact-entry))))
+    (unless (assoc "fork" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--fork-entry))))
     (unless (assoc "status" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
@@ -154,6 +166,31 @@ symbol, and DESCRIPTION is shown in completion annotations."
                     "off"
                   "on")))
     (codex-ide-slash-command--apply-session-config 'fast value session)))
+
+;;;###autoload
+(defun codex-ide-slash-command-fork ()
+  "Confirm, fork, and open the current Codex session."
+  (interactive)
+  (let* ((session (codex-ide-slash-command--current-session))
+         (thread-id (codex-ide-session-thread-id session))
+         (recorded-directory (codex-ide-session-directory session)))
+    (unless (and (stringp thread-id) (not (string-empty-p thread-id)))
+      (user-error "Current Codex session has no thread to fork"))
+    (unless (and (stringp recorded-directory)
+                 (not (string-empty-p recorded-directory)))
+      (user-error "Cannot fork this Codex session; it has no working directory"))
+    (let ((directory (file-name-as-directory
+                      (expand-file-name recorded-directory))))
+      (unless (file-accessible-directory-p directory)
+        (user-error "Cannot fork this Codex session; directory is unavailable: %s"
+                    (abbreviate-file-name directory)))
+      (if (yes-or-no-p (format "Fork Codex session %s? " thread-id))
+          (let ((forked-id (codex-ide--fork-thread-id session thread-id)))
+            (codex-ide--show-or-resume-thread forked-id directory)
+            (message "Forked Codex session %s as %s" thread-id forked-id)
+            forked-id)
+        (message "Fork canceled")
+        nil))))
 
 (defun codex-ide-slash-command--entry-name (entry)
   "Return slash command ENTRY's name."

@@ -9,7 +9,7 @@ official Codex documentation as reviewed on 2026-10-22.
 | Status | Feature | Missing functionality |
 | --- | --- | --- |
 | TODO | Code review workflow | Add a dedicated review command with targets for uncommitted changes, a commit, a base branch, or custom review instructions. Review events can already be rendered, but `codex-ide` cannot initiate review mode. |
-| COMPLETE | Conversation forks | Fork a selected active or stored session's complete history from the global agents browser and open the new thread in the same directory. Branching from an earlier prompt remains optional follow-up work. |
+| COMPLETE | Conversation forks | Fork the current session with `/fork`, or fork a selected active or stored session from the global agents browser; open the complete-history fork in the same directory. Branching from an earlier prompt remains optional follow-up work. |
 | COMPLETE | Context compaction | Request first-class app-server context compaction with `/compact`; compaction lifecycle events render in the session transcript. |
 | COMPLETE | Shared local app server | Start the managed daemon on demand and connect through it instead of starting an independent app-server for every Emacs session. |
 | TODO | Remote app servers | Connect to remote WebSocket or Unix-socket app servers. |

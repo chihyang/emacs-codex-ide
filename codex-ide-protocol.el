@@ -270,6 +270,16 @@ NAME must be a non-empty string."
    `((threadId . ,thread-id)
      (excludeTurns . t))))
 
+(defun codex-ide--fork-thread-id (&optional session thread-id)
+  "Fork THREAD-ID through SESSION and return the new thread id."
+  (let ((forked-id
+         (codex-ide--extract-thread-id
+          (codex-ide--fork-thread session thread-id))))
+    (unless (and (stringp forked-id)
+                 (not (string-empty-p forked-id)))
+      (error "App server returned no forked thread id"))
+    forked-id))
+
 (defun codex-ide--set-thread-archived (&optional session thread-id archived)
   "Set THREAD-ID's archive state through SESSION.
 When ARCHIVED is non-nil, archive it; otherwise unarchive it."

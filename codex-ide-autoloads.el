@@ -617,6 +617,8 @@ otherwise use the most recent completed turn.
 (fn &optional VALUE)" t)
 (autoload 'codex-ide-slash-command-toggle-fast "codex-ide-slash-command"
 "Toggle fast mode for the current session." t)
+(autoload 'codex-ide-slash-command-fork "codex-ide-slash-command"
+"Confirm, fork, and open the current Codex session." t)
 (register-definition-prefixes "codex-ide-slash-command" '("codex-ide-slash-command"))
 
 

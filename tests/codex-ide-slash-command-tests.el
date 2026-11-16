@@ -20,8 +20,8 @@
 
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
-                 '("agents" "buffers" "compact" "diff" "fast" "loop" "model"
-                   "reasoning" "sessions" "status" "subagents")))
+                 '("agents" "buffers" "compact" "diff" "fast" "fork" "loop"
+                   "model" "reasoning" "sessions" "status" "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
               'codex-ide-agents))
@@ -40,6 +40,9 @@
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "fast"))
               'codex-ide-slash-command-toggle-fast))
+  (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "fork"))
+              'codex-ide-slash-command-fork))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "sessions"))
               'codex-ide-status))
@@ -88,6 +91,36 @@
       (should (codex-ide-slash-command-dispatch-prompt "/compact"))
       (should called))))
 
+(ert-deftest codex-ide-slash-command-fork-forks-and-opens-current-session ()
+  (let* ((directory (codex-ide-test--make-temp-project))
+         (session (make-codex-ide-session
+                   :directory directory
+                   :thread-id "source-thread"))
+         forked opened prompt)
+    (cl-letf (((symbol-function 'codex-ide-slash-command--current-session)
+               (lambda () session))
+              ((symbol-function 'yes-or-no-p)
+               (lambda (text) (setq prompt text) t))
+              ((symbol-function 'codex-ide--fork-thread-id)
+               (lambda (fork-session thread-id)
+                 (setq forked (list fork-session thread-id))
+                 "forked-thread"))
+              ((symbol-function 'codex-ide--show-or-resume-thread)
+               (lambda (thread-id thread-directory)
+                 (setq opened (cons thread-id thread-directory)))))
+      (should (equal (codex-ide-slash-command-fork) "forked-thread")))
+    (should (equal forked (list session "source-thread")))
+    (should (equal opened
+                   (cons "forked-thread"
+                         (file-name-as-directory directory))))
+    (should (string-match-p "Fork Codex session source-thread" prompt))))
+
+(ert-deftest codex-ide-slash-command-fork-requires-current-thread ()
+  (let ((session (make-codex-ide-session :directory default-directory)))
+    (cl-letf (((symbol-function 'codex-ide-slash-command--current-session)
+               (lambda () session)))
+      (should-error (codex-ide-slash-command-fork) :type 'user-error))))
+
 (ert-deftest codex-ide-slash-command-subagents-dispatches-switcher ()
   (let (called)
     (cl-letf (((symbol-function 'codex-ide-subagents)
@@ -106,7 +139,7 @@
       (should (codex-ide-slash-command-dispatch-prompt "/status"))
       (should called))))
 
-(ert-deftest codex-ide-slash-command-reload-adds-status-to-older-default ()
+(ert-deftest codex-ide-slash-command-reload-adds-new-core-commands-to-older-default ()
   (let ((codex-ide-slash-commands
          '(("buffers" codex-ide-session-buffer-list "List buffers.")
            ("diff" codex-ide-session-diff-open "Open diff.")
@@ -114,7 +147,10 @@
     (codex-ide-slash-command--ensure-core-entries)
     (should (eq (codex-ide-slash-command-entry-command
                  (codex-ide-slash-command-lookup "status"))
-                'codex-ide-show-session-status))))
+                'codex-ide-show-session-status))
+    (should (eq (codex-ide-slash-command-entry-command
+                 (codex-ide-slash-command-lookup "fork"))
+                'codex-ide-slash-command-fork))))
 
 (ert-deftest codex-ide-slash-command-rejects-unknown-command ()
   (let ((codex-ide-slash-commands

@@ -90,6 +90,21 @@
 (ert-deftest codex-ide-fork-thread-rejects-empty-id ()
   (should-error (codex-ide--fork-thread 'query-session "") :type 'error))
 
+(ert-deftest codex-ide-fork-thread-id-extracts-and-validates-result ()
+  (cl-letf (((symbol-function 'codex-ide--fork-thread)
+             (lambda (session thread-id)
+               (should (eq session 'query-session))
+               (should (equal thread-id "source-thread"))
+               '((thread . ((id . "forked-thread")))))))
+    (should (equal (codex-ide--fork-thread-id
+                    'query-session "source-thread")
+                   "forked-thread")))
+  (cl-letf (((symbol-function 'codex-ide--fork-thread)
+             (lambda (&rest _) '((thread . ())))))
+    (should-error (codex-ide--fork-thread-id
+                   'query-session "source-thread")
+                  :type 'error)))
+
 (ert-deftest codex-ide-set-thread-archived-uses-official-methods ()
   (let (requests)
     (cl-letf (((symbol-function 'codex-ide--request-sync)
