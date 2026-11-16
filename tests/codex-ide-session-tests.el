@@ -139,6 +139,32 @@
               (should-not (process-live-p
                            (codex-ide-session-stderr-process query-session))))))))))
 
+(ert-deftest codex-ide-resumed-session-restores-persisted-plan-mode ()
+  (let ((project-dir (codex-ide-test--make-temp-project)))
+    (codex-ide-test-with-fixture project-dir
+      (codex-ide-test-with-fake-processes
+        (cl-letf (((symbol-function 'codex-ide--request-sync)
+                   (lambda (_session method _params)
+                     (pcase method
+                       ("initialize" '((ok . t)))
+                       ("thread/read"
+                        (codex-ide-session-test--thread-read "stored-plan"))
+                       ("thread/resume"
+                        '((thread . ((id . "stored-plan")))
+                          (collaborationMode
+                           . ((mode . "plan")
+                              (settings . ((model . "gpt-test")))))))
+                       (_ (ert-fail (format "Unexpected method %s" method))))))
+                  ((symbol-function 'codex-ide-display-buffer)
+                   (lambda (_buffer &optional _action) (selected-window))))
+          (let ((session
+                 (codex-ide--show-or-resume-thread
+                  "stored-plan" project-dir)))
+            (should (codex-ide-plan-mode-p session))
+            (with-current-buffer (codex-ide-session-buffer session)
+              (should (eq (codex-ide-slash-command-toggle-plan) 'default)))
+            (should-not (codex-ide-plan-mode-p session))))))))
+
 (ert-deftest codex-ide-show-or-resume-thread-keeps-prompt-on-restore-error ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
     (codex-ide-test-with-fixture project-dir

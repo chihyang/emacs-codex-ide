@@ -46,6 +46,7 @@
 (require 'codex-ide-mention)
 (require 'codex-ide-header)
 (require 'codex-ide-protocol)
+(require 'codex-ide-plan)
 (require 'codex-ide-diff-data)
 (require 'codex-ide-diff-view)
 (require 'codex-ide-errors)
@@ -6400,6 +6401,7 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	("thread/settings/updated"
 	 (codex-ide--remember-reasoning-effort session params)
 	 (codex-ide--remember-model-name session params)
+	 (codex-ide-plan-sync-from-server session params)
 	 (codex-ide--check-reported-turn-config
           session
           "thread/settings/updated"

@@ -115,6 +115,60 @@
                       session "thread-1" '((input . []))))))
         "server-default")))))
 
+(ert-deftest codex-ide-plan-syncs-resume-and-settings-payloads ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session)))
+    (should
+     (eq (codex-ide-plan-sync-from-server
+          session
+          '((collaborationMode . ((mode . "plan") (settings . ()))))
+          t)
+         'plan))
+    (should (codex-ide-plan-mode-p session))
+    (should
+     (eq (codex-ide-plan-sync-from-server
+          session
+          '((threadSettings
+             . ((collaborationMode
+                 . ((mode . "default") (settings . ())))))))
+         'default))
+    (should-not (codex-ide-plan-mode-p session))))
+
+(ert-deftest codex-ide-plan-sync-preserves-pending-local-choice ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session)))
+    (codex-ide-plan-enable session)
+    (should
+     (eq (codex-ide-plan-sync-from-server
+          session
+          '((collaborationMode . ((mode . "default") (settings . ())))))
+         'plan))
+    (should (codex-ide-plan-mode-p session))
+    (should
+     (eq (codex-ide-plan-sync-from-server
+          session
+          '((collaborationMode . ((mode . "plan") (settings . ())))))
+         'plan))
+    (should-not
+     (codex-ide--session-metadata-get
+      session codex-ide-plan--pending-key))))
+
+(ert-deftest codex-ide-plan-syncs-thread-settings-notification ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session :thread-id "thread-1")))
+    (cl-letf (((symbol-function 'codex-ide-log-message) #'ignore)
+              ((symbol-function 'codex-ide--update-header-line) #'ignore)
+              ((symbol-function 'codex-ide--check-reported-turn-config) #'ignore))
+      (codex-ide--handle-notification
+       session
+       '((method . "thread/settings/updated")
+         (params
+          . ((threadId . "thread-1")
+             (threadSettings
+              . ((collaborationMode
+                  . ((mode . "plan") (settings . ()))))))))))
+    (should (codex-ide-plan-mode-p session))))
+
 (provide 'codex-ide-plan-tests)
 
 ;;; codex-ide-plan-tests.el ends here

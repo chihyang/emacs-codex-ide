@@ -40,6 +40,7 @@
 (require 'codex-ide-log)
 (require 'codex-ide-mcp-bridge)
 (require 'codex-ide-mcp-elicitation)
+(require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-renderer)
 (require 'codex-ide-session-mode)
@@ -574,7 +575,8 @@ protocol requests such as thread listing."
        "Resume thread/resume completed in %.0fms"
        (codex-ide--elapsed-ms thread-resume-start))
       (codex-ide--remember-reasoning-effort session result)
-      (codex-ide--remember-model-name session result))
+      (codex-ide--remember-model-name session result)
+      (codex-ide-plan-sync-from-server session result t))
     (setf (codex-ide-session-thread-id session) thread-id)
     (codex-ide--mark-session-thread-attached session)
     (codex-ide--run-session-event

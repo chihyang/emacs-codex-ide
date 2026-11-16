@@ -21,6 +21,9 @@
 (defconst codex-ide-plan--metadata-key :collaboration-mode
   "Session metadata key used to store the collaboration mode.")
 
+(defconst codex-ide-plan--pending-key :collaboration-mode-pending
+  "Session metadata key marking a locally selected, unconfirmed mode.")
+
 (defun codex-ide-plan--session (&optional session)
   "Return SESSION or the session associated with the current buffer."
   (setq session (or session
@@ -48,14 +51,16 @@ The default mode is `default'."
   "Return non-nil when SESSION uses Plan mode."
   (eq (codex-ide-plan-mode session) 'plan))
 
-(defun codex-ide-plan-set-mode (mode &optional session)
-  "Set SESSION's collaboration MODE and return MODE."
+(defun codex-ide-plan--store-mode (mode session pending)
+  "Store collaboration MODE for SESSION with PENDING state."
   (unless (memq mode codex-ide-plan--modes)
     (error "Invalid Codex collaboration mode: %S" mode))
   (setq session (codex-ide-plan--session session))
   (let ((old-mode (codex-ide-plan-mode session)))
     (codex-ide--session-metadata-put
      session codex-ide-plan--metadata-key mode)
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--pending-key pending)
     (unless (eq old-mode mode)
       (codex-ide--run-session-event
        'collaboration-mode-changed
@@ -63,6 +68,10 @@ The default mode is `default'."
        :old-mode old-mode
        :mode mode)))
   mode)
+
+(defun codex-ide-plan-set-mode (mode &optional session)
+  "Select SESSION's collaboration MODE locally and return MODE."
+  (codex-ide-plan--store-mode mode session t))
 
 (defun codex-ide-plan-enable (&optional session)
   "Enable Plan mode for SESSION."
@@ -85,6 +94,8 @@ The default mode is `default'."
   (let ((old-mode (codex-ide-plan-mode session)))
     (codex-ide--session-metadata-put
      session codex-ide-plan--metadata-key nil)
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--pending-key nil)
     (unless (eq old-mode 'default)
       (codex-ide--run-session-event
        'collaboration-mode-changed
@@ -92,6 +103,40 @@ The default mode is `default'."
        :old-mode old-mode
        :mode 'default)))
   'default)
+
+(defun codex-ide-plan--payload-mode (payload)
+  "Return a supported collaboration mode reported by PAYLOAD."
+  (let* ((thread-settings (and (listp payload)
+                               (alist-get 'threadSettings payload)))
+         (thread (and (listp payload) (alist-get 'thread payload)))
+         (collaboration-mode
+          (or (and (listp payload) (alist-get 'collaborationMode payload))
+              (and (listp thread-settings)
+                   (alist-get 'collaborationMode thread-settings))
+              (and (listp thread)
+                   (alist-get 'collaborationMode thread))))
+         (mode (and (listp collaboration-mode)
+                    (alist-get 'mode collaboration-mode))))
+    (cond
+     ((equal mode "plan") 'plan)
+     ((equal mode "default") 'default)
+     ((memq mode codex-ide-plan--modes) mode))))
+
+(defun codex-ide-plan-sync-from-server (session payload &optional force)
+  "Synchronize SESSION's collaboration mode from server PAYLOAD.
+When FORCE is non-nil, adopt the reported mode even when a different local
+selection is pending.  Return the resulting mode, or nil when PAYLOAD does not
+report one."
+  (when-let* ((reported-mode (codex-ide-plan--payload-mode payload)))
+    (setq session (codex-ide-plan--session session))
+    (let ((local-mode (codex-ide-plan-mode session))
+          (pending (codex-ide--session-metadata-get
+                    session codex-ide-plan--pending-key)))
+      (if (and pending
+               (not force)
+               (not (eq reported-mode local-mode)))
+          local-mode
+        (codex-ide-plan--store-mode reported-mode session nil)))))
 
 (defun codex-ide-plan-collaboration-mode (session model reasoning-effort)
   "Build SESSION's app-server collaboration mode using MODEL and REASONING-EFFORT.
