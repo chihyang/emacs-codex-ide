@@ -39,12 +39,14 @@
   :group 'codex-ide)
 
 (defface codex-ide-session-list-current-row-face
-  '((((class color) (background light))
-     :background "#f2f5e9")
-    (((class color) (background dark))
-     :background "#2a3126"))
+  '((t :inherit hl-line :extend t))
   "Face used to highlight the current row in Codex list views."
   :group 'codex-ide)
+
+;; Ensure a live reload replaces any concrete colors left by an older version.
+(face-spec-set 'codex-ide-session-list-current-row-face
+               '((t :inherit hl-line :extend t))
+               'face-defface-spec)
 
 (defvar-local codex-ide-session-list--entries-function nil
   "Function that returns `tabulated-list-entries' for the current buffer.")
@@ -131,10 +133,10 @@ buffer before the first render when non-nil."
       (setq tabulated-list-format format
             tabulated-list-padding 2
             tabulated-list-sort-key sort-key
-            hl-line-face 'codex-ide-session-list-current-row-face
             codex-ide-session-list--entries-function entries-function
             codex-ide-session-list--visit-function visit-function
             tabulated-list-entries #'codex-ide-session-list--tabulated-entries)
+      (setq-local hl-line-face 'codex-ide-session-list-current-row-face)
       (hl-line-mode 1)
       (when (functionp setup-function)
         (funcall setup-function))
