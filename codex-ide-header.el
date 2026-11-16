@@ -14,6 +14,7 @@
 
 (require 'subr-x)
 (require 'codex-ide-core)
+(require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-renderer)
 
@@ -127,6 +128,11 @@ return a propertized string or nil.")
                     (format " (%s)" (string-join details " + "))
                   ""))))))
 
+(defun codex-ide--format-collaboration-mode-summary (&optional session)
+  "Return a compact collaboration mode summary for SESSION."
+  (format "Mode: %s"
+          (capitalize (symbol-name (codex-ide-plan-mode session)))))
+
 (defun codex-ide--format-rate-limit-window-label (window)
   "Return a compact label for rate limit WINDOW."
   (when-let* ((minutes (alist-get 'windowDurationMins window)))
@@ -219,7 +225,9 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
                (codex-ide--session-metadata-get session :rate-limits)
                t))
              (model-summary
-              (codex-ide--format-model-summary session)))
+              (codex-ide--format-model-summary session))
+             (collaboration-mode-summary
+              (codex-ide--format-collaboration-mode-summary session)))
         (setq header-line-format
               (propertize
                (concat
@@ -229,6 +237,7 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
                   (delq nil
                         (list
                          focus
+                         collaboration-mode-summary
                          model-summary
                          rate-limit-summary
                          token-context-summary))
@@ -236,6 +245,14 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
                  " | "))
                'face 'codex-ide-header-line-face)))
       (codex-ide--update-mode-line session))))
+
+(defun codex-ide-header--handle-session-event (event session &rest _payload)
+  "Refresh SESSION's header when collaboration mode EVENT changes."
+  (when (eq event 'collaboration-mode-changed)
+    (codex-ide--update-header-line session)))
+
+(add-hook 'codex-ide-session-event-hook
+          #'codex-ide-header--handle-session-event)
 
 (provide 'codex-ide-header)
 

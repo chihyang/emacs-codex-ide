@@ -5665,7 +5665,7 @@
 					(should
 					 (equal
 					  (format-mode-line header-line-format)
-					  " Focus: focused-source-buffer | Model: gpt-5.4 (medium) | Quota: 15%/5h 3%/wk (prolite) | Context: 43.1k/258.4k (305.5k total)"))))))))
+					  " Focus: focused-source-buffer | Mode: Default | Model: gpt-5.4 (medium) | Quota: 15%/5h 3%/wk (prolite) | Context: 43.1k/258.4k (305.5k total)"))))))))
 
   (ert-deftest codex-ide-header-line-shows-compact-rate-limit-resets ()
     (let* ((project-dir (codex-ide-test--make-temp-project))

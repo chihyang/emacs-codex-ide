@@ -127,8 +127,9 @@ Type `/fork` to confirm and fork the current session's complete stored history;
 the new thread opens in the same working directory.
 Type `/plan` to toggle Plan mode for the current session.  The next submitted
 turn uses the selected Plan or Default collaboration mode; `/status` shows the
-current mode.  Reopened threads restore their persisted collaboration mode from
-the app server.  Model and reasoning-effort presets for both modes are
+current mode, and the session header keeps it visible as `Mode: Plan` or
+`Mode: Default`.  Reopened threads restore their persisted collaboration mode
+from the app server.  Model and reasoning-effort presets for both modes are
 discovered from `collaborationMode/list` and reused for later turns.  An
 explicit `plan_mode_reasoning_effort` in the effective Codex config overrides
 the Plan preset, including the explicit value `none`; it does not affect

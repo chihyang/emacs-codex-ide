@@ -28,7 +28,7 @@ official Codex documentation as reviewed on 2026-10-22.
 | TODO | Complete prompt mentions | `$skill` and project-relative `@` file/directory completion are implemented. App and plugin mentions remain. |
 | COMPLETE | Session lifecycle | Archive, unarchive, rename, and official app-server-backed deletion are implemented. |
 | COMPLETE | Session status | Show current session, process, transport, thread, turn, model, runtime configuration, context usage, token usage, and quota details with `/status`. |
-| COMPLETE | Plan mode | Toggle Plan or Default collaboration mode per session with `/plan`, restore the persisted mode when reopening a thread, apply app-server model/reasoning presets and `plan_mode_reasoning_effort`, answer `request_user_input` questions inline, submit the selected mode, and inspect it with `/status`. |
+| COMPLETE | Plan mode | Toggle Plan or Default collaboration mode per session with `/plan`, keep the current mode visible in the session header, restore the persisted mode when reopening a thread, apply app-server model/reasoning presets and `plan_mode_reasoning_effort`, answer `request_user_input` questions inline, submit the selected mode, and inspect it with `/status`. |
 | TODO | Persistent goals | Create, inspect, edit, pause, resume, and clear session goals. |
 | TODO | Memories | Control memory injection and generation and show active memory state. |
 | TODO | Skills UI | Browse skill details and errors and enable, disable, install, or refresh skills. Skill discovery and `$skill` completion already exist. |
