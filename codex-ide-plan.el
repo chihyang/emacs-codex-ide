@@ -31,6 +31,14 @@
 (defconst codex-ide-plan--presets-loaded-key :collaboration-mode-presets-loaded
   "Session metadata key recording that collaboration mode presets were loaded.")
 
+(defconst codex-ide-plan--reasoning-override-key
+  :plan-mode-reasoning-effort
+  "Session metadata key used to cache the Plan reasoning effort override.")
+
+(defconst codex-ide-plan--reasoning-override-loaded-key
+  :plan-mode-reasoning-effort-loaded
+  "Session metadata key recording that the Plan reasoning override was read.")
+
 (defun codex-ide-plan--session (&optional session)
   "Return SESSION or the session associated with the current buffer."
   (setq session (or session
@@ -136,6 +144,36 @@ versions that omit it, fall back to a case-insensitive preset name match."
 (defun codex-ide-plan-preset-reasoning-effort (preset)
   "Return PRESET's reasoning effort, or nil when it does not provide one."
   (and (listp preset) (alist-get 'reasoning_effort preset)))
+
+(defun codex-ide-plan-set-reasoning-effort-override (response &optional session)
+  "Cache SESSION's Plan reasoning effort override from config/read RESPONSE.
+Return the non-empty configured value, or nil when the override is unset or
+invalid."
+  (setq session (codex-ide-plan--session session))
+  (let* ((config (and (listp response) (alist-get 'config response)))
+         (value (and (listp config)
+                     (alist-get 'plan_mode_reasoning_effort config)))
+         (value (and (stringp value)
+                     (not (string-empty-p value))
+                     value)))
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--reasoning-override-key value)
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--reasoning-override-loaded-key t)
+    value))
+
+(defun codex-ide-plan-reasoning-effort-override-loaded-p (&optional session)
+  "Return non-nil when SESSION's Plan reasoning override was read."
+  (eq (codex-ide--session-metadata-get
+       (codex-ide-plan--session session)
+       codex-ide-plan--reasoning-override-loaded-key)
+      t))
+
+(defun codex-ide-plan-reasoning-effort-override (&optional session)
+  "Return SESSION's cached Plan reasoning effort override, or nil."
+  (codex-ide--session-metadata-get
+   (codex-ide-plan--session session)
+   codex-ide-plan--reasoning-override-key))
 
 (defun codex-ide-plan--store-mode (mode session pending)
   "Store collaboration MODE for SESSION with PENDING state."

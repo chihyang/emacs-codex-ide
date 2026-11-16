@@ -7,9 +7,7 @@
 ;;; Code:
 
 (require 'ert)
-(require 'codex-ide-config)
-(require 'codex-ide-plan)
-(require 'codex-ide-transcript)
+(require 'codex-ide)
 
 (ert-deftest codex-ide-plan-defaults-to-default-mode-per-session ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -71,6 +69,26 @@
       (should (equal (codex-ide-plan-preset-model default) "gpt-default"))
       (should (equal (alist-get 'mode default) nil)))))
 
+(ert-deftest codex-ide-plan-caches-reasoning-effort-override-from-config ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session)))
+    (should-not
+     (codex-ide-plan-reasoning-effort-override-loaded-p session))
+    (should
+     (equal
+      (codex-ide-plan-set-reasoning-effort-override
+       '((config . ((plan_mode_reasoning_effort . "none"))))
+       session)
+      "none"))
+    (should (codex-ide-plan-reasoning-effort-override-loaded-p session))
+    (should
+     (equal (codex-ide-plan-reasoning-effort-override session) "none"))
+    (should-not
+     (codex-ide-plan-set-reasoning-effort-override
+      '((config . ((plan_mode_reasoning_effort . ""))))
+      session))
+    (should-not (codex-ide-plan-reasoning-effort-override session))))
+
 (ert-deftest codex-ide-plan-collaboration-mode-follows-explicit-state ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session)))
@@ -102,6 +120,7 @@
                 (codex-ide--turn-start-params session "thread-1" '((input . [])))))
     (codex-ide-plan-enable session)
     (codex-ide-plan-set-presets nil session)
+    (codex-ide-plan-set-reasoning-effort-override nil session)
     (should
      (equal
       (alist-get 'collaborationMode
@@ -126,6 +145,7 @@
         (session (make-codex-ide-session)))
     (codex-ide-plan-enable session)
     (codex-ide-plan-set-presets nil session)
+    (codex-ide-plan-set-reasoning-effort-override nil session)
     (cl-letf (((symbol-function 'codex-ide--default-model-name)
                (lambda (model-session)
                  (should (eq model-session session))
@@ -141,12 +161,13 @@
                       session "thread-1" '((input . []))))))
         "server-default")))))
 
-(ert-deftest codex-ide-plan-turn-start-uses-cached-mode-presets ()
+(ert-deftest codex-ide-plan-turn-start-applies-plan-reasoning-override ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (codex-ide-model "configured-model")
         (codex-ide-reasoning-effort "low")
         (session (make-codex-ide-session))
-        (list-calls 0))
+        (list-calls 0)
+        (config-calls 0))
     (cl-letf (((symbol-function 'codex-ide--list-collaboration-modes)
                (lambda (preset-session)
                  (should (eq preset-session session))
@@ -158,41 +179,78 @@
                    ((name . "Default")
                     (mode . "default")
                     (model . "default-model")
-                    (reasoning_effort . "medium"))))))
+                    (reasoning_effort . "medium")))))
+              ((symbol-function 'codex-ide--config-read)
+               (lambda (config-session)
+                 (should (eq config-session session))
+                 (cl-incf config-calls)
+                 '((config
+                    . ((plan_mode_reasoning_effort . "none")))))))
       (codex-ide-plan-enable session)
       (let* ((params (codex-ide--turn-start-params
                       session "thread-1" '((input . []))))
              (settings (alist-get 'settings
                                   (alist-get 'collaborationMode params))))
         (should (equal (alist-get 'model params) "plan-model"))
-        (should (equal (alist-get 'effort params) "xhigh"))
+        (should (equal (alist-get 'effort params) "none"))
         (should (equal (alist-get 'model settings) "plan-model"))
-        (should (equal (alist-get 'reasoning_effort settings) "xhigh")))
+        (should (equal (alist-get 'reasoning_effort settings) "none")))
       (codex-ide-plan-disable session)
       (let ((params (codex-ide--turn-start-params
                      session "thread-1" '((input . [])))))
         (should (equal (alist-get 'model params) "default-model"))
         (should (equal (alist-get 'effort params) "medium")))
-      (should (= list-calls 1)))))
+      (should (= list-calls 1))
+      (should (= config-calls 1)))))
+
+(ert-deftest codex-ide-plan-turn-start-uses-preset-when-override-is-unset ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (codex-ide-model "configured-model")
+        (codex-ide-reasoning-effort "low")
+        (session (make-codex-ide-session)))
+    (codex-ide-plan-enable session)
+    (codex-ide-plan-set-presets
+     '(((name . "Plan")
+        (mode . "plan")
+        (model . "plan-model")
+        (reasoning_effort . "high")))
+     session)
+    (cl-letf (((symbol-function 'codex-ide--config-read)
+               (lambda (_session) '((config . ())))))
+      (let ((params (codex-ide--turn-start-params
+                     session "thread-1" '((input . [])))))
+        (should (equal (alist-get 'effort params) "high"))
+        (should
+         (equal
+          (alist-get
+           'reasoning_effort
+           (alist-get 'settings (alist-get 'collaborationMode params)))
+          "high"))))))
 
 (ert-deftest codex-ide-plan-turn-start-falls-back-when-preset-list-fails ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (codex-ide-model "configured-model")
         (codex-ide-reasoning-effort "high")
         (session (make-codex-ide-session))
-        (list-calls 0))
+        (list-calls 0)
+        (config-calls 0))
     (codex-ide-plan-enable session)
     (cl-letf (((symbol-function 'codex-ide--list-collaboration-modes)
                (lambda (_session)
                  (cl-incf list-calls)
                  (error "Unsupported method")))
+              ((symbol-function 'codex-ide--config-read)
+               (lambda (_session)
+                 (cl-incf config-calls)
+                 (error "Unsupported config field")))
               ((symbol-function 'codex-ide-log-message) #'ignore))
       (dotimes (_ 2)
         (let ((params (codex-ide--turn-start-params
                        session "thread-1" '((input . [])))))
           (should (equal (alist-get 'model params) "configured-model"))
           (should (equal (alist-get 'effort params) "high"))))
-      (should (= list-calls 1)))))
+      (should (= list-calls 1))
+      (should (= config-calls 1)))))
 
 (ert-deftest codex-ide-plan-syncs-resume-and-settings-payloads ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))

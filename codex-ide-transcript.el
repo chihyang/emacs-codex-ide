@@ -6732,6 +6732,23 @@ identifiers nested in `thread' or `turn' objects are also recognized."
          (codex-ide-plan-set-presets nil session))))
     (codex-ide-plan-preset session (codex-ide-plan-mode session))))
 
+(defun codex-ide--plan-reasoning-effort-override-for-turn (session)
+  "Return SESSION's configured Plan reasoning effort override.
+Read and cache the effective app-server config on the first Plan turn."
+  (when (codex-ide-plan-mode-p session)
+    (unless (codex-ide-plan-reasoning-effort-override-loaded-p session)
+      (condition-case err
+          (codex-ide-plan-set-reasoning-effort-override
+           (codex-ide--config-read session)
+           session)
+        (error
+         (codex-ide-log-message
+          session
+          "Could not read Plan reasoning effort override; using preset: %s"
+          (error-message-string err))
+         (codex-ide-plan-set-reasoning-effort-override nil session))))
+    (codex-ide-plan-reasoning-effort-override session)))
+
 (defun codex-ide--turn-start-params (session thread-id payload)
   "Build `turn/start` params for SESSION THREAD-ID using PAYLOAD."
   (let* ((preset (codex-ide--collaboration-mode-preset-for-turn session))
@@ -6745,7 +6762,8 @@ identifiers nested in `thread' or `turn' objects are also recognized."
                     (and (codex-ide-plan-mode-selected-p session)
                          (codex-ide--default-model-name session))))
          (reasoning-effort
-          (or (codex-ide-plan-preset-reasoning-effort preset)
+          (or (codex-ide--plan-reasoning-effort-override-for-turn session)
+              (codex-ide-plan-preset-reasoning-effort preset)
               (codex-ide-config-effective-reasoning-effort session)))
          (collaboration-mode
           (codex-ide-plan-collaboration-mode
