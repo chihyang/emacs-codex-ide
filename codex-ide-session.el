@@ -123,6 +123,24 @@
           (when (not (string-empty-p codex-ide-cli-extra-flags))
             (split-string-shell-command codex-ide-cli-extra-flags))))
 
+(defun codex-ide--ensure-app-server-daemon ()
+  "Start the shared Codex app-server daemon when it is not already running."
+  (with-temp-buffer
+    (let ((exit-status
+           (condition-case err
+               (call-process codex-ide-cli-path nil (list t t) nil
+                             "app-server" "daemon" "start")
+             (error
+              (user-error "Unable to start shared Codex daemon: %s"
+                          (error-message-string err))))))
+      (unless (and (integerp exit-status) (zerop exit-status))
+        (let ((detail (string-trim (buffer-string))))
+          (user-error "Unable to start shared Codex daemon%s"
+                      (if (string-empty-p detail)
+                          (format " (exit %s)" exit-status)
+                        (format ": %s" detail)))))))
+  t)
+
 (defun codex-ide--environment-variable-value (name environment)
   "Return NAME's value in ENVIRONMENT, or nil when unset."
   (let ((prefix (concat name "=")))
@@ -326,6 +344,8 @@ protocol requests such as thread listing."
            (daemon-transport (eq codex-ide-app-server-transport 'daemon)))
       (condition-case err
           (progn
+            (when daemon-transport
+              (codex-ide--ensure-app-server-daemon))
             (setq stderr-process
                   (make-pipe-process
                    :name (format "codex-ide-stderr[%s]" process-label)

@@ -44,23 +44,51 @@
                    '("/tmp/codex" "app-server" "proxy"
                      "--enable" "feature-name")))))
 
+(ert-deftest codex-ide-ensure-app-server-daemon-starts-idempotently ()
+  (let ((codex-ide-cli-path "/tmp/codex")
+        command)
+    (cl-letf (((symbol-function 'call-process)
+               (lambda (program _infile _destination _display &rest args)
+                 (setq command (cons program args))
+                 (insert "daemon ready")
+                 0)))
+      (should (codex-ide--ensure-app-server-daemon))
+      (should (equal command
+                     '("/tmp/codex" "app-server" "daemon" "start"))))))
+
+(ert-deftest codex-ide-ensure-app-server-daemon-reports-startup-failure ()
+  (cl-letf (((symbol-function 'call-process)
+             (lambda (&rest _)
+               (insert "daemon unavailable")
+               7)))
+    (let ((err (should-error (codex-ide--ensure-app-server-daemon)
+                             :type 'user-error)))
+      (should (string-match-p
+               "Unable to start shared Codex daemon: daemon unavailable"
+               (error-message-string err))))))
+
 (ert-deftest codex-ide-daemon-session-configures-websocket-transport ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
     (codex-ide-test-with-fixture project-dir
       (let ((codex-ide-app-server-transport 'daemon))
         (codex-ide-test-with-fake-processes
-          (let* ((session (codex-ide--create-process-session))
-                 (process (codex-ide-session-process session))
-                 (make-spec
-                  (plist-get (codex-ide-test-process-plist process)
-                             :make-process-spec)))
-            (should (equal (plist-get make-spec :command)
-                           (list codex-ide-cli-path "app-server" "proxy")))
-            (should (eq (plist-get make-spec :coding) 'binary))
-            (should (eq (plist-get make-spec :filter)
-                        #'codex-ide-websocket-process-filter))
-            (should (eq (process-get process 'codex-ide-websocket-state)
-                        'handshake))))))))
+          (let (daemon-started)
+            (cl-letf (((symbol-function 'codex-ide--ensure-app-server-daemon)
+                       (lambda ()
+                         (setq daemon-started t))))
+              (let* ((session (codex-ide--create-process-session))
+                     (process (codex-ide-session-process session))
+                     (make-spec
+                      (plist-get (codex-ide-test-process-plist process)
+                                 :make-process-spec)))
+                (should daemon-started)
+                (should (equal (plist-get make-spec :command)
+                               (list codex-ide-cli-path "app-server" "proxy")))
+                (should (eq (plist-get make-spec :coding) 'binary))
+                (should (eq (plist-get make-spec :filter)
+                            #'codex-ide-websocket-process-filter))
+                (should (eq (process-get process 'codex-ide-websocket-state)
+                            'handshake))))))))))
 
 (ert-deftest codex-ide-ensure-query-session-retires-stale-query-session ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
