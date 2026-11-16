@@ -31,6 +31,12 @@ events can still schedule automatic refreshes when polling is disabled."
   :type 'number
   :group 'codex-ide)
 
+;;;###autoload
+(defcustom codex-ide-agents-minibuffer-title-width 48
+  "Maximum display width of a session title in agents minibuffer prompts."
+  :type '(integer :tag "Display columns")
+  :group 'codex-ide)
+
 (defvar-local codex-ide-agents--query-directory nil
   "Directory used to host the query connection for this agents buffer.")
 
@@ -306,6 +312,13 @@ disable it.  Manual refresh with `g' remains available while disabled."
               ""))))
     (setq title (replace-regexp-in-string "[\n\r]+" "↵" title))
     (if (string-empty-p title) "Untitled" title)))
+
+(defun codex-ide-agents--minibuffer-title (thread)
+  "Return THREAD's title shortened for a minibuffer prompt."
+  (let ((truncate-string-ellipsis "...")
+        (title (codex-ide-agents--title thread)))
+    (truncate-string-to-width
+     title codex-ide-agents-minibuffer-title-width nil nil t)))
 
 (defun codex-ide-agents--directory (thread)
   "Return THREAD's abbreviated working directory for display."
@@ -824,7 +837,7 @@ LABEL is the user-facing column name."
               (let ((thread (car threads)))
                 (format "%s Codex session %s (%s)"
                         (codex-ide-agents--action-label kind)
-                        (codex-ide-agents--title thread)
+                        (codex-ide-agents--minibuffer-title thread)
                         (alist-get 'id thread)))
             (format "%s %d marked Codex sessions"
                     (codex-ide-agents--action-label kind) count))))

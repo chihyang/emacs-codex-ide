@@ -295,6 +295,21 @@
     (should refreshed)
     (should (string-match-p "Fork Codex session Delete me" prompt))))
 
+(ert-deftest codex-ide-agents-confirmation-shortens-long-session-title ()
+  (let* ((codex-ide-agents-minibuffer-title-width 20)
+         (thread (codex-ide-agents-test--thread
+                  "thread-long"
+                  default-directory
+                  "A session title that is much too long for a prompt"
+                  "notLoaded"
+                  10))
+         prompt)
+    (cl-letf (((symbol-function 'yes-or-no-p)
+               (lambda (text) (setq prompt text) t)))
+      (should (codex-ide-agents--confirm-action 'fork (list thread))))
+    (should (equal prompt
+                   "Fork Codex session A session title t... (thread-long)? "))))
+
 (ert-deftest codex-ide-agents-create-rejects-row-without-directory ()
   (let (created)
     (codex-ide-agents-test--with-selected-row

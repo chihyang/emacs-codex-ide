@@ -674,6 +674,9 @@ events can still schedule automatic refreshes when polling is disabled.")
 (defvar codex-ide-agents-event-refresh-delay 0.1
 "Idle delay used to coalesce agents refreshes after session events.")
 (custom-autoload 'codex-ide-agents-event-refresh-delay "codex-ide-agents" t)
+(defvar codex-ide-agents-minibuffer-title-width 48
+"Maximum display width of a session title in agents minibuffer prompts.")
+(custom-autoload 'codex-ide-agents-minibuffer-title-width "codex-ide-agents" t)
 (autoload 'codex-ide-agents "codex-ide-agents"
 "Show a flat list of Codex sessions across all working directories." t)
 (register-definition-prefixes "codex-ide-agents" '("codex-ide-agents-"))
