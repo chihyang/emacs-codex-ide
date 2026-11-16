@@ -6716,18 +6716,37 @@ identifiers nested in `thread' or `turn' objects are also recognized."
              (buffer-name session-buffer)
            "its session buffer"))))))
 
+(defun codex-ide--collaboration-mode-preset-for-turn (session)
+  "Return SESSION's cached preset, loading app-server presets when needed."
+  (when (codex-ide-plan-mode-selected-p session)
+    (unless (codex-ide-plan-presets-loaded-p session)
+      (condition-case err
+          (codex-ide-plan-set-presets
+           (codex-ide--list-collaboration-modes session)
+           session)
+        (error
+         (codex-ide-log-message
+          session
+          "Could not load collaboration mode presets; using current settings: %s"
+          (error-message-string err))
+         (codex-ide-plan-set-presets nil session))))
+    (codex-ide-plan-preset session (codex-ide-plan-mode session))))
+
 (defun codex-ide--turn-start-params (session thread-id payload)
   "Build `turn/start` params for SESSION THREAD-ID using PAYLOAD."
-  (let* ((configured-model
+  (let* ((preset (codex-ide--collaboration-mode-preset-for-turn session))
+         (configured-model
           (codex-ide-config-effective-value 'model session))
          (server-model (codex-ide--server-model-name session))
          (server-model (unless (equal server-model "unknown") server-model))
-         (model (or configured-model
+         (model (or (codex-ide-plan-preset-model preset)
+                    configured-model
                     server-model
                     (and (codex-ide-plan-mode-selected-p session)
                          (codex-ide--default-model-name session))))
          (reasoning-effort
-          (codex-ide-config-effective-reasoning-effort session))
+          (or (codex-ide-plan-preset-reasoning-effort preset)
+              (codex-ide-config-effective-reasoning-effort session)))
          (collaboration-mode
           (codex-ide-plan-collaboration-mode
            session model reasoning-effort)))

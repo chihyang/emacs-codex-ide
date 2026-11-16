@@ -128,7 +128,8 @@ the new thread opens in the same working directory.
 Type `/plan` to toggle Plan mode for the current session.  The next submitted
 turn uses the selected Plan or Default collaboration mode; `/status` shows the
 current mode.  Reopened threads restore their persisted collaboration mode from
-the app server.
+the app server.  Model and reasoning-effort presets for both modes are
+discovered from `collaborationMode/list` and reused for later turns.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

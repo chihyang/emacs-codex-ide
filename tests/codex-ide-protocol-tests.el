@@ -55,6 +55,27 @@
    (codex-ide--start-thread-compaction 'session "")
    :type 'error))
 
+(ert-deftest codex-ide-list-collaboration-modes-sends-official-request ()
+  (let (request)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (session method params)
+                 (setq request (list session method params))
+                 '((data . [((name . "Plan") (mode . "plan"))])))))
+      (should
+       (equal (codex-ide--list-collaboration-modes 'query-session)
+              '(((name . "Plan") (mode . "plan")))))
+      (should (eq (nth 0 request) 'query-session))
+      (should (equal (nth 1 request) "collaborationMode/list"))
+      (should (hash-table-p (nth 2 request)))
+      (should (= (hash-table-count (nth 2 request)) 0)))))
+
+(ert-deftest codex-ide-list-collaboration-modes-validates-response ()
+  (cl-letf (((symbol-function 'codex-ide--request-sync)
+             (lambda (&rest _) '((data . "invalid")))))
+    (should-error
+     (codex-ide--list-collaboration-modes 'query-session)
+     :type 'error)))
+
 (ert-deftest codex-ide-delete-thread-sends-official-request ()
   (let (request)
     (cl-letf (((symbol-function 'codex-ide--request-sync)

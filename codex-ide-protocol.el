@@ -345,6 +345,20 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
    "skills/list"
    (codex-ide--skills-list-params session force-reload)))
 
+(defun codex-ide--list-collaboration-modes (&optional session)
+  "Return collaboration mode presets advertised for SESSION."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (let* ((response
+          (codex-ide--request-sync
+           session "collaborationMode/list" (make-hash-table)))
+         (data (alist-get 'data response)))
+    (cond
+     ((vectorp data) (append data nil))
+     ((proper-list-p data) data)
+     (t (error "App server returned invalid collaboration mode presets")))))
+
 (defun codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk.

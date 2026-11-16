@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'seq)
 (require 'subr-x)
 (require 'codex-ide-core)
 
@@ -23,6 +24,12 @@
 
 (defconst codex-ide-plan--pending-key :collaboration-mode-pending
   "Session metadata key marking a locally selected, unconfirmed mode.")
+
+(defconst codex-ide-plan--presets-key :collaboration-mode-presets
+  "Session metadata key used to cache collaboration mode presets.")
+
+(defconst codex-ide-plan--presets-loaded-key :collaboration-mode-presets-loaded
+  "Session metadata key recording that collaboration mode presets were loaded.")
 
 (defun codex-ide-plan--session (&optional session)
   "Return SESSION or the session associated with the current buffer."
@@ -50,6 +57,85 @@ The default mode is `default'."
 (defun codex-ide-plan-mode-p (&optional session)
   "Return non-nil when SESSION uses Plan mode."
   (eq (codex-ide-plan-mode session) 'plan))
+
+(defun codex-ide-plan--normalize-mode (mode)
+  "Return MODE as a supported collaboration mode symbol, or nil."
+  (let ((symbol (and (stringp mode) (intern-soft (downcase mode)))))
+    (cond
+     ((memq mode codex-ide-plan--modes) mode)
+     ((memq symbol codex-ide-plan--modes) symbol))))
+
+(defun codex-ide-plan--normalize-preset (preset)
+  "Return a normalized collaboration mode PRESET, or nil when invalid."
+  (when-let* ((name (and (listp preset) (alist-get 'name preset)))
+              ((stringp name))
+              ((not (string-empty-p name))))
+    `((name . ,name)
+      (mode . ,(codex-ide-plan--normalize-mode (alist-get 'mode preset)))
+      (model . ,(let ((model (alist-get 'model preset)))
+                  (and (stringp model)
+                       (not (string-empty-p model))
+                       model)))
+      (reasoning_effort
+       . ,(let ((effort (alist-get 'reasoning_effort preset)))
+            (and (stringp effort)
+                 (not (string-empty-p effort))
+                 effort))))))
+
+(defun codex-ide-plan-set-presets (presets &optional session)
+  "Normalize and cache app-server collaboration mode PRESETS for SESSION."
+  (setq session (codex-ide-plan--session session))
+  (let ((normalized
+         (delq nil
+               (mapcar #'codex-ide-plan--normalize-preset
+                       (cond
+                        ((vectorp presets) (append presets nil))
+                        ((proper-list-p presets) presets)
+                        (t nil))))))
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--presets-key normalized)
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--presets-loaded-key t)
+    normalized))
+
+(defun codex-ide-plan-presets-loaded-p (&optional session)
+  "Return non-nil when collaboration mode presets were loaded for SESSION."
+  (eq (codex-ide--session-metadata-get
+       (codex-ide-plan--session session)
+       codex-ide-plan--presets-loaded-key)
+      t))
+
+(defun codex-ide-plan-presets (&optional session)
+  "Return cached collaboration mode presets for SESSION."
+  (codex-ide--session-metadata-get
+   (codex-ide-plan--session session)
+   codex-ide-plan--presets-key))
+
+(defun codex-ide-plan-preset (&optional session mode)
+  "Return SESSION's preset for collaboration MODE.
+Prefer the protocol's explicit mode field.  For compatibility with app-server
+versions that omit it, fall back to a case-insensitive preset name match."
+  (setq session (codex-ide-plan--session session)
+        mode (or (codex-ide-plan--normalize-mode mode)
+                 (codex-ide-plan-mode session)))
+  (let ((presets (codex-ide-plan-presets session)))
+    (or (seq-find (lambda (preset)
+                    (eq (alist-get 'mode preset) mode))
+                  presets)
+        (seq-find (lambda (preset)
+                    (and (null (alist-get 'mode preset))
+                         (string-equal
+                          (downcase (alist-get 'name preset))
+                          (symbol-name mode))))
+                  presets))))
+
+(defun codex-ide-plan-preset-model (preset)
+  "Return PRESET's model, or nil when it does not provide one."
+  (and (listp preset) (alist-get 'model preset)))
+
+(defun codex-ide-plan-preset-reasoning-effort (preset)
+  "Return PRESET's reasoning effort, or nil when it does not provide one."
+  (and (listp preset) (alist-get 'reasoning_effort preset)))
 
 (defun codex-ide-plan--store-mode (mode session pending)
   "Store collaboration MODE for SESSION with PENDING state."
