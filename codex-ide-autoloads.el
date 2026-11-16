@@ -715,6 +715,11 @@ events can still schedule automatic refreshes when polling is disabled.")
 (autoload 'codex-ide-show-session-status "codex-ide-session-status"
 "Show detailed status for the current Codex session." t)
 (register-definition-prefixes "codex-ide-session-status" '("codex-ide-session-status--"))
+
+
+;;; Generated autoloads from codex-ide-plan.el
+
+(register-definition-prefixes "codex-ide-plan" '("codex-ide-plan-"))
 
 ;;; End of scraped data
 
