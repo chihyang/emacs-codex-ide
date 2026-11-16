@@ -10,6 +10,7 @@
 (require 'codex-ide-config)
 (require 'codex-ide-core)
 (require 'codex-ide-header)
+(require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-websocket)
 
@@ -66,6 +67,7 @@
       (format "Model: %s" (codex-ide-session-status--value model))
       (format "Reasoning: %s"
               (codex-ide-config-effective-reasoning-effort session))
+      (format "Collaboration mode: %s" (codex-ide-plan-mode session))
       (format "Fast mode: %s"
               (codex-ide-config-effective-value 'fast session))
       (format "Approval: %s"

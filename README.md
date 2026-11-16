@@ -125,6 +125,9 @@ Type `/compact` to ask the Codex app server to compact the current session's
 conversation context while preserving the state needed by later turns.
 Type `/fork` to confirm and fork the current session's complete stored history;
 the new thread opens in the same working directory.
+Type `/plan` to toggle Plan mode for the current session.  The next submitted
+turn uses the selected Plan or Default collaboration mode; `/status` shows the
+current mode.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'subr-x)
 (require 'codex-ide-core)
 
 (defconst codex-ide-plan--modes '(default plan)
@@ -35,6 +36,13 @@ The default mode is `default'."
        (codex-ide-plan--session session)
        codex-ide-plan--metadata-key)
       'default))
+
+(defun codex-ide-plan-mode-selected-p (&optional session)
+  "Return non-nil when SESSION has explicitly selected a collaboration mode."
+  (memq (codex-ide--session-metadata-get
+         (codex-ide-plan--session session)
+         codex-ide-plan--metadata-key)
+        codex-ide-plan--modes))
 
 (defun codex-ide-plan-mode-p (&optional session)
   "Return non-nil when SESSION uses Plan mode."
@@ -72,8 +80,35 @@ The default mode is `default'."
    session))
 
 (defun codex-ide-plan-reset (&optional session)
-  "Reset SESSION to Default mode."
-  (codex-ide-plan-disable session))
+  "Clear SESSION's explicit collaboration mode and return `default'."
+  (setq session (codex-ide-plan--session session))
+  (let ((old-mode (codex-ide-plan-mode session)))
+    (codex-ide--session-metadata-put
+     session codex-ide-plan--metadata-key nil)
+    (unless (eq old-mode 'default)
+      (codex-ide--run-session-event
+       'collaboration-mode-changed
+       session
+       :old-mode old-mode
+       :mode 'default)))
+  'default)
+
+(defun codex-ide-plan-collaboration-mode (session model reasoning-effort)
+  "Build SESSION's app-server collaboration mode using MODEL and REASONING-EFFORT.
+Return nil until a mode has been explicitly selected for SESSION."
+  (when (codex-ide-plan-mode-selected-p session)
+    (unless (and (stringp model) (not (string-empty-p model)))
+      (error "Cannot submit Codex collaboration mode without a model"))
+    (unless (or (null reasoning-effort)
+                (and (stringp reasoning-effort)
+                     (not (string-empty-p reasoning-effort))))
+      (error "Invalid Codex collaboration mode reasoning effort: %S"
+             reasoning-effort))
+    `((mode . ,(symbol-name (codex-ide-plan-mode session)))
+      (settings
+       (model . ,model)
+       (reasoning_effort . ,(or reasoning-effort :json-null))
+       (developer_instructions . :json-null)))))
 
 (provide 'codex-ide-plan)
 

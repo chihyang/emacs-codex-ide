@@ -16,6 +16,7 @@
 (require 'subr-x)
 (require 'codex-ide-config)
 (require 'codex-ide-core)
+(require 'codex-ide-plan)
 
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
 (autoload 'codex-ide-compact "codex-ide-compaction" nil t)
@@ -53,6 +54,11 @@
     "Fork this session's complete history and open the new thread.")
   "Default slash command entry for forking the current session.")
 
+(defconst codex-ide-slash-command--plan-entry
+  '("plan" codex-ide-slash-command-toggle-plan
+    "Toggle Plan mode for this session.")
+  "Default slash command entry for Plan mode.")
+
 (defconst codex-ide-slash-command--subagents-entry
   '("subagents" codex-ide-subagents
     "Switch among this session's subagents.")
@@ -74,6 +80,7 @@
     ,codex-ide-slash-command--loop-entry
     ("model" codex-ide-slash-command-set-model
      "Set the model and reasoning effort for this session.")
+    ,codex-ide-slash-command--plan-entry
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
     ("sessions" codex-ide-status "Open the Codex session status buffer.")
@@ -110,6 +117,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--fork-entry))))
+    (unless (assoc "plan" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--plan-entry))))
     (unless (assoc "status" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
@@ -166,6 +177,16 @@ symbol, and DESCRIPTION is shown in completion annotations."
                     "off"
                   "on")))
     (codex-ide-slash-command--apply-session-config 'fast value session)))
+
+;;;###autoload
+(defun codex-ide-slash-command-toggle-plan ()
+  "Toggle Plan mode for the current session."
+  (interactive)
+  (let* ((session (codex-ide-slash-command--current-session))
+         (mode (codex-ide-plan-toggle session)))
+    (message "Codex Plan mode %s for this session"
+             (if (eq mode 'plan) "enabled" "disabled"))
+    mode))
 
 ;;;###autoload
 (defun codex-ide-slash-command-fork ()

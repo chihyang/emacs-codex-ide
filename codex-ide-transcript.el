@@ -6716,23 +6716,39 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 
 (defun codex-ide--turn-start-params (session thread-id payload)
   "Build `turn/start` params for SESSION THREAD-ID using PAYLOAD."
-  `((threadId . ,thread-id)
-    ,@(when-let* ((approval-policy
-                   (codex-ide-config-effective-value 'approval-policy session)))
-        `((approvalPolicy . ,approval-policy)))
-    ,@(when-let* ((sandbox-policy
-                   (codex-ide--turn-start-sandbox-policy session)))
-        `((sandboxPolicy . ,sandbox-policy)))
-    ,@(when-let* ((model (codex-ide-config-effective-value 'model session)))
-        `((model . ,model)))
-    ,@(when-let* ((service-tier
-                   (codex-ide--fast-service-tier session)))
-        `((serviceTier . ,service-tier)))
-    (effort . ,(codex-ide-config-effective-reasoning-effort session))
-    ,@(when-let* ((personality
-                   (codex-ide-config-effective-value 'personality session)))
-        `((personality . ,personality)))
-    (input . ,(alist-get 'input payload))))
+  (let* ((configured-model
+          (codex-ide-config-effective-value 'model session))
+         (server-model (codex-ide--server-model-name session))
+         (server-model (unless (equal server-model "unknown") server-model))
+         (model (or configured-model
+                    server-model
+                    (and (codex-ide-plan-mode-selected-p session)
+                         (codex-ide--default-model-name session))))
+         (reasoning-effort
+          (codex-ide-config-effective-reasoning-effort session))
+         (collaboration-mode
+          (codex-ide-plan-collaboration-mode
+           session model reasoning-effort)))
+    `((threadId . ,thread-id)
+      ,@(when-let* ((approval-policy
+                     (codex-ide-config-effective-value
+                      'approval-policy session)))
+          `((approvalPolicy . ,approval-policy)))
+      ,@(when-let* ((sandbox-policy
+                     (codex-ide--turn-start-sandbox-policy session)))
+          `((sandboxPolicy . ,sandbox-policy)))
+      ,@(when model
+          `((model . ,model)))
+      ,@(when-let* ((service-tier
+                     (codex-ide--fast-service-tier session)))
+          `((serviceTier . ,service-tier)))
+      (effort . ,reasoning-effort)
+      ,@(when collaboration-mode
+          `((collaborationMode . ,collaboration-mode)))
+      ,@(when-let* ((personality
+                     (codex-ide-config-effective-value 'personality session)))
+          `((personality . ,personality)))
+      (input . ,(alist-get 'input payload)))))
 
 (defun codex-ide--turn-config-snapshot (params)
   "Return the config-related subset of `turn/start` PARAMS."

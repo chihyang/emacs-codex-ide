@@ -41,6 +41,7 @@
 					(should (member "Turn: turn-456" details))
 					(should (member "Transport: stdio" details))
 					(should (member "Model: test-model" details))
+					(should (member "Collaboration mode: default" details))
 					(should (member "Context: 250 / 1000 tokens (25.0%)" details))
 					(should (member "Total tokens: 1000" details))
 					(should (member "Quota: 20%/5h" details)))))))))

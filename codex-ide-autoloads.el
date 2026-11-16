@@ -617,6 +617,8 @@ otherwise use the most recent completed turn.
 (fn &optional VALUE)" t)
 (autoload 'codex-ide-slash-command-toggle-fast "codex-ide-slash-command"
 "Toggle fast mode for the current session." t)
+(autoload 'codex-ide-slash-command-toggle-plan "codex-ide-slash-command"
+"Toggle Plan mode for the current session." t)
 (autoload 'codex-ide-slash-command-fork "codex-ide-slash-command"
 "Confirm, fork, and open the current Codex session." t)
 (register-definition-prefixes "codex-ide-slash-command" '("codex-ide-slash-command"))
@@ -720,6 +722,7 @@ events can still schedule automatic refreshes when polling is disabled.")
 ;;; Generated autoloads from codex-ide-plan.el
 
 (register-definition-prefixes "codex-ide-plan" '("codex-ide-plan-"))
+
 
 ;;; End of scraped data
 

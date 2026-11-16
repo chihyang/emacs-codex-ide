@@ -32,6 +32,7 @@
 (require 'codex-ide-config)
 (require 'codex-ide-errors)
 (require 'codex-ide-mcp-bridge)
+(require 'codex-ide-plan)
 (require 'codex-ide-websocket)
 
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))

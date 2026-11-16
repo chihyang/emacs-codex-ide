@@ -21,7 +21,7 @@
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
                  '("agents" "buffers" "compact" "diff" "fast" "fork" "loop"
-                   "model" "reasoning" "sessions" "status" "subagents")))
+                   "model" "plan" "reasoning" "sessions" "status" "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
               'codex-ide-agents))
@@ -43,6 +43,9 @@
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "fork"))
               'codex-ide-slash-command-fork))
+  (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "plan"))
+              'codex-ide-slash-command-toggle-plan))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "sessions"))
               'codex-ide-status))
@@ -121,6 +124,16 @@
                (lambda () session)))
       (should-error (codex-ide-slash-command-fork) :type 'user-error))))
 
+(ert-deftest codex-ide-slash-command-plan-toggles-current-session ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session)))
+    (cl-letf (((symbol-function 'codex-ide-slash-command--current-session)
+               (lambda () session)))
+      (should (eq (codex-ide-slash-command-toggle-plan) 'plan))
+      (should (codex-ide-plan-mode-p session))
+      (should (eq (codex-ide-slash-command-toggle-plan) 'default))
+      (should-not (codex-ide-plan-mode-p session)))))
+
 (ert-deftest codex-ide-slash-command-subagents-dispatches-switcher ()
   (let (called)
     (cl-letf (((symbol-function 'codex-ide-subagents)
@@ -150,7 +163,10 @@
                 'codex-ide-show-session-status))
     (should (eq (codex-ide-slash-command-entry-command
                  (codex-ide-slash-command-lookup "fork"))
-                'codex-ide-slash-command-fork))))
+                'codex-ide-slash-command-fork))
+    (should (eq (codex-ide-slash-command-entry-command
+                 (codex-ide-slash-command-lookup "plan"))
+                'codex-ide-slash-command-toggle-plan))))
 
 (ert-deftest codex-ide-slash-command-rejects-unknown-command ()
   (let ((codex-ide-slash-commands
