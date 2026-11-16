@@ -53,6 +53,7 @@
 (require 'codex-ide-mcp-elicitation)
 (require 'codex-ide-nav)
 (require 'codex-ide-renderer)
+(require 'codex-ide-request-user-input)
 (require 'codex-ide-shell-command)
 (require 'codex-ide-slash-command)
 (require 'codex-ide-thread-history)
@@ -5512,6 +5513,7 @@ Signal an error when THREAD-READ lacks replayable transcript items."
   "Build the JSON-RPC result for approval KIND with VALUE and PARAMS."
   (pcase kind
     ('elicitation value)
+    ('user-input value)
     ('permissions
      (if (eq value 'decline)
          '((permissions . []))
@@ -5531,6 +5533,7 @@ Signal an error when THREAD-READ lacks replayable transcript items."
        (_ 'resolved)))
     ('permissions
      (if (eq value 'decline) 'declined 'accepted))
+    ('user-input 'accepted)
     (_
      (cond
       ((equal value "decline") 'declined)
@@ -6052,6 +6055,152 @@ still records LABEL."
        (list :writable-ranges writable-ranges
              :metadata (list :fields rendered-fields))))))
 
+(defun codex-ide--request-user-input-text (field)
+  "Return trimmed text stored in request-user-input FIELD."
+  (when field
+    (let ((start (marker-position (plist-get field :start-marker)))
+          (end (marker-position (plist-get field :end-marker))))
+      (string-trim
+       (buffer-substring-no-properties start end)))))
+
+(defun codex-ide--set-request-user-input-choice (field label value)
+  "Set request-user-input FIELD to VALUE and display LABEL."
+  (setcar (plist-get field :value-cell) value)
+  (codex-ide--set-elicitation-choice-display field label))
+
+(defun codex-ide--insert-request-user-input-question
+    (session id question writable-ranges)
+  "Insert QUESTION for SESSION request ID and return its state and ranges."
+  (let* ((options (plist-get question :options))
+         (choices (mapcar (lambda (option)
+                            (cons (alist-get 'label option)
+                                  (alist-get 'label option)))
+                          options))
+         (value-cell (and choices (list nil)))
+         (secret-cell (and (plist-get question :secretp) (list nil)))
+         rendered secret-display choice-result text-result secret-result)
+    (codex-ide-renderer-insert-approval-label
+     (format "%s: " (plist-get question :header)))
+    (codex-ide-renderer-insert-read-only
+     (concat (plist-get question :question) "\n"))
+    (dolist (option options)
+      (codex-ide-renderer-insert-read-only
+       (format "  %s — %s\n"
+               (alist-get 'label option)
+               (alist-get 'description option))))
+    (when choices
+      (setq choice-result
+            (codex-ide-renderer-insert-elicitation-field
+             "Choice" 'choice "<unset>" choices writable-ranges
+             (lambda (label value)
+               (codex-ide--set-request-user-input-choice
+                rendered label value))
+             (codex-ide-nav-button-keymap)))
+      (set-marker-insertion-type
+       (plist-get choice-result :display-end-marker) nil))
+    (when (or (null choices) (plist-get question :otherp))
+      (if (plist-get question :secretp)
+          (progn
+            (setq secret-result
+                  (codex-ide-renderer-insert-elicitation-field
+                   (if choices "Other" "Answer")
+                   'choice "<unset>" '(("enter secret" . secret))
+                   writable-ranges
+                   (lambda (_label _value)
+                     (let ((secret (read-passwd "Secret answer: ")))
+                       (unless (string-empty-p secret)
+                         (setcar secret-cell (concat "user_note: " secret))
+                         (codex-ide--set-elicitation-choice-display
+                          secret-display "<secret entered>"))))
+                   (codex-ide-nav-button-keymap)))
+            (set-marker-insertion-type
+             (plist-get secret-result :display-end-marker) nil)
+            (setq secret-display
+                  (list :display-start-marker
+                        (plist-get secret-result :display-start-marker)
+                        :display-end-marker
+                        (plist-get secret-result :display-end-marker))))
+        (setq text-result
+              (codex-ide-renderer-insert-elicitation-field
+               (if choices "Other" "Answer") 'text nil nil writable-ranges
+               #'ignore (codex-ide-nav-button-keymap))
+              writable-ranges (plist-get text-result :writable-ranges))))
+    (setq rendered
+          (append question
+                  (when choice-result
+                    (list :value-cell value-cell
+                          :display-start-marker
+                          (plist-get choice-result :display-start-marker)
+                          :display-end-marker
+                          (plist-get choice-result :display-end-marker)))
+                  (when text-result
+                    (list :text-field text-result))
+                  (when secret-result
+                    (list :secret-value-cell secret-cell
+                          :secret-display secret-display))))
+    (list rendered writable-ranges)))
+
+(defun codex-ide--request-user-input-answer (question)
+  "Return the protocol answer string for rendered QUESTION."
+  (let* ((secret (and (plist-get question :secret-value-cell)
+                      (car (plist-get question :secret-value-cell))))
+         (text (codex-ide--request-user-input-text
+                (plist-get question :text-field)))
+         (choice (and (plist-get question :value-cell)
+                      (car (plist-get question :value-cell)))))
+    (cond
+     ((and secret (not (string-empty-p secret))) secret)
+     ((and text (not (string-empty-p text))) (concat "user_note: " text))
+     ((and (stringp choice) (not (string-empty-p choice))) choice)
+     (t (user-error "Answer required for %s" (plist-get question :header))))))
+
+(defun codex-ide--submit-buffer-request-user-input (session id)
+  "Validate and submit native user-input request ID for SESSION."
+  (let* ((approval (codex-ide-approvals-data-get session id))
+         (questions (codex-ide-approvals-data-view-get approval :questions)))
+    (unless (and approval (eq (plist-get approval :status) 'active))
+      (user-error "Codex input request already resolved"))
+    (condition-case err
+        (let (answers)
+          (with-current-buffer (codex-ide-session-buffer session)
+            (dolist (question questions)
+              (push (cons (plist-get question :id)
+                          (list (codex-ide--request-user-input-answer question)))
+                    answers)))
+          (codex-ide--resolve-buffer-approval
+           session id
+           (codex-ide-request-user-input-response (nreverse answers))
+           "submit"))
+      (error
+       (message "Codex input error: %s" (error-message-string err))))))
+
+(defun codex-ide--render-buffer-request-user-input (session id params)
+  "Render native request_user_input PARAMS for SESSION request ID."
+  (let ((questions (codex-ide-request-user-input-questions params))
+        (writable-ranges nil)
+        rendered)
+    (codex-ide--render-interactive-request
+     session id
+     :title "[Question]"
+     :notify-message "Codex question requires an answer in %s"
+     :render-body
+     (lambda ()
+       (dolist (question questions)
+         (pcase-let ((`(,state ,ranges)
+                      (codex-ide--insert-request-user-input-question
+                       session id question writable-ranges)))
+           (push state rendered)
+           (setq writable-ranges ranges)))
+       (setq rendered (nreverse rendered))
+       (codex-ide-renderer-insert-action-button
+        "submit"
+        (lambda () (codex-ide--submit-buffer-request-user-input session id))
+        nil (codex-ide-nav-button-keymap)
+        '(codex-ide-approval-control t))
+       (codex-ide-renderer-insert-read-only "\n\n")
+       (list :writable-ranges writable-ranges
+             :metadata (list :questions rendered))))))
+
 (defun codex-ide--command-approval-choices (params)
   "Build completion choices for a command approval request from PARAMS."
   (let ((amendment (alist-get 'proposedExecpolicyAmendment params)))
@@ -6168,6 +6317,11 @@ still records LABEL."
       session
       (plist-get approval :id)
       (plist-get approval :params)))
+    ('user-input
+     (codex-ide--render-buffer-request-user-input
+      session
+      (plist-get approval :id)
+      (plist-get approval :params)))
     (kind
      (error "Unsupported approval kind: %S" kind))))
 
@@ -6184,6 +6338,9 @@ still records LABEL."
       ('permissions
        (codex-ide--jsonrpc-send-response session id '((permissions . []))))
       ('elicitation
+       (codex-ide--jsonrpc-send-error session id -32603
+                                      (error-message-string err)))
+      ('user-input
        (codex-ide--jsonrpc-send-error session id -32603
                                       (error-message-string err)))
       (_
@@ -6283,6 +6440,22 @@ still records LABEL."
      (codex-ide--jsonrpc-send-error session id -32603
                                     (error-message-string err)))))
 
+(defun codex-ide--handle-request-user-input (&optional session id params)
+  "Handle a native request_user_input request for SESSION."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (codex-ide--schedule-interactive-request
+   session
+   (lambda ()
+     (codex-ide--enqueue-interactive-request session id 'user-input params))
+   (lambda ()
+     (codex-ide-log-message session "User-input request quit")
+     (codex-ide--jsonrpc-send-error session id -32800 "Request canceled"))
+   (lambda (err)
+     (codex-ide-log-message session "User-input request failed: %s"
+                            (error-message-string err))
+     (codex-ide--jsonrpc-send-error session id -32603
+                                    (error-message-string err)))))
+
 (defun codex-ide--handle-server-request (&optional session message)
   "Handle a server-initiated request MESSAGE for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
@@ -6294,6 +6467,8 @@ still records LABEL."
       ((or "elicitation/create"
            "mcpServer/elicitation/request")
        (codex-ide--handle-elicitation-request session id params))
+      ("item/tool/requestUserInput"
+       (codex-ide--handle-request-user-input session id params))
       ("item/commandExecution/requestApproval"
        (codex-ide--handle-command-approval session id params))
       ("item/fileChange/requestApproval"

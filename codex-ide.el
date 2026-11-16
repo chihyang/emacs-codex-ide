@@ -322,6 +322,7 @@ thread-list limit."
 (require 'codex-ide-context)
 (require 'codex-ide-nav)
 (require 'codex-ide-renderer)
+(require 'codex-ide-request-user-input)
 (require 'codex-ide-shell-command)
 (require 'codex-ide-slash-command)
 (require 'codex-ide-session-mode)

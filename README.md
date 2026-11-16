@@ -132,7 +132,8 @@ the app server.  Model and reasoning-effort presets for both modes are
 discovered from `collaborationMode/list` and reused for later turns.  An
 explicit `plan_mode_reasoning_effort` in the effective Codex config overrides
 the Plan preset, including the explicit value `none`; it does not affect
-Default mode.
+Default mode.  When Plan mode asks a `request_user_input` question, the choices
+and any permitted free-form answer are shown inline in the session buffer.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

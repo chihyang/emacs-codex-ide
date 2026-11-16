@@ -154,7 +154,7 @@ The value is either `standard' or `compact'.")
   "Return SESSION's active approval record, if any."
   (seq-find
    (lambda (approval)
-     (not (eq (plist-get approval :kind) 'elicitation)))
+     (not (memq (plist-get approval :kind) '(elicitation user-input))))
    (and session (codex-ide-approvals-data-active-list session))))
 
 (defun codex-ide-session-approval--actions (&optional session)

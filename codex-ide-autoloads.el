@@ -723,6 +723,11 @@ events can still schedule automatic refreshes when polling is disabled.")
 
 (register-definition-prefixes "codex-ide-plan" '("codex-ide-plan-"))
 
+
+
+;;; Generated autoloads from codex-ide-request-user-input.el
+
+(register-definition-prefixes "codex-ide-request-user-input" '("codex-ide-request-user-input-"))
 
 ;;; End of scraped data
 
