@@ -76,6 +76,28 @@
      (codex-ide--list-collaboration-modes 'query-session)
      :type 'error)))
 
+(ert-deftest codex-ide-set-skill-enabled-sends-official-request ()
+  (let (requests)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (session method params)
+                 (push (list session method params) requests))))
+      (codex-ide--set-skill-enabled
+       'query-session "/tmp/example/SKILL.md" t)
+      (codex-ide--set-skill-enabled
+       'query-session "/tmp/example/SKILL.md" nil))
+    (should
+     (equal
+      (nreverse requests)
+      '((query-session "skills/config/write"
+                       ((path . "/tmp/example/SKILL.md") (enabled . t)))
+        (query-session "skills/config/write"
+                       ((path . "/tmp/example/SKILL.md")
+                        (enabled . :json-false))))))))
+
+(ert-deftest codex-ide-set-skill-enabled-rejects-empty-path ()
+  (should-error (codex-ide--set-skill-enabled 'query-session "" t)
+                :type 'error))
+
 (ert-deftest codex-ide-delete-thread-sends-official-request ()
   (let (request)
     (cl-letf (((symbol-function 'codex-ide--request-sync)

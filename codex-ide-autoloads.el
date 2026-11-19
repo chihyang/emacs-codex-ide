@@ -728,6 +728,15 @@ events can still schedule automatic refreshes when polling is disabled.")
 ;;; Generated autoloads from codex-ide-request-user-input.el
 
 (register-definition-prefixes "codex-ide-request-user-input" '("codex-ide-request-user-input-"))
+
+
+;;; Generated autoloads from codex-ide-skills.el
+
+(autoload 'codex-ide-skills "codex-ide-skills"
+"Browse skills available to SESSION or the current project.
+
+(fn &optional SESSION)" t)
+(register-definition-prefixes "codex-ide-skills" '("codex-ide-skills-"))
 
 ;;; End of scraped data
 

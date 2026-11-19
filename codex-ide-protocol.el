@@ -345,6 +345,19 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
    "skills/list"
    (codex-ide--skills-list-params session force-reload)))
 
+(defun codex-ide--set-skill-enabled (session path enabled)
+  "Set the skill at PATH to ENABLED through SESSION."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (unless (and (stringp path) (not (string-empty-p path)))
+    (error "Invalid skill path: %S" path))
+  (codex-ide--request-sync
+   session
+   "skills/config/write"
+   `((path . ,path)
+     (enabled . ,(if enabled t :json-false)))))
+
 (defun codex-ide--list-collaboration-modes (&optional session)
   "Return collaboration mode presets advertised for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))

@@ -31,7 +31,7 @@ official Codex documentation as reviewed on 2026-10-22.
 | COMPLETE | Plan mode | Toggle Plan or Default collaboration mode per session with `/plan`, keep the current mode visible in the session header, restore the persisted mode when reopening a thread, apply app-server model/reasoning presets and `plan_mode_reasoning_effort`, answer `request_user_input` questions inline, submit the selected mode, and inspect it with `/status`. |
 | TODO | Persistent goals | Create, inspect, edit, pause, resume, and clear session goals. |
 | TODO | Memories | Control memory injection and generation and show active memory state. |
-| TODO | Skills UI | Browse skill details and errors and enable, disable, install, or refresh skills. Skill discovery and `$skill` completion already exist. |
+| COMPLETE | Skills UI | Browse available and disabled skills with `/skills`, inspect metadata, dependencies, local source, and discovery errors, enable or disable skills with package-style marks, refresh discovery, and invoke available skills through `$skill` completion. Plugin installation belongs to Plugin management. |
 | TODO | Lifecycle hooks | Inspect configured hooks and manage hook trust and enabled state. |
 | TODO | Background terminals | List long-running commands, show recent output, and stop background terminal processes. |
 | COMPLETE | Local shell input | Run synchronous local shell commands with `!`, using the native shell-command minibuffer for executable and path completion, the session directory as the working directory, transcript output and exit status, and normal `C-g` interruption. |

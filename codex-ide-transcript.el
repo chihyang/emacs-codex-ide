@@ -6633,7 +6633,8 @@ identifiers nested in `thread' or `turn' objects are also recognized."
          (codex-ide-log-message
           session
           "Skills changed; refreshing skill completion cache")
-         (codex-ide-mention-refresh-skill-cache-after-change session))
+         (codex-ide-mention-refresh-skill-cache-after-change session)
+         (codex-ide--run-session-event 'skills-changed session))
 	("turn/started"
 	 (codex-ide--remember-reasoning-effort session params)
 	 (codex-ide--remember-or-request-model-name session params)

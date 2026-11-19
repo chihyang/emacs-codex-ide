@@ -178,7 +178,7 @@ is used as the app-server interface short description."
                    '((cwds . ["/tmp/project"])
                      (forceReload . t))))))
 
-(ert-deftest codex-ide-mention-normalizes-enabled-skills ()
+(ert-deftest codex-ide-mention-normalizes-enabled-and-disabled-skills ()
   (let* ((result
           `((data . (((cwd . "/tmp/project")
                       (errors . (((message . "bad skill")
@@ -195,7 +195,7 @@ is used as the app-server interface short description."
     (should (equal (mapcar (lambda (skill)
                              (alist-get 'name skill))
                            (plist-get normalized :skills))
-                   '("imagegen")))
+                   '("imagegen" "disabled")))
     (should (= (length (plist-get normalized :errors)) 1))))
 
 (ert-deftest codex-ide-mention-exact-p-requires-known-skill-without-extra-text ()
@@ -610,19 +610,23 @@ is used as the app-server interface short description."
                       :directory default-directory
                       :thread-id "thread-1"
                       :status "idle"))
-            refreshed)
+            refreshed events)
         (setq-local codex-ide--session session)
-        (cl-letf (((symbol-function 'codex-ide-log-message)
-                   (lambda (&rest _) nil))
-                  ((symbol-function
-                    'codex-ide-mention-refresh-skill-cache-after-change)
-                   (lambda (target-session)
-                     (setq refreshed target-session))))
-          (codex-ide--handle-notification
-           session
-           '((method . "skills/changed")
-             (params . nil))))
-        (should (eq refreshed session))))))
+        (let ((codex-ide-session-event-hook
+               (list (lambda (event event-session _payload)
+                       (push (list event event-session) events)))))
+          (cl-letf (((symbol-function 'codex-ide-log-message)
+                     (lambda (&rest _) nil))
+                    ((symbol-function
+                      'codex-ide-mention-refresh-skill-cache-after-change)
+                     (lambda (target-session)
+                       (setq refreshed target-session))))
+            (codex-ide--handle-notification
+             session
+             '((method . "skills/changed")
+               (params . nil)))))
+        (should (eq refreshed session))
+        (should (equal events (list (list 'skills-changed session))))))))
 
 (provide 'codex-ide-mention-tests)
 

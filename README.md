@@ -135,6 +135,18 @@ explicit `plan_mode_reasoning_effort` in the effective Codex config overrides
 the Plan preset, including the explicit value `none`; it does not affect
 Default mode.  When Plan mode asks a `request_user_input` question, the choices
 and any permitted free-form answer are shown inline in the session buffer.
+Type `/skills` to open the skills browser for the current project; it is also
+available as `M-x codex-ide-skills`.  The browser lists discovered skills with
+their availability, scope, description, and location.  `RET` or `i`
+opens details, including metadata, dependencies, discovery errors, and locally
+available `SKILL.md` instructions; `v` visits the local source.  `e` and `d`
+place enable and disable marks for `x` to execute; capital `E` and `D` act on
+generic `>` marks, or the current row when no generic marks exist.  `u` clears
+one mark, `U` clears all marks, and `g` forces app-server to rescan skills.
+`% n`, `% a`,
+`% c`, `% d`, and `% l` generically mark rows by Name, Availability, Scope,
+Description, and Location respectively.  Skill changes automatically refresh
+`$skill` completion.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
