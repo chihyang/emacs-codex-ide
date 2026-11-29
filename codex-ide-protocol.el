@@ -256,8 +256,9 @@ NAME must be a non-empty string."
    "thread/delete"
    `((threadId . ,thread-id))))
 
-(defun codex-ide--fork-thread (&optional session thread-id)
-  "Fork THREAD-ID's complete stored history through SESSION."
+(defun codex-ide--fork-thread (&optional session thread-id directory)
+  "Fork THREAD-ID's complete stored history through SESSION.
+When DIRECTORY is non-nil, use it as the forked thread's working directory."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -268,13 +269,18 @@ NAME must be a non-empty string."
    session
    "thread/fork"
    `((threadId . ,thread-id)
+     ,@(when directory
+         `((cwd . ,directory)))
      (excludeTurns . t))))
 
-(defun codex-ide--fork-thread-id (&optional session thread-id)
-  "Fork THREAD-ID through SESSION and return the new thread id."
+(defun codex-ide--fork-thread-id (&optional session thread-id directory)
+  "Fork THREAD-ID through SESSION and return the new thread id.
+When DIRECTORY is non-nil, use it as the forked thread's working directory."
   (let ((forked-id
          (codex-ide--extract-thread-id
-          (codex-ide--fork-thread session thread-id))))
+          (if directory
+              (codex-ide--fork-thread session thread-id directory)
+            (codex-ide--fork-thread session thread-id)))))
     (unless (and (stringp forked-id)
                  (not (string-empty-p forked-id)))
       (error "App server returned no forked thread id"))

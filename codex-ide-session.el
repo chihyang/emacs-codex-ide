@@ -609,6 +609,96 @@ protocol requests such as thread listing."
      (codex-ide--elapsed-ms resume-start)))
   session)
 
+(cl-defun codex-ide--switch-session-working-directory
+    (session &key directory thread-id thread-read)
+  "Attach SESSION to THREAD-ID in DIRECTORY and replay THREAD-READ.
+Update the owning Emacs buffer so its name and `default-directory' follow the
+new Codex working directory."
+  (let* ((buffer (codex-ide-session-buffer session))
+         (name-suffix (codex-ide--next-session-name-suffix directory))
+         (buffer-name (codex-ide--session-buffer-name directory name-suffix)))
+    (setf (codex-ide-session-directory session) directory
+          (codex-ide-session-name-suffix session) name-suffix
+          (codex-ide-session-thread-id session) thread-id)
+    (codex-ide--mark-session-thread-attached session)
+    (codex-ide--reset-session-buffer session)
+    (with-current-buffer buffer
+      (setq-local default-directory (file-name-as-directory directory))
+      (hack-dir-local-variables-non-file-buffer)
+      (unless (equal (buffer-name buffer) buffer-name)
+        (rename-buffer buffer-name)))
+    (when (codex-ide--thread-read-turns thread-read)
+      (codex-ide--restore-thread-read-transcript session thread-read))
+    (unless (codex-ide--input-prompt-active-p session)
+      (codex-ide--insert-input-prompt session))
+    (codex-ide--session-metadata-put session :session-context-sent t)
+    (codex-ide--clear-session-model-name session)
+    (codex-ide--remember-model-name session thread-read)
+    (codex-ide--update-header-line session)
+    (codex-ide-mention-refresh-skill-cache session)
+    session))
+
+;;;###autoload
+(defun codex-ide-change-working-directory (&optional directory)
+  "Change the current Codex session's working directory to DIRECTORY.
+Interactively, prompt for DIRECTORY.  Like Codex CLI's `/cd', preserve the
+conversation by forking it into the destination directory.  The session's
+Emacs buffer follows the change, including its `default-directory', project
+header, and generated buffer name."
+  (interactive)
+  (let* ((session (or (codex-ide--session-for-current-buffer)
+                      (codex-ide--get-default-session-for-current-buffer)
+                      (user-error "No Codex session available")))
+         (source-directory (codex-ide-session-directory session))
+         (source-thread-id (codex-ide-session-thread-id session))
+         (directory
+          (codex-ide--normalize-directory
+           (or directory
+               (read-directory-name
+                "Change Codex working directory: "
+                (file-name-as-directory source-directory)
+                nil t)))))
+    (unless (buffer-live-p (codex-ide-session-buffer session))
+      (user-error "Current Codex session buffer is no longer live"))
+    (unless (and (stringp source-thread-id)
+                 (not (string-empty-p source-thread-id)))
+      (user-error "Current Codex session has no thread to move"))
+    (unless (and (equal (codex-ide-session-status session) "idle")
+                 (not (codex-ide-session-current-turn-id session))
+                 (not (codex-ide--queued-prompt-p session)))
+      (user-error
+       "Changing directories requires an idle session without queued input"))
+    (unless (file-accessible-directory-p directory)
+      (user-error "Codex working directory is unavailable: %s"
+                  (abbreviate-file-name directory)))
+    (if (equal source-directory directory)
+        (progn
+          (message "Codex is already using %s"
+                   (abbreviate-file-name directory))
+          session)
+      (let* ((forked-id
+              (codex-ide--fork-thread-id session source-thread-id directory))
+             (thread-read (codex-ide--read-thread session forked-id t)))
+        (codex-ide--switch-session-working-directory
+         session
+         :directory directory
+         :thread-id forked-id
+         :thread-read thread-read)
+        (ignore-errors
+          (codex-ide--request-sync
+           session "thread/unsubscribe" `((threadId . ,source-thread-id))))
+        (codex-ide--run-session-event
+         'thread-attached
+         session
+         :thread-id forked-id
+         :previous-thread-id source-thread-id
+         :directory directory
+         :previous-directory source-directory
+         :action "Changed directory")
+        (message "Codex working directory changed to %s"
+                 (abbreviate-file-name directory))
+        session))))
+
 (defun codex-ide--session-for-current-project ()
   "Return the active session for the current buffer or project."
   (let ((session (codex-ide--get-default-session-for-current-buffer)))

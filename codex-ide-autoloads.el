@@ -465,6 +465,14 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
 "Stop the Codex session associated with the current session buffer." t)
 (autoload 'codex-ide-reset-current-session "codex-ide-session"
 "Stop the current Codex session and start a new one in the same buffer." t)
+(autoload 'codex-ide-change-working-directory "codex-ide-session"
+"Change the current Codex session's working directory to DIRECTORY.
+Interactively, prompt for DIRECTORY.  Like Codex CLI's `/cd', preserve the
+conversation by forking it into the destination directory.  The session's
+Emacs buffer follows the change, including its `default-directory', project
+header, and generated buffer name.
+
+(fn &optional DIRECTORY)" t)
 (autoload 'codex-ide-switch-to-buffer "codex-ide-session"
 "Show the Codex buffer for the current project." t)
 (autoload 'codex-ide-interrupt "codex-ide-session"

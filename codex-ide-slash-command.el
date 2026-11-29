@@ -22,6 +22,7 @@
 (autoload 'codex-ide-compact "codex-ide-compaction" nil t)
 (autoload 'codex-ide--fork-thread-id "codex-ide-protocol")
 (autoload 'codex-ide--show-or-resume-thread "codex-ide-session")
+(autoload 'codex-ide-change-working-directory "codex-ide-session" nil t)
 (autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
 (autoload 'codex-ide-session-buffer-list "codex-ide-session-buffer-list" nil t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
@@ -49,6 +50,11 @@
   '("compact" codex-ide-compact
     "Compact the current session's conversation context.")
   "Default slash command entry for explicit context compaction.")
+
+(defconst codex-ide-slash-command--cd-entry
+  '("cd" codex-ide-change-working-directory
+    "Change this session's working directory.")
+  "Default slash command entry for changing the working directory.")
 
 (defconst codex-ide-slash-command--fork-entry
   '("fork" codex-ide-slash-command-fork
@@ -78,6 +84,7 @@
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
     ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
+    ,codex-ide-slash-command--cd-entry
     ,codex-ide-slash-command--compact-entry
     ("diff" codex-ide-session-diff-open "Open the session diff view.")
     ("fast" codex-ide-slash-command-toggle-fast
@@ -120,6 +127,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--compact-entry))))
+    (unless (assoc "cd" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--cd-entry))))
     (unless (assoc "fork" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands

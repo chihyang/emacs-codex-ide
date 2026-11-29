@@ -123,6 +123,11 @@ Existing Emacs session buffers are reused; stored subagent threads open in a
 normal session buffer when selected.
 Type `/compact` to ask the Codex app server to compact the current session's
 conversation context while preserving the state needed by later turns.
+Type `/cd` to choose a new working directory without losing the conversation.
+As in Codex CLI, this forks the stored history into the selected directory;
+the same Emacs session buffer follows it and updates its buffer-local working
+directory, generated name, and displayed project path.  The command is also
+available as `M-x codex-ide-change-working-directory`.
 Type `/fork` to confirm and fork the current session's complete stored history;
 the new thread opens in the same working directory.
 Type `/plan` to toggle Plan mode for the current session.  The next submitted

@@ -130,14 +130,33 @@
                 ((threadId . "source-thread")
                  (excludeTurns . t))))))))
 
+(ert-deftest codex-ide-fork-thread-can-change-working-directory ()
+  (let (request)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (session method params)
+                 (setq request (list session method params))
+                 '((thread . ((id . "moved-thread")))))))
+      (should
+       (equal (codex-ide--fork-thread
+               'query-session "source-thread" "/tmp/destination")
+              '((thread . ((id . "moved-thread"))))))
+      (should
+       (equal request
+              '(query-session
+                "thread/fork"
+                ((threadId . "source-thread")
+                 (cwd . "/tmp/destination")
+                 (excludeTurns . t))))))))
+
 (ert-deftest codex-ide-fork-thread-rejects-empty-id ()
   (should-error (codex-ide--fork-thread 'query-session "") :type 'error))
 
 (ert-deftest codex-ide-fork-thread-id-extracts-and-validates-result ()
   (cl-letf (((symbol-function 'codex-ide--fork-thread)
-             (lambda (session thread-id)
+             (lambda (session thread-id &optional directory)
                (should (eq session 'query-session))
                (should (equal thread-id "source-thread"))
+               (should-not directory)
                '((thread . ((id . "forked-thread")))))))
     (should (equal (codex-ide--fork-thread-id
                     'query-session "source-thread")

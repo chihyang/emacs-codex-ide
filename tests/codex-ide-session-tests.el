@@ -221,6 +221,73 @@
                  session))
             (should (eq shown session))))))))
 
+(ert-deftest codex-ide-change-working-directory-forks-and-updates-buffer ()
+  (let* ((source-dir (codex-ide-test--make-temp-project))
+         (destination-dir (codex-ide-test--make-temp-project)))
+    (codex-ide-test-with-fixture source-dir
+      (codex-ide-test-with-fake-processes
+        (let* ((session (codex-ide--create-process-session))
+               (buffer (codex-ide-session-buffer session))
+               fork-arguments
+               unsubscribed)
+          (setf (codex-ide-session-thread-id session) "source-thread"
+                (codex-ide-session-status session) "idle")
+          (cl-letf (((symbol-function 'codex-ide--fork-thread-id)
+                     (lambda (fork-session thread-id directory)
+                       (setq fork-arguments
+                             (list fork-session thread-id directory))
+                       "moved-thread"))
+                    ((symbol-function 'codex-ide--read-thread)
+                     (lambda (_session thread-id include-turns)
+                       (should (equal thread-id "moved-thread"))
+                       (should include-turns)
+                       (codex-ide-session-test--thread-read thread-id)))
+                    ((symbol-function 'codex-ide--request-sync)
+                     (lambda (_session method params)
+                       (should (equal method "thread/unsubscribe"))
+                       (setq unsubscribed (alist-get 'threadId params))))
+                    ((symbol-function 'codex-ide-mention-refresh-skill-cache)
+                     #'ignore)
+                    ((symbol-function 'codex-ide--update-header-line)
+                     #'ignore))
+            (with-current-buffer buffer
+              (should (eq (codex-ide-change-working-directory destination-dir)
+                          session))))
+          (should (equal fork-arguments
+                         (list session "source-thread"
+                               (directory-file-name destination-dir))))
+          (should (equal unsubscribed "source-thread"))
+          (should (equal (codex-ide-session-thread-id session) "moved-thread"))
+          (should (equal (codex-ide-session-directory session)
+                         (directory-file-name destination-dir)))
+          (with-current-buffer buffer
+            (should (equal default-directory
+                           (file-name-as-directory
+                            (directory-file-name destination-dir))))
+            (should (equal (buffer-name)
+                           (codex-ide--session-buffer-name
+                            (directory-file-name destination-dir))))
+            (should (string-match-p
+                     (regexp-quote
+                      (format "Project: %s"
+                              (abbreviate-file-name
+                               (directory-file-name destination-dir))))
+                     (buffer-string)))))))))
+
+(ert-deftest codex-ide-change-working-directory-requires-idle-session ()
+  (let* ((directory (codex-ide-test--make-temp-project))
+         (session (make-codex-ide-session
+                   :directory directory
+                   :buffer (current-buffer)
+                   :thread-id "thread-1"
+                   :current-turn-id "turn-1"
+                   :status "running")))
+    (cl-letf (((symbol-function 'codex-ide--session-for-current-buffer)
+               (lambda () session)))
+      (should-error
+       (codex-ide-change-working-directory directory)
+       :type 'user-error))))
+
 (provide 'codex-ide-session-tests)
 
 ;;; codex-ide-session-tests.el ends here

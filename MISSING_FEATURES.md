@@ -57,6 +57,8 @@ The following CLI capabilities already have direct or Emacs-native
 counterparts and should not be treated as missing:
 
 - Starting, resuming, interrupting, and resetting sessions.
+- Switching an idle session's working directory with `/cd` while preserving
+  its conversation history and updating the Emacs session buffer.
 - Multiple simultaneous session buffers and stored-session browsing.
 - Streaming assistant messages, reasoning summaries, plans, command output,
   file changes, web searches, MCP calls, dynamic tools, and subagent activity.

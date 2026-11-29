@@ -20,7 +20,7 @@
 
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
-                 '("agents" "buffers" "compact" "diff" "fast" "fork" "loop"
+                 '("agents" "buffers" "cd" "compact" "diff" "fast" "fork" "loop"
                    "model" "plan" "reasoning" "sessions" "skills" "status"
                    "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
@@ -29,6 +29,9 @@
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "compact"))
               'codex-ide-compact))
+  (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "cd"))
+              'codex-ide-change-working-directory))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "loop"))
               'codex-ide-loop-jump-or-create))
@@ -96,6 +99,15 @@
                  (interactive)
                  (setq called t))))
       (should (codex-ide-slash-command-dispatch-prompt "/compact"))
+      (should called))))
+
+(ert-deftest codex-ide-slash-command-cd-dispatches-directory-change ()
+  (let (called)
+    (cl-letf (((symbol-function 'codex-ide-change-working-directory)
+               (lambda ()
+                 (interactive)
+                 (setq called t))))
+      (should (codex-ide-slash-command-dispatch-prompt "/cd"))
       (should called))))
 
 (ert-deftest codex-ide-slash-command-fork-forks-and-opens-current-session ()
@@ -168,6 +180,9 @@
     (should (eq (codex-ide-slash-command-entry-command
                  (codex-ide-slash-command-lookup "fork"))
                 'codex-ide-slash-command-fork))
+    (should (eq (codex-ide-slash-command-entry-command
+                 (codex-ide-slash-command-lookup "cd"))
+                'codex-ide-change-working-directory))
     (should (eq (codex-ide-slash-command-entry-command
                  (codex-ide-slash-command-lookup "plan"))
                 'codex-ide-slash-command-toggle-plan))))
