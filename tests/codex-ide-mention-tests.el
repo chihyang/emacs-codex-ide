@@ -159,6 +159,21 @@ is used as the app-server interface short description."
         (insert decoded)
         (should (button-at (point-min)))))))
 
+(ert-deftest codex-ide-mention-remote-path-round-trips-as-opaque-data ()
+  (let ((remote-path "/ssh:stale-host:/related/project/src/remote.el"))
+    (with-temp-buffer
+      (codex-ide-mention-insert-path
+       `(:kind file :name "src/remote.el" :path ,remote-path))
+      (let* ((encoded (codex-ide-mention-encode-history (buffer-string)))
+             (decoded (codex-ide-mention-decode-history encoded))
+             (binding (get-text-property
+                       0 codex-ide-mention--binding-property decoded)))
+        (should
+         (equal encoded
+                (concat "[@src/remote.el](codex-file:" remote-path ")")))
+        (should (equal (substring-no-properties decoded) "@src/remote.el"))
+        (should (equal (plist-get binding :path) remote-path))))))
+
 (ert-deftest codex-ide-mention-path-does-not-produce-skill-input-item ()
   (with-temp-buffer
     (let* ((session (make-codex-ide-session :buffer (current-buffer)))

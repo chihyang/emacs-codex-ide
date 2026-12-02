@@ -335,6 +335,54 @@ The milestone is complete when:
 
 ## Later work
 
+- Improve editable file and directory mentions in the active prompt.
+  - Apply mention styling as soon as `@file` or `@directory` is selected; do
+    not wait for `C-c RET` submission before making the selected target
+    visually distinct.
+  - Keep the prompt ordinary editable Emacs text.  Editing inside a mention
+    should discard or recompute stale mention metadata rather than forcing the
+    user to delete the entire mention.
+  - Add an in-place replace/reselect action at a mention.  Seed native
+    `read-file-name` completion with the current target so the user can change
+    only the filename or navigate to a nearby directory, then atomically
+    replace the visible text and bound path.
+  - Preserve normal kill, undo, point movement, completion, and submission
+    behavior, and cover immediate styling, partial edits, replacement,
+    cancellation, and history round trips with ERT tests.
+- Prevent prompt submission from reconnecting stale TRAMP locations.
+  - Trace which submission, context collection, mention encoding, or rendering
+    path invokes a remote file-name handler when `C-c RET` is pressed.
+  - Once a remote path has been selected, treat its recorded path as data while
+    building the request and transcript history.  Avoid eager
+    `file-truename`, existence, project-root, or directory probes that can
+    reopen a stale TRAMP connection.
+  - A remote file or directory may connect when the user explicitly asks to
+    open, refresh, or reselect it; merely submitting unrelated prompt text
+    must not connect.
+  - Add regression tests with instrumented file-name handlers for stale remote
+    `default-directory` values, remote mentions, and unrelated stale TRAMP
+    buffers.
+- Add optional math rendering through a `codex-ide-session-mode` extension.
+  - Define a small public renderer hook/API around completed and incrementally
+    streamed Markdown ranges so an external package can recognize math without
+    advising private transcript functions.
+  - Keep core `codex-ide` stock-Emacs compatible and free of new mandatory
+    dependencies.  Put LaTeX/SVG support in an optional plugin, modeled on
+    `agent-shell-math-renderer`, with a buffer-local minor mode.
+  - Initially recognize `\\[...\\]`, `$$...$$`, fenced `math` blocks,
+    `\\(...\\)`, and guarded inline `$...$`, while excluding code fences and
+    inline code spans.
+  - Preserve the original LaTeX in the buffer and display rendered output with
+    overlays or display properties so copy, save, transcript restoration, and
+    history round trips retain source text.
+  - Support asynchronous rendering, caching, graceful raw-text fallback when
+    SVG or a typesetting backend is unavailable, and rerendering after stream
+    completion, table layout, theme changes, text scaling, and restored
+    sessions.
+  - Test delimiter parsing, streaming boundaries, source preservation,
+    renderer-hook lifecycle, theme/scale refresh, unavailable backends, and
+    mode teardown without making the optional renderer part of the core test
+    dependency set.
 - A deliberate UI for clearing an explicit session name.
 - Remote app-server support.
 - Branching from a specific earlier turn; the agents browser forks complete

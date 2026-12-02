@@ -47,22 +47,46 @@
 (defconst codex-ide--selection-summary-text-limit 12
   "Maximum selection text length to render directly in context summaries.")
 
-(cl-defun codex-ide--make-buffer-context (&optional buffer &key working-dir)
-  "Build Codex context for BUFFER or the current buffer.
-When WORKING-DIR is nil, infer the project directory from BUFFER."
+(defun codex-ide--remote-buffer-p (&optional buffer)
+  "Return non-nil when BUFFER is backed by a remote file or directory.
+Checking with `file-remote-p' only parses the path, so this predicate does not
+open a TRAMP connection."
   (when-let* ((buffer (or buffer (current-buffer))))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
-        (when-let* ((working-dir (codex-ide--normalize-directory
-                                 (or working-dir
-                                     (codex-ide--get-working-directory)))))
-          (let ((file-path (buffer-file-name)))
-            `((file . ,(and file-path (expand-file-name file-path)))
-              (buffer-name . ,(buffer-name))
-              (point . ,(point))
-              (line . ,(line-number-at-pos))
-              (column . ,(current-column))
-              (project-dir . ,working-dir))))))))
+        (or (and buffer-file-name
+                 (file-remote-p buffer-file-name))
+            (and default-directory
+                 (file-remote-p default-directory)))))))
+
+(cl-defun codex-ide--make-buffer-context
+    (&optional buffer &key working-dir allow-remote)
+  "Build Codex context for BUFFER or the current buffer.
+When WORKING-DIR is nil, infer the project directory from BUFFER.
+Remote buffers are ignored unless ALLOW-REMOTE is non-nil.  An allowed remote
+buffer contributes only in-memory metadata; its paths are not canonicalized."
+  (when-let* ((buffer (or buffer (current-buffer))))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (let ((remote (codex-ide--remote-buffer-p buffer)))
+          (when (or (not remote) allow-remote)
+            (when-let* ((working-dir
+                         (if remote
+                             working-dir
+                           (codex-ide--normalize-directory
+                            (or working-dir
+                                (codex-ide--get-working-directory))))))
+              (let ((file-path (buffer-file-name)))
+                `((file . ,(and file-path
+                                (if remote
+                                    file-path
+                                  (expand-file-name file-path))))
+                  (buffer-name . ,(buffer-name))
+                  (point . ,(point))
+                  (line . ,(line-number-at-pos))
+                  (column . ,(current-column))
+                  (project-dir . ,working-dir)
+                  (remote . ,(and remote t)))))))))))
 
 (defun codex-ide--buffer-context-ambient-project-p (context &optional working-dir)
   "Return non-nil when CONTEXT should be tracked as ambient project context.
@@ -71,7 +95,8 @@ When WORKING-DIR is non-nil, require CONTEXT to belong to that project."
                        (or working-dir
                            (alist-get 'project-dir context))))
          (file (alist-get 'file context)))
-    (and project-dir
+    (and (not (alist-get 'remote context))
+         project-dir
          file
          (file-in-directory-p file (file-name-as-directory project-dir))
          (string= (alist-get 'project-dir context) project-dir))))
@@ -107,6 +132,8 @@ The return value contains 1-based line numbers and 0-based columns."
     (cond
      ((not file)
       (format "[buffer] %s" buffer-name))
+     ((alist-get 'remote context)
+      file)
      ((and project-dir-path
            (file-in-directory-p file project-dir-path))
       (file-relative-name file project-dir-path))
@@ -204,7 +231,8 @@ Return an alist containing either `(buffer . BUFFER)' or `(discarded . t)'."
                           (codex-ide--get-working-directory)))))
     (cond
      ((buffer-live-p codex-ide--prompt-origin-buffer)
-      `((buffer . ,codex-ide--prompt-origin-buffer)))
+      `((buffer . ,codex-ide--prompt-origin-buffer)
+        (explicit . t)))
      (codex-ide--prompt-origin-buffer
       `((discarded . t)))
      (t
@@ -251,7 +279,8 @@ Return an alist containing either `(buffer . BUFFER)' or `(discarded . t)'."
      (context-buffer
       (when-let* ((context (codex-ide--make-buffer-context
                            context-buffer
-                           :working-dir working-dir)))
+                           :working-dir working-dir
+                           :allow-remote (alist-get 'explicit resolution))))
         (unless codex-ide--prompt-origin-buffer
           (puthash working-dir context codex-ide--active-buffer-contexts))
         (let* ((context-with-selection

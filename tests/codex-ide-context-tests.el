@@ -37,6 +37,70 @@
     (path . ,(format "/tmp/%s/SKILL.md" name))
     (scope . "user")))
 
+(ert-deftest codex-ide-context-ignores-stale-remote-buffer-without-connecting ()
+  (let ((remote-buffer (generate-new-buffer " *codex stale remote*"))
+        (remote-directory "/ssh:stale-host:/old/project/")
+        (truename-paths nil)
+        (original-file-truename (symbol-function 'file-truename)))
+    (unwind-protect
+        (progn
+          (with-current-buffer remote-buffer
+            (setq default-directory remote-directory
+                  buffer-file-name (concat remote-directory "stale.el")))
+          (cl-letf (((symbol-function 'file-truename)
+                     (lambda (path &rest args)
+                       (push path truename-paths)
+                       (when (file-remote-p path)
+                         (ert-fail
+                          (format "Tried to canonicalize stale remote path: %s"
+                                  path)))
+                       (apply original-file-truename path args)))
+                    ((symbol-function 'buffer-list)
+                     (lambda (&optional _frame)
+                       (list remote-buffer))))
+            (should-not (codex-ide--make-buffer-context remote-buffer))
+            (should-not (codex-ide--infer-recent-file-buffer))
+            (should-not (seq-some #'file-remote-p truename-paths))))
+      (kill-buffer remote-buffer))))
+
+(ert-deftest codex-ide-context-includes-explicit-remote-origin-without-connecting ()
+  (let ((project-dir (codex-ide-test--make-temp-project))
+        (remote-buffer (generate-new-buffer " *codex explicit remote*"))
+        (remote-directory "/ssh:stale-host:/related/project/")
+        (original-file-truename (symbol-function 'file-truename)))
+    (unwind-protect
+        (progn
+          (with-current-buffer remote-buffer
+            (setq default-directory remote-directory
+                  buffer-file-name (concat remote-directory "src/remote.el"))
+            (insert "remote buffer text")
+            (goto-char (point-min))
+            (forward-char 6))
+          (with-temp-buffer
+            (setq default-directory (file-name-as-directory project-dir))
+            (let ((codex-ide--prompt-origin-buffer remote-buffer))
+              (cl-letf (((symbol-function 'file-truename)
+                         (lambda (path &rest args)
+                           (when (file-remote-p path)
+                             (ert-fail
+                              (format "Tried to canonicalize explicit remote path: %s"
+                                      path)))
+                           (apply original-file-truename path args))))
+                (let* ((payload (codex-ide--context-payload-for-prompt))
+                       (formatted (alist-get 'formatted payload))
+                       (summary (alist-get 'summary payload)))
+                  (should (string-match-p
+                           (regexp-quote
+                            "/ssh:stale-host:/related/project/src/remote.el")
+                           formatted))
+                  (should (string-match-p
+                           "Buffer:  \\*codex explicit remote\\*"
+                           formatted))
+                  (should (string-match-p
+                           (regexp-quote "Focus:  *codex explicit remote* 1:6")
+                           summary)))))))
+      (kill-buffer remote-buffer))))
+
 (ert-deftest codex-ide-first-submit-injects-session-context-once ()
   (let* ((project-dir (codex-ide-test--make-temp-project))
          (file-path (codex-ide-test--make-project-file
