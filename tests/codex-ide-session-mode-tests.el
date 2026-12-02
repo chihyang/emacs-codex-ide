@@ -69,6 +69,12 @@
     (should (eq (key-binding (kbd "@"))
                 #'codex-ide-session-mode-read-path-mention-or-insert-at))))
 
+(ert-deftest codex-ide-session-mode-binds-path-mention-edit ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (should (eq (key-binding (kbd "C-c C-e"))
+                #'codex-ide-session-mode-edit-path-mention))))
+
 (ert-deftest codex-ide-session-mode-prompt-dollar-reads-skill-mention ()
   (with-temp-buffer
     (codex-ide-session-mode)
@@ -134,7 +140,60 @@
         (codex-ide-session-mode-read-path-mention-or-insert-at))
       (should (equal (codex-ide--current-input session)
                      "Open @README.md"))
-      (should (button-at (- (point) (length "@README.md")))))))
+      (let ((start (- (point) (length "@README.md"))))
+        (should (button-at start))
+        (should (equal (get-char-property start 'face)
+                       '(codex-ide-path-mention-face
+                         codex-ide-user-prompt-face)))))))
+
+(ert-deftest codex-ide-session-mode-at-replaces-path-mention-at-point ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (goto-char (+ (codex-ide-session-input-start-marker session) 3))
+      (cl-letf (((symbol-function 'codex-ide-mention-read-path)
+                 (lambda (_session initial-path)
+                   (should (equal initial-path "/tmp/project/README.md"))
+                   '(:kind file :name "NEWS.md"
+                     :path "/tmp/project/NEWS.md"))))
+        (codex-ide-session-mode-read-path-mention-or-insert-at))
+      (should (equal (codex-ide--current-input session) "@NEWS.md")))))
+
+(ert-deftest codex-ide-session-mode-undo-restores-edited-path-mention ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (buffer-enable-undo)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (setq buffer-undo-list nil)
+      (goto-char (+ (codex-ide-session-input-start-marker session) 3))
+      (insert "X")
+      (undo-boundary)
+      (should-not (button-at (codex-ide-session-input-start-marker session)))
+      (undo 1)
+      (codex-ide--refresh-input-placeholder session)
+      (let ((start (marker-position
+                    (codex-ide-session-input-start-marker session))))
+        (should (equal (codex-ide--current-input session) "@README.md"))
+        (should (button-at start))
+        (should (equal (get-char-property start 'face)
+                       '(codex-ide-path-mention-face
+                         codex-ide-user-prompt-face)))))))
 
 (ert-deftest codex-ide-session-mode-at-stays-literal-inside-word ()
   (with-temp-buffer

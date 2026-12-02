@@ -75,6 +75,9 @@
 (define-key codex-ide-session-mode-map (kbd "C-c RET") #'codex-ide-submit)
 (define-key codex-ide-session-mode-map (kbd "C-c C-a") #'codex-ide-agents)
 (define-key codex-ide-session-mode-map (kbd "C-c C-d") #'codex-ide-session-diff-open)
+(define-key codex-ide-session-mode-map
+            (kbd "C-c C-e")
+            #'codex-ide-session-mode-edit-path-mention)
 (define-key codex-ide-session-mode-map (kbd "C-c C-k") #'codex-ide-interrupt)
 (define-key codex-ide-session-mode-map (kbd "C-c C-p") #'codex-ide-apply-config-preset)
 (define-key codex-ide-session-mode-map (kbd "C-c C-v") #'codex-ide-session-transcript-toggle-detail-level)
@@ -247,15 +250,33 @@ The value is either `standard' or `compact'.")
       (self-insert-command 1))))
 
 (defun codex-ide-session-mode-read-path-mention-or-insert-at ()
-  "Read a project path at a mention boundary, or insert `@' normally."
+  "Read, replace, or insert a path mention for `@'.
+At an existing path mention, reselect its target.  At a mention boundary, read
+a new project path.  Otherwise insert `@' normally."
   (interactive)
   (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
-    (if (and session
-             (codex-ide--point-in-active-prompt-p session)
-             (codex-ide-mention-path-boundary-p session))
-        (when-let* ((mention (codex-ide-mention-read-path session)))
-          (codex-ide-mention-insert-path mention))
-      (self-insert-command 1))))
+    (cond
+     ((and session
+           (codex-ide--point-in-active-prompt-p session)
+           (codex-ide-mention-path-at-point-p))
+      (codex-ide-mention-replace-path-at-point session))
+     ((and session
+           (codex-ide--point-in-active-prompt-p session)
+           (codex-ide-mention-path-boundary-p session))
+      (when-let* ((mention (codex-ide-mention-read-path session)))
+        (codex-ide-mention-insert-path mention)))
+     (t
+      (self-insert-command 1)))))
+
+(defun codex-ide-session-mode-edit-path-mention ()
+  "Reselect the path mention at point without deleting it first."
+  (interactive)
+  (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
+    (unless (and session
+                 (codex-ide--point-in-active-prompt-p session)
+                 (codex-ide-mention-path-at-point-p))
+      (user-error "Point is not on a path mention in the active prompt"))
+    (codex-ide-mention-replace-path-at-point session)))
 
 (defun codex-ide-session-mode-read-skill-mention-or-insert-dollar ()
   "Read a skill at a mention boundary, or insert `$' normally."
@@ -687,7 +708,9 @@ adds these bindings:
 
 * \\[codex-ide-session-mode-read-shell-command-or-insert-bang] reads a local shell command from an empty prompt.
 
-* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention.
+* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention, or replaces one at point.
+
+* \\[codex-ide-session-mode-edit-path-mention] replaces the file or directory mention at point.
 
 * \\[codex-ide-session-mode-read-skill-mention-or-insert-dollar] reads a skill mention.
 

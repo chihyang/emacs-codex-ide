@@ -107,6 +107,30 @@ is used as the app-server interface short description."
             (should (equal (plist-get mention :path) parent))))
       (delete-directory root t))))
 
+(ert-deftest codex-ide-mention-file-reader-seeds-existing-path ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         (initial-path (expand-file-name "src/old.el" root))
+         reader-args)
+    (unwind-protect
+        (cl-letf (((symbol-function 'project-current)
+                   (lambda (&rest _) 'project))
+                  ((symbol-function 'project-root) (lambda (_) root))
+                  ((symbol-function 'read-file-name)
+                   (lambda (prompt directory default must-match initial)
+                     (setq reader-args
+                           (list prompt directory default must-match initial))
+                     "src/new.el")))
+          (let ((mention (codex-ide-mention-read-path session initial-path)))
+            (should
+             (equal reader-args
+                    (list "Mention file or directory: "
+                          root initial-path t "src/old.el")))
+            (should (equal (plist-get mention :name) "src/new.el"))
+            (should (equal (plist-get mention :path)
+                           (expand-file-name "src/new.el" root)))))
+      (delete-directory root t))))
+
 (ert-deftest codex-ide-mention-inserts-clickable-file-path ()
   (with-temp-buffer
     (let ((path "/tmp/project/README.md"))
@@ -123,6 +147,64 @@ is used as the app-server interface short description."
         (should (equal (plist-get binding :path) path))
         (should (eq (get-text-property (point-min) 'face)
                     'codex-ide-path-mention-face))))))
+
+(ert-deftest codex-ide-mention-path-stays-visible-through-prompt-overlay ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+    (insert " trailing text")
+    (let ((prompt-overlay (make-overlay (point-min) (point-max))))
+      (overlay-put prompt-overlay 'face 'codex-ide-user-prompt-face)
+      (should (equal (get-char-property (point-min) 'face)
+                     '(codex-ide-path-mention-face
+                       codex-ide-user-prompt-face)))
+      (should (eq (get-char-property
+                   (+ (point-min) (length "@README.md"))
+                   'face)
+                  'codex-ide-user-prompt-face)))))
+
+(ert-deftest codex-ide-mention-editing-path-dissolves-stale-binding ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+    (goto-char (+ (point-min) 2))
+    (insert "X")
+    (should (equal (buffer-string) "@RXEADME.md"))
+    (should-not (button-at (point-min)))
+    (should-not (get-text-property
+                 (point-min) codex-ide-mention--binding-property))
+    (should-not
+     (seq-some
+      (lambda (overlay)
+        (overlay-get overlay codex-ide-mention--path-overlay-property))
+      (overlays-in (point-min) (point-max))))))
+
+(ert-deftest codex-ide-mention-replaces-path-at-point-atomically ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+    (goto-char (+ (point-min) 3))
+    (cl-letf (((symbol-function 'codex-ide-mention-read-path)
+               (lambda (_session initial-path)
+                 (should (equal initial-path "/tmp/project/README.md"))
+                 '(:kind directory :name "src/" :path "/tmp/project/src/"))))
+      (should (codex-ide-mention-replace-path-at-point nil)))
+    (should (equal (buffer-string) "@src/"))
+    (should (button-at (point-min)))
+    (should (eq (button-get (button-at (point-min))
+                            'codex-ide-mention-kind)
+                'directory))))
+
+(ert-deftest codex-ide-mention-cancelled-replacement-keeps-path ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+    (goto-char (+ (point-min) 3))
+    (cl-letf (((symbol-function 'codex-ide-mention-read-path)
+               (lambda (&rest _) nil)))
+      (should-not (codex-ide-mention-replace-path-at-point nil)))
+    (should (equal (buffer-string) "@README.md"))
+    (should (button-at (point-min)))))
 
 (ert-deftest codex-ide-mention-click-opens-file-or-directory ()
   (let (opened-file opened-directory)

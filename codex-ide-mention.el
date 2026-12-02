@@ -45,6 +45,11 @@ entry reserves the remaining `@' provider shape without enabling it.")
 (defconst codex-ide-mention--binding-property
   'codex-ide-mention-binding
   "Text property used to remember a selected mention binding.")
+(defconst codex-ide-mention--path-overlay-property
+  'codex-ide-path-mention-overlay
+  "Overlay property identifying active path mention styling.")
+(defvar-local codex-ide-mention--restore-after-undo-p nil
+  "Non-nil when path buttons should be rebuilt after an undo command.")
 (defconst codex-ide-mention--common-env-vars
   '("PATH" "HOME" "USER" "SHELL" "PWD" "TMPDIR" "TEMP" "TMP" "LANG"
     "TERM" "XDG_CONFIG_HOME")
@@ -372,15 +377,22 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
     (file-name-as-directory
      (expand-file-name (if project (project-root project) directory)))))
 
-(defun codex-ide-mention-read-path (&optional session)
+(defun codex-ide-mention-read-path (&optional session initial-path)
   "Read a file or directory mention for SESSION using native completion.
 Completion starts at the project root and supports normal file-name navigation,
-including `..'.  The returned mention name is relative to that root."
+including `..'.  The returned mention name is relative to that root.
+When INITIAL-PATH is non-nil, seed the minibuffer with that path so an existing
+mention can be edited in place."
   (setq session (or session (codex-ide-mention--current-session)))
   (let* ((root (codex-ide-mention--path-root session))
          (default-directory root)
+         (initial-input
+          (and initial-path
+               (if (file-remote-p initial-path)
+                   initial-path
+                 (file-relative-name initial-path root))))
          (selected (read-file-name "Mention file or directory: "
-                                   root nil t))
+                                   root initial-path t initial-input))
          (path (expand-file-name selected root))
          (kind (if (file-directory-p path) 'directory 'file))
          (name (file-relative-name path root)))
@@ -416,8 +428,116 @@ This deliberately excludes ordinary in-word uses such as email addresses."
         (dired path)
       (find-file path))))
 
-(defun codex-ide-mention--path-button-string (binding)
-  "Return a clickable path mention string for BINDING."
+(defun codex-ide-mention--path-button-at-point ()
+  "Return the path mention button at or immediately before point."
+  (let ((button (or (button-at (point))
+                    (and (> (point) (point-min))
+                         (button-at (1- (point)))))))
+    (and button
+         (memq (button-get button 'codex-ide-mention-kind)
+               '(file directory))
+         button)))
+
+(defun codex-ide-mention-path-at-point-p ()
+  "Return non-nil when point is on or just after a path mention."
+  (and (codex-ide-mention--path-button-at-point) t))
+
+(defun codex-ide-mention--delete-path-overlays (start end)
+  "Delete path mention styling overlays touching START through END."
+  (dolist (overlay (overlays-in start end))
+    (when (overlay-get overlay codex-ide-mention--path-overlay-property)
+      (delete-overlay overlay))))
+
+(defun codex-ide-mention--dissolve-path-buttons (buttons)
+  "Remove path mention behavior and styling from BUTTONS."
+  (when buttons
+    (let ((inhibit-modification-hooks t))
+      (dolist (button (delete-dups buttons))
+        (when-let* ((button-start (button-start button))
+                    (button-end (button-end button)))
+          (codex-ide-mention--delete-path-overlays button-start button-end)
+          (remove-text-properties
+           button-start
+           button-end
+           (list codex-ide-mention--binding-property nil
+                 'codex-ide-mention-path nil
+                 'codex-ide-mention-kind nil
+                 'action nil
+                 'button nil
+                 'category nil
+                 'face nil
+                 'follow-link nil
+                 'help-echo nil
+                 'insert-behind-hooks nil
+                 'insert-in-front-hooks nil
+                 'keymap nil
+                 'modification-hooks nil
+                 'mouse-face nil)))))))
+
+(defun codex-ide-mention--path-modification-hook
+    (start end &optional old-length)
+  "Dissolve path mention metadata when its characters are edited.
+START, END, and OLD-LENGTH follow the `modification-hooks' convention."
+  (when (null old-length)
+    (let (buttons)
+      (dolist (position (delete-dups
+                         (delq nil
+                               (list start
+                                     (and (> start (point-min)) (1- start))
+                                     (and (< end (point-max)) end)
+                                     (and (> end (point-min)) (1- end))))))
+        (when-let* ((button (button-at position)))
+          (when (memq (button-get button 'codex-ide-mention-kind)
+                      '(file directory))
+            (push button buttons))))
+      (codex-ide-mention--dissolve-path-buttons buttons))))
+
+(defun codex-ide-mention--path-insertion-hook (start end)
+  "Dissolve a path mention when text is inserted inside START and END.
+Insertion immediately before or after the mention leaves it intact."
+  (let ((left-button (and (> start (point-min))
+                          (button-at (1- start))))
+        (right-button (and (< end (point-max))
+                           (button-at end))))
+    (when (and left-button
+               right-button
+               (memq (button-get left-button 'codex-ide-mention-kind)
+                     '(file directory))
+               (memq (button-get right-button 'codex-ide-mention-kind)
+                     '(file directory)))
+      (codex-ide-mention--dissolve-path-buttons
+       (list left-button right-button)))))
+
+(defun codex-ide-mention--add-path-overlay (start end)
+  "Add immediately visible path mention styling from START to END."
+  (when (< start end)
+    (let ((overlay (make-overlay start end nil nil nil)))
+      (overlay-put overlay codex-ide-mention--path-overlay-property t)
+      (overlay-put overlay 'evaporate t)
+      (overlay-put overlay 'face
+                   '(codex-ide-path-mention-face
+                     codex-ide-user-prompt-face))
+      (overlay-put overlay 'priority 1)
+      overlay)))
+
+(defun codex-ide-mention-activate-path-overlays (start end)
+  "Restore immediate path mention styling between START and END."
+  (codex-ide-mention--delete-path-overlays start end)
+  (let ((position start))
+    (while (< position end)
+      (if (get-text-property position 'codex-ide-mention-kind)
+          (let ((next (or (next-single-property-change
+                           position 'codex-ide-mention-kind nil end)
+                          end)))
+            (codex-ide-mention--add-path-overlay position next)
+            (setq position next))
+        (setq position
+              (or (next-single-property-change
+                   position 'codex-ide-mention-kind nil end)
+                  end))))))
+
+(defun codex-ide-mention--path-button-properties (binding)
+  "Return clickable path mention button properties for BINDING."
   (let ((properties
          (list codex-ide-mention--binding-property binding
                'codex-ide-mention-path (plist-get binding :path)
@@ -425,20 +545,80 @@ This deliberately excludes ordinary in-word uses such as email addresses."
                'action #'codex-ide-mention-open-path
                'follow-link t
                'face 'codex-ide-path-mention-face
-               'help-echo (format "Open %s" (plist-get binding :path)))))
+               'help-echo (format "Open %s; type @ or use C-c C-e to replace"
+                                  (plist-get binding :path))
+               'insert-behind-hooks
+               '(codex-ide-mention--path-insertion-hook)
+               'insert-in-front-hooks
+               '(codex-ide-mention--path-insertion-hook)
+               'modification-hooks
+               '(codex-ide-mention--path-modification-hook))))
+    properties))
+
+(defun codex-ide-mention--path-button-string (binding)
+  "Return a clickable path mention string for BINDING."
+  (let ((properties (codex-ide-mention--path-button-properties binding)))
     (apply #'make-text-button
            (concat codex-ide-mention--path-sigil
                    (plist-get binding :name))
            nil
            properties)))
 
+(defun codex-ide-mention-restore-path-buttons (start end)
+  "Rebuild valid bound path buttons between START and END.
+This is used after undo restores stable mention bindings but not every derived
+button property."
+  (let ((position start))
+    (while (< position end)
+      (let* ((binding (get-text-property
+                       position codex-ide-mention--binding-property))
+             (next (or (next-single-property-change
+                        position codex-ide-mention--binding-property nil end)
+                       end))
+             (name (and (consp binding) (plist-get binding :name)))
+             (mention-end (and (stringp name)
+                               (+ position 1 (length name)))))
+        (when (and (stringp name)
+                   (memq (plist-get binding :kind) '(file directory))
+                   (<= mention-end end)
+                   (string= (buffer-substring-no-properties
+                             position mention-end)
+                            (concat codex-ide-mention--path-sigil name)))
+          (let ((inhibit-modification-hooks t))
+            (apply #'make-text-button
+                   position
+                   mention-end
+                   (codex-ide-mention--path-button-properties binding)))
+          (codex-ide-mention--add-path-overlay position mention-end)
+          (setq next mention-end))
+        (setq position next)))))
+
 (defun codex-ide-mention-insert-path (mention)
   "Insert MENTION as a clickable `@path' at point."
-  (let ((binding (list :sigil codex-ide-mention--path-sigil
-                        :kind (plist-get mention :kind)
-                        :name (plist-get mention :name)
-                        :path (plist-get mention :path))))
-    (insert (codex-ide-mention--path-button-string binding))))
+  (let ((start (point))
+        (binding (list :sigil codex-ide-mention--path-sigil
+                       :kind (plist-get mention :kind)
+                       :name (plist-get mention :name)
+                       :path (plist-get mention :path))))
+    (insert (codex-ide-mention--path-button-string binding))
+    (codex-ide-mention--add-path-overlay start (point))))
+
+(defun codex-ide-mention-replace-path-at-point (&optional session)
+  "Reselect the path mention at point for SESSION.
+Return non-nil when a replacement was made.  Cancellation leaves the existing
+mention unchanged."
+  (when-let* ((button (codex-ide-mention--path-button-at-point))
+              (start (button-start button))
+              (end (button-end button))
+              (path (button-get button 'codex-ide-mention-path))
+              (mention (codex-ide-mention-read-path session path)))
+    (atomic-change-group
+      (let ((inhibit-modification-hooks t))
+        (codex-ide-mention--delete-path-overlays start end)
+        (delete-region start end)
+        (goto-char start)
+        (codex-ide-mention-insert-path mention)))
+    t))
 
 (defun codex-ide-mention--history-path-encode (path)
   "Return PATH encoded for a history Markdown link target."

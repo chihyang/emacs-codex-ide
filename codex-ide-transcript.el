@@ -1397,6 +1397,13 @@ the returned marker so the footer remains the final detail character."
   (interactive)
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (when session
+    (when (and codex-ide-mention--restore-after-undo-p
+               (not undo-in-progress)
+               (codex-ide--input-prompt-active-p session))
+      (setq codex-ide-mention--restore-after-undo-p nil)
+      (codex-ide-mention-restore-path-buttons
+       (marker-position (codex-ide-session-input-start-marker session))
+       (codex-ide--input-end-position session)))
     (codex-ide--ensure-input-placeholder-animation session)
     (let ((overlay (codex-ide--ensure-input-placeholder-overlay session)))
       (when (overlayp overlay)
@@ -1639,8 +1646,10 @@ Return the inserted range as a cons cell, or nil when nothing was inserted."
     (delete-char (or arg 1))))
 
 (defun codex-ide--refresh-input-placeholder-after-change (&rest _args)
-  "Refresh the active prompt placeholder after editable buffer changes."
+  "Refresh active prompt presentation after editable buffer changes."
   (when-let* ((session (codex-ide--session-for-buffer (current-buffer))))
+    (when undo-in-progress
+      (setq codex-ide-mention--restore-after-undo-p t))
     (codex-ide--refresh-input-placeholder session)))
 
 (defun codex-ide--setup-input-placeholder-hooks ()
@@ -2012,7 +2021,11 @@ Optionally seed it with INITIAL-TEXT."
 							    (overlay-put overlay 'face 'codex-ide-user-prompt-face)
 							    (overlay-put overlay 'field 'codex-ide-active-input)
 							    (overlay-put overlay 'read-only nil)
-							    (setf (codex-ide-session-input-overlay session) overlay))
+				    (setf (codex-ide-session-input-overlay session) overlay)
+				    (codex-ide-mention-activate-path-overlays
+				     (marker-position
+				      (codex-ide-session-input-start-marker session))
+				     (codex-ide--input-end-position session)))
 							  (codex-ide--setup-input-placeholder-hooks)
 							  (codex-ide--refresh-input-placeholder session)
 							  (codex-ide--refresh-pending-local-images-display session)
@@ -2183,10 +2196,13 @@ When INITIAL-TEXT is non-nil, seed a newly inserted prompt with it."
         (codex-ide--with-transcript-render-transaction-at
          (session buffer (marker-position marker) :local t)
          (goto-char marker)
-         (codex-ide-renderer-replace-region
-          marker
-          (codex-ide--input-end-position session)
-          text)
+         (let ((range (codex-ide-renderer-replace-region
+                       marker
+                       (codex-ide--input-end-position session)
+                       text)))
+           (codex-ide-mention-activate-path-overlays
+            (car range)
+            (cdr range)))
          (goto-char (codex-ide--input-end-position session))
          (codex-ide--refresh-input-placeholder session)
          (codex-ide--refresh-pending-local-images-display session)
