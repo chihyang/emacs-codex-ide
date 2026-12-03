@@ -48,8 +48,8 @@ entry reserves the remaining `@' provider shape without enabling it.")
 (defconst codex-ide-mention--path-overlay-property
   'codex-ide-path-mention-overlay
   "Overlay property identifying active path mention styling.")
-(defvar-local codex-ide-mention--restore-after-undo-p nil
-  "Non-nil when path buttons should be rebuilt after an undo command.")
+(defvar-local codex-ide-mention--refresh-overlays-after-undo-p nil
+  "Non-nil when path overlays should be rebuilt after undo or redo.")
 (defconst codex-ide-mention--common-env-vars
   '("PATH" "HOME" "USER" "SHELL" "PWD" "TMPDIR" "TEMP" "TMP" "LANG"
     "TERM" "XDG_CONFIG_HOME")
@@ -448,6 +448,10 @@ This deliberately excludes ordinary in-word uses such as email addresses."
     (when (overlay-get overlay codex-ide-mention--path-overlay-property)
       (delete-overlay overlay))))
 
+(defun codex-ide-mention-deactivate-path-overlays (start end)
+  "Remove active path mention styling overlays between START and END."
+  (codex-ide-mention--delete-path-overlays start end))
+
 (defun codex-ide-mention--dissolve-path-buttons (buttons)
   "Remove path mention behavior and styling from BUTTONS."
   (when buttons
@@ -472,13 +476,18 @@ This deliberately excludes ordinary in-word uses such as email addresses."
                  'insert-in-front-hooks nil
                  'keymap nil
                  'modification-hooks nil
-                 'mouse-face nil)))))))
+                 'mouse-face nil
+                 'read-only nil
+                 'front-sticky nil
+                 'rear-nonsticky nil)))))))
 
 (defun codex-ide-mention--path-modification-hook
     (start end &optional old-length)
   "Dissolve path mention metadata when its characters are edited.
 START, END, and OLD-LENGTH follow the `modification-hooks' convention."
-  (when (null old-length)
+  ;; Wait until the after-change call so a rejected edit (for example, one
+  ;; crossing the read-only prompt boundary) leaves the mention intact.
+  (when old-length
     (let (buttons)
       (dolist (position (delete-dups
                          (delq nil
@@ -511,7 +520,7 @@ Insertion immediately before or after the mention leaves it intact."
 (defun codex-ide-mention--add-path-overlay (start end)
   "Add immediately visible path mention styling from START to END."
   (when (< start end)
-    (let ((overlay (make-overlay start end nil nil nil)))
+    (let ((overlay (make-overlay start end nil t nil)))
       (overlay-put overlay codex-ide-mention--path-overlay-property t)
       (overlay-put overlay 'evaporate t)
       (overlay-put overlay 'face
@@ -545,6 +554,8 @@ Insertion immediately before or after the mention leaves it intact."
                'action #'codex-ide-mention-open-path
                'follow-link t
                'face 'codex-ide-path-mention-face
+               'read-only t
+               'front-sticky '(read-only)
                'help-echo (format "Open %s; type @ or use C-c C-e to replace"
                                   (plist-get binding :path))
                'insert-behind-hooks
@@ -557,41 +568,17 @@ Insertion immediately before or after the mention leaves it intact."
 
 (defun codex-ide-mention--path-button-string (binding)
   "Return a clickable path mention string for BINDING."
-  (let ((properties (codex-ide-mention--path-button-properties binding)))
-    (apply #'make-text-button
-           (concat codex-ide-mention--path-sigil
-                   (plist-get binding :name))
-           nil
-           properties)))
-
-(defun codex-ide-mention-restore-path-buttons (start end)
-  "Rebuild valid bound path buttons between START and END.
-This is used after undo restores stable mention bindings but not every derived
-button property."
-  (let ((position start))
-    (while (< position end)
-      (let* ((binding (get-text-property
-                       position codex-ide-mention--binding-property))
-             (next (or (next-single-property-change
-                        position codex-ide-mention--binding-property nil end)
-                       end))
-             (name (and (consp binding) (plist-get binding :name)))
-             (mention-end (and (stringp name)
-                               (+ position 1 (length name)))))
-        (when (and (stringp name)
-                   (memq (plist-get binding :kind) '(file directory))
-                   (<= mention-end end)
-                   (string= (buffer-substring-no-properties
-                             position mention-end)
-                            (concat codex-ide-mention--path-sigil name)))
-          (let ((inhibit-modification-hooks t))
-            (apply #'make-text-button
-                   position
-                   mention-end
-                   (codex-ide-mention--path-button-properties binding)))
-          (codex-ide-mention--add-path-overlay position mention-end)
-          (setq next mention-end))
-        (setq position next)))))
+  (let* ((properties (codex-ide-mention--path-button-properties binding))
+         (button (apply #'make-text-button
+                        (concat codex-ide-mention--path-sigil
+                                (plist-get binding :name))
+                        nil
+                        properties)))
+    ;; Keep the first outer edge writable.  The standard `default-button'
+    ;; category already supplies `rear-nonsticky' as t, which keeps every
+    ;; button property from leaking into text inserted after the token.
+    (put-text-property 0 1 'front-sticky nil button)
+    button))
 
 (defun codex-ide-mention-insert-path (mention)
   "Insert MENTION as a clickable `@path' at point."
@@ -603,6 +590,55 @@ button property."
     (insert (codex-ide-mention--path-button-string binding))
     (codex-ide-mention--add-path-overlay start (point))))
 
+(defun codex-ide-mention--delete-path-button (button)
+  "Delete the complete path mention represented by BUTTON."
+  (when-let* ((start (button-start button))
+              (end (button-end button)))
+    (let ((inhibit-modification-hooks t)
+          (inhibit-read-only t))
+      (codex-ide-mention--delete-path-overlays start end)
+      (delete-region start end)
+      (goto-char start))
+    t))
+
+(defun codex-ide-mention-delete-path-backward-at-point ()
+  "Delete the complete path mention immediately before or around point."
+  (and (> (point) (point-min))
+       (when-let* ((button (button-at (1- (point)))))
+         (and (memq (button-get button 'codex-ide-mention-kind)
+                    '(file directory))
+              (> (point) (button-start button))
+              (codex-ide-mention--delete-path-button button)))))
+
+(defun codex-ide-mention-delete-path-forward-at-point ()
+  "Delete the complete path mention at or around point."
+  (when-let* ((button (button-at (point))))
+    (and (memq (button-get button 'codex-ide-mention-kind)
+               '(file directory))
+         (codex-ide-mention--delete-path-button button))))
+
+(defun codex-ide-mention-delete-path-at-point ()
+  "Delete the complete path mention at or immediately before point."
+  (when-let* ((button (codex-ide-mention--path-button-at-point)))
+    (codex-ide-mention--delete-path-button button)))
+
+(defun codex-ide-mention-delete-path-in-region (start end)
+  "Delete the first complete path mention between START and END."
+  (let ((position start)
+        button)
+    (while (and (< position end) (not button))
+      (let ((candidate (button-at position)))
+        (if (and candidate
+                 (memq (button-get candidate 'codex-ide-mention-kind)
+                       '(file directory)))
+            (setq button candidate)
+          (setq position
+                (or (next-single-property-change
+                     position 'codex-ide-mention-kind nil end)
+                    end)))))
+    (when button
+      (codex-ide-mention--delete-path-button button))))
+
 (defun codex-ide-mention-replace-path-at-point (&optional session)
   "Reselect the path mention at point for SESSION.
 Return non-nil when a replacement was made.  Cancellation leaves the existing
@@ -613,7 +649,8 @@ mention unchanged."
               (path (button-get button 'codex-ide-mention-path))
               (mention (codex-ide-mention-read-path session path)))
     (atomic-change-group
-      (let ((inhibit-modification-hooks t))
+      (let ((inhibit-modification-hooks t)
+            (inhibit-read-only t))
         (codex-ide-mention--delete-path-overlays start end)
         (delete-region start end)
         (goto-char start)

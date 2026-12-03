@@ -75,6 +75,12 @@
     (should (eq (key-binding (kbd "C-c C-e"))
                 #'codex-ide-session-mode-edit-path-mention))))
 
+(ert-deftest codex-ide-session-mode-binds-path-mention-removal ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (should (eq (key-binding (kbd "C-c C-r"))
+                #'codex-ide-session-mode-remove-path-mention))))
+
 (ert-deftest codex-ide-session-mode-prompt-dollar-reads-skill-mention ()
   (with-temp-buffer
     (codex-ide-session-mode)
@@ -167,7 +173,49 @@
         (codex-ide-session-mode-read-path-mention-or-insert-at))
       (should (equal (codex-ide--current-input session) "@NEWS.md")))))
 
-(ert-deftest codex-ide-session-mode-undo-restores-edited-path-mention ()
+(ert-deftest codex-ide-session-mode-path-mention-rejects-direct-edit ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (goto-char (+ (codex-ide-session-input-start-marker session) 3))
+      (should-error (insert "X") :type 'text-read-only)
+      (let ((start (marker-position
+                    (codex-ide-session-input-start-marker session))))
+        (should (equal (codex-ide--current-input session) "@README.md"))
+        (should (button-at start))
+        (should (equal (get-char-property start 'face)
+                       '(codex-ide-path-mention-face
+                         codex-ide-user-prompt-face)))))))
+
+(ert-deftest codex-ide-session-mode-delete-removes-whole-path-mention ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (codex-ide-delete-backward-or-remove-attached-image 1)
+      (should (equal (codex-ide--current-input session) ""))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-delete-forward-or-remove-attached-image 1)
+      (should (equal (codex-ide--current-input session) "")))))
+
+(ert-deftest codex-ide-session-mode-path-mention-undo-redo-restores-overlay-only ()
   (with-temp-buffer
     (codex-ide-session-mode)
     (buffer-enable-undo)
@@ -181,19 +229,74 @@
       (codex-ide-mention-insert-path
        '(:kind file :name "README.md" :path "/tmp/project/README.md"))
       (setq buffer-undo-list nil)
-      (goto-char (+ (codex-ide-session-input-start-marker session) 3))
-      (insert "X")
+      (codex-ide-mention-delete-path-backward-at-point)
       (undo-boundary)
-      (should-not (button-at (codex-ide-session-input-start-marker session)))
-      (undo 1)
-      (codex-ide--refresh-input-placeholder session)
+      (undo-only 1)
+      (should codex-ide-mention--refresh-overlays-after-undo-p)
+      (should-not
+       (condition-case nil
+           (progn (codex-ide--refresh-input-placeholder session) nil)
+         (text-read-only t)))
       (let ((start (marker-position
                     (codex-ide-session-input-start-marker session))))
-        (should (equal (codex-ide--current-input session) "@README.md"))
         (should (button-at start))
         (should (equal (get-char-property start 'face)
                        '(codex-ide-path-mention-face
-                         codex-ide-user-prompt-face)))))))
+                         codex-ide-user-prompt-face))))
+      (undo-redo 1)
+      (should codex-ide-mention--refresh-overlays-after-undo-p)
+      (should-not
+       (condition-case nil
+           (progn (codex-ide--refresh-input-placeholder session) nil)
+         (text-read-only t)))
+      (should (equal (codex-ide--current-input session) "")))))
+
+(ert-deftest codex-ide-session-mode-submitted-path-does-not-style-next-character ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (let ((comma (copy-marker (point) nil)))
+        (insert ", next")
+        (codex-ide--freeze-active-input-prompt session)
+        (should (eq (char-after comma) ?,))
+        (should-not (get-text-property comma 'codex-ide-mention-kind))
+        (should (eq (get-char-property comma 'face)
+                    'codex-ide-user-prompt-face))
+        (should-not
+         (seq-some
+          (lambda (overlay)
+            (overlay-get overlay codex-ide-mention--path-overlay-property))
+          (overlays-at comma)))))))
+
+(ert-deftest codex-ide-session-mode-remove-path-mention-finds-region-token ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :directory "/tmp/project"
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (insert "A ")
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (set-mark (codex-ide-session-input-start-marker session))
+      (activate-mark)
+      (codex-ide-session-mode-remove-path-mention)
+      (should (equal
+               (buffer-substring-no-properties
+                (codex-ide-session-input-start-marker session)
+                (codex-ide--input-end-position session))
+               "A ")))))
 
 (ert-deftest codex-ide-session-mode-at-stays-literal-inside-word ()
   (with-temp-buffer

@@ -161,23 +161,56 @@ is used as the app-server interface short description."
       (should (eq (get-char-property
                    (+ (point-min) (length "@README.md"))
                    'face)
-                  'codex-ide-user-prompt-face)))))
+                  'codex-ide-user-prompt-face))
+      (should-not (get-text-property
+                   (+ (point-min) (length "@README.md"))
+                   'codex-ide-mention-kind)))))
 
-(ert-deftest codex-ide-mention-editing-path-dissolves-stale-binding ()
+(ert-deftest codex-ide-mention-allows-text-before-path ()
+  (with-temp-buffer
+    (codex-ide-mention-insert-path
+     '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+    (goto-char (point-min))
+    (insert "Read ")
+    (should (equal (buffer-string) "Read @README.md"))
+    (let* ((mention-start (+ (point-min) (length "Read ")))
+           (prompt-overlay (make-overlay (point-min) (point-max))))
+      (overlay-put prompt-overlay 'face 'codex-ide-user-prompt-face)
+      (should (button-at mention-start))
+      (should (eq (get-char-property (point-min) 'face)
+                  'codex-ide-user-prompt-face))
+      (should (equal (get-char-property mention-start 'face)
+                     '(codex-ide-path-mention-face
+                       codex-ide-user-prompt-face))))))
+
+(ert-deftest codex-ide-mention-editing-path-is-read-only-and-stays-highlighted ()
   (with-temp-buffer
     (codex-ide-mention-insert-path
      '(:kind file :name "README.md" :path "/tmp/project/README.md"))
     (goto-char (+ (point-min) 2))
-    (insert "X")
-    (should (equal (buffer-string) "@RXEADME.md"))
-    (should-not (button-at (point-min)))
-    (should-not (get-text-property
-                 (point-min) codex-ide-mention--binding-property))
-    (should-not
-     (seq-some
-      (lambda (overlay)
-        (overlay-get overlay codex-ide-mention--path-overlay-property))
-      (overlays-in (point-min) (point-max))))))
+    (should-error (insert "X") :type 'text-read-only)
+    (should (equal (buffer-string) "@README.md"))
+    (should (button-at (point-min)))
+    (should (get-text-property
+             (point-min) codex-ide-mention--binding-property))
+    (should (equal (get-char-property (point-min) 'face)
+                   '(codex-ide-path-mention-face
+                     codex-ide-user-prompt-face)))))
+
+(ert-deftest codex-ide-mention-rejected-edit-preserves-path-binding ()
+  (with-temp-buffer
+    (insert (propertize "> " 'read-only t
+                        'rear-nonsticky '(read-only)))
+    (let ((mention-start (point)))
+      (codex-ide-mention-insert-path
+       '(:kind file :name "README.md" :path "/tmp/project/README.md"))
+      (should-error (delete-region (1- mention-start) (1+ mention-start))
+                    :type 'text-read-only)
+      (should (equal (buffer-string) "> @README.md"))
+      (should (button-at mention-start))
+      (should (equal (get-char-property mention-start 'face)
+                     '(codex-ide-path-mention-face
+                       codex-ide-user-prompt-face))))))
 
 (ert-deftest codex-ide-mention-replaces-path-at-point-atomically ()
   (with-temp-buffer

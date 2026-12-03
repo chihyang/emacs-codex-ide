@@ -1176,6 +1176,9 @@ the returned marker so the footer remains the final detail character."
   (codex-ide--delete-input-placeholder-overlay session)
   (codex-ide--delete-pending-local-images-overlay session)
   (when-let* ((overlay (codex-ide-session-input-overlay session)))
+    (when (overlay-buffer overlay)
+      (codex-ide-mention-deactivate-path-overlays
+       (overlay-start overlay) (overlay-end overlay)))
     (delete-overlay overlay)
     (setf (codex-ide-session-input-overlay session) nil)))
 
@@ -1397,11 +1400,11 @@ the returned marker so the footer remains the final detail character."
   (interactive)
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (when session
-    (when (and codex-ide-mention--restore-after-undo-p
+    (when (and codex-ide-mention--refresh-overlays-after-undo-p
                (not undo-in-progress)
                (codex-ide--input-prompt-active-p session))
-      (setq codex-ide-mention--restore-after-undo-p nil)
-      (codex-ide-mention-restore-path-buttons
+      (setq codex-ide-mention--refresh-overlays-after-undo-p nil)
+      (codex-ide-mention-activate-path-overlays
        (marker-position (codex-ide-session-input-start-marker session))
        (codex-ide--input-end-position session)))
     (codex-ide--ensure-input-placeholder-animation session)
@@ -1629,27 +1632,27 @@ Return the inserted range as a cons cell, or nil when nothing was inserted."
 
 ;;;###autoload
 (defun codex-ide-delete-backward-or-remove-attached-image (&optional arg)
-  "Delete backward, or remove the attached image token at point."
+  "Delete backward, or remove an attached image or path mention at point."
   (interactive "p")
-  (if (and (= (or arg 1) 1)
-           (codex-ide--maybe-remove-attached-image-at-point))
-      nil
+  (unless (and (= (or arg 1) 1)
+               (or (codex-ide--maybe-remove-attached-image-at-point)
+                   (codex-ide-mention-delete-path-backward-at-point)))
     (backward-delete-char-untabify (or arg 1))))
 
 ;;;###autoload
 (defun codex-ide-delete-forward-or-remove-attached-image (&optional arg)
-  "Delete forward, or remove the attached image token at point."
+  "Delete forward, or remove an attached image or path mention at point."
   (interactive "p")
-  (if (and (= (or arg 1) 1)
-           (codex-ide--maybe-remove-attached-image-at-point))
-      nil
+  (unless (and (= (or arg 1) 1)
+               (or (codex-ide--maybe-remove-attached-image-at-point)
+                   (codex-ide-mention-delete-path-forward-at-point)))
     (delete-char (or arg 1))))
 
 (defun codex-ide--refresh-input-placeholder-after-change (&rest _args)
   "Refresh active prompt presentation after editable buffer changes."
   (when-let* ((session (codex-ide--session-for-buffer (current-buffer))))
     (when undo-in-progress
-      (setq codex-ide-mention--restore-after-undo-p t))
+      (setq codex-ide-mention--refresh-overlays-after-undo-p t))
     (codex-ide--refresh-input-placeholder session)))
 
 (defun codex-ide--setup-input-placeholder-hooks ()

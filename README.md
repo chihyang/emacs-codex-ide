@@ -112,6 +112,7 @@ Key bindings:
 - `C-c C-a` opens the global agents browser.
 - `C-c C-d` opens the session diff buffer.
 - `C-c C-e` reselects the `@file` or `@directory` mention at point.
+- `C-c C-r` removes the `@file` or `@directory` mention at point or in the active region.
 - `C-M-p` and `C-M-n` move between prompt lines.
 - `M-p` and `M-n` cycle prompt history while point is in the active prompt.
 - `TAB` and `S-TAB` move between clickable buttons and file links.
@@ -119,8 +120,8 @@ Key bindings:
 Typing `@` at a prompt boundary opens native file-name completion. Path
 mentions are highlighted immediately. Type `@` again while point is on a path
 mention, or use `C-c C-e`, to edit its existing target without deleting it.
-Ordinary text edits inside a mention turn it back into plain prompt text so a
-stale path binding is never submitted accidentally.
+Path mentions are read-only tokens; use `C-c C-r`, Backspace at the end, or
+Delete at the beginning to remove one without leaving a stale path binding.
 
 Type `/agents` at the active prompt to open the global agents browser. The same
 browser is available as `M-x codex-ide-agents` and from the main menu. Archived

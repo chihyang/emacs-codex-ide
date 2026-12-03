@@ -78,6 +78,9 @@
 (define-key codex-ide-session-mode-map
             (kbd "C-c C-e")
             #'codex-ide-session-mode-edit-path-mention)
+(define-key codex-ide-session-mode-map
+            (kbd "C-c C-r")
+            #'codex-ide-session-mode-remove-path-mention)
 (define-key codex-ide-session-mode-map (kbd "C-c C-k") #'codex-ide-interrupt)
 (define-key codex-ide-session-mode-map (kbd "C-c C-p") #'codex-ide-apply-config-preset)
 (define-key codex-ide-session-mode-map (kbd "C-c C-v") #'codex-ide-session-transcript-toggle-detail-level)
@@ -277,6 +280,21 @@ a new project path.  Otherwise insert `@' normally."
                  (codex-ide-mention-path-at-point-p))
       (user-error "Point is not on a path mention in the active prompt"))
     (codex-ide-mention-replace-path-at-point session)))
+
+(defun codex-ide-session-mode-remove-path-mention ()
+  "Remove the path mention at point or within the active region."
+  (interactive)
+  (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
+    (unless (and session
+                 (codex-ide--point-in-active-prompt-p session))
+      (user-error "Point is not in the active prompt"))
+    (unless (if (use-region-p)
+                (prog1
+                    (codex-ide-mention-delete-path-in-region
+                     (region-beginning) (region-end))
+                  (setq deactivate-mark t))
+              (codex-ide-mention-delete-path-at-point))
+      (user-error "No path mention found"))))
 
 (defun codex-ide-session-mode-read-skill-mention-or-insert-dollar ()
   "Read a skill at a mention boundary, or insert `$' normally."
@@ -711,6 +729,8 @@ adds these bindings:
 * \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention, or replaces one at point.
 
 * \\[codex-ide-session-mode-edit-path-mention] replaces the file or directory mention at point.
+
+* \\[codex-ide-session-mode-remove-path-mention] removes the file or directory mention at point or in the active region.
 
 * \\[codex-ide-session-mode-read-skill-mention-or-insert-dollar] reads a skill mention.
 
