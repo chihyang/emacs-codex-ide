@@ -94,6 +94,8 @@ is used as the app-server interface short description."
         (cl-letf (((symbol-function 'project-current)
                    (lambda (&rest _) 'project))
                   ((symbol-function 'project-root) (lambda (_) root))
+                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+                   (lambda (_) nil))
                   ((symbol-function 'read-file-name)
                    (lambda (prompt directory default must-match &rest _)
                      (setq reader-args
@@ -116,6 +118,8 @@ is used as the app-server interface short description."
         (cl-letf (((symbol-function 'project-current)
                    (lambda (&rest _) 'project))
                   ((symbol-function 'project-root) (lambda (_) root))
+                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+                   (lambda (_) nil))
                   ((symbol-function 'read-file-name)
                    (lambda (prompt directory default must-match initial)
                      (setq reader-args
@@ -129,6 +133,133 @@ is used as the app-server interface short description."
             (should (equal (plist-get mention :name) "src/new.el"))
             (should (equal (plist-get mention :path)
                            (expand-file-name "src/new.el" root)))))
+      (delete-directory root t))))
+
+(ert-deftest codex-ide-mention-buffer-reader-uses-buffer-name-and-path ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         (buffer (generate-new-buffer "open.el"))
+         prompt candidates sorted annotation)
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer
+            (setq-local buffer-file-name (expand-file-name "src/open.el" root))
+            (set-buffer-modified-p t))
+          (cl-letf (((symbol-function 'project-current)
+                     (lambda (&rest _) 'project))
+                    ((symbol-function 'project-root) (lambda (_) root))
+                    ((symbol-function 'buffer-list) (lambda () (list buffer)))
+                    ((symbol-function 'completing-read)
+                     (lambda (actual-prompt collection &rest _)
+                       (setq prompt actual-prompt
+                             candidates collection
+                             sorted
+                             (funcall
+                              (plist-get completion-extra-properties
+                                         :display-sort-function)
+                              '("other.el" "open.el"))
+                             annotation
+                             (funcall
+                              (plist-get completion-extra-properties
+                                         :annotation-function)
+                              "open.el"))
+                       "open.el")))
+            (let ((mention (codex-ide-mention-read-path session)))
+              (should (equal prompt "Mention buffer (@ for files): "))
+              (should (equal candidates '("open.el")))
+              (should (equal sorted '("other.el" "open.el")))
+              (should (equal annotation "  [src/open.el, modified]"))
+              (should (eq (plist-get mention :kind) 'file))
+              (should (eq (plist-get mention :source) 'buffer))
+              (should (eq (plist-get mention :buffer) buffer))
+              (should (equal (plist-get mention :path)
+                             (expand-file-name "src/open.el" root))))))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (delete-directory root t))))
+
+(ert-deftest codex-ide-mention-buffer-reader-switches-to-native-files ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         (initial-path (expand-file-name "src/old.el" root))
+         reader-args)
+    (unwind-protect
+        (cl-letf (((symbol-function 'project-current)
+                   (lambda (&rest _) 'project))
+                  ((symbol-function 'project-root) (lambda (_) root))
+                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+                   (lambda (_)
+                     '((:candidate "open.el" :path "/tmp/open.el"))))
+                  ((symbol-function 'codex-ide-mention--read-buffer-entry)
+                   (lambda (_entries actual-initial-path)
+                     (should (equal actual-initial-path initial-path))
+                     'files))
+                  ((symbol-function 'read-file-name)
+                   (lambda (prompt directory default must-match initial)
+                     (setq reader-args
+                           (list prompt directory default must-match initial))
+                     "README.md")))
+          (let ((mention (codex-ide-mention-read-path session initial-path)))
+            (should (equal reader-args
+                           (list "Mention file or directory: "
+                                 root initial-path t "src/old.el")))
+            (should (equal (plist-get mention :name) "README.md"))
+            (should (equal (plist-get mention :path)
+                           (expand-file-name "README.md" root)))))
+      (delete-directory root t))))
+
+(ert-deftest codex-ide-mention-buffer-picker-binds-at-to-file-switch ()
+  (with-temp-buffer
+    (use-local-map (make-sparse-keymap))
+    (codex-ide-mention--buffer-picker-setup)
+    (should (eq (key-binding (kbd "@"))
+                #'codex-ide-mention--switch-buffer-picker-to-files))))
+
+(ert-deftest codex-ide-mention-buffer-picker-second-at-is-not-inserted ()
+  (with-temp-buffer
+    (insert "unchanged")
+    (let ((codex-ide-mention--switch-to-files-p nil)
+          exited)
+      (cl-letf (((symbol-function 'exit-minibuffer)
+                 (lambda () (setq exited t))))
+        (codex-ide-mention--switch-buffer-picker-to-files))
+      (should exited)
+      (should codex-ide-mention--switch-to-files-p)
+      (should (equal (buffer-string) "unchanged")))))
+
+(ert-deftest codex-ide-mention-remote-buffer-candidate-avoids-file-io ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         (buffer (generate-new-buffer "remote.el"))
+         (remote-path "/ssh:host:/project/remote.el")
+         (original-file-directory-p (symbol-function 'file-directory-p))
+         directory-probes)
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer
+            (setq-local buffer-file-name remote-path))
+          (cl-letf (((symbol-function 'project-current)
+                     (lambda (&rest _) 'project))
+                    ((symbol-function 'project-root) (lambda (_) root))
+                    ((symbol-function 'buffer-list) (lambda () (list buffer)))
+                    ((symbol-function 'completing-read)
+                     (lambda (_prompt collection &rest _)
+                       (should (equal collection '("remote.el")))
+                       "remote.el"))
+                    ((symbol-function 'file-directory-p)
+                     (lambda (path)
+                       (push path directory-probes)
+                       (funcall original-file-directory-p path))))
+            (let ((mention (codex-ide-mention-read-path session)))
+              (should (eq (plist-get mention :source) 'buffer))
+              (should (eq (plist-get mention :buffer) buffer))
+              (should (equal (plist-get mention :name) remote-path))
+              (should (equal (plist-get mention :path) remote-path))
+              (should-not (member remote-path directory-probes)))))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer))
       (delete-directory root t))))
 
 (ert-deftest codex-ide-mention-inserts-clickable-file-path ()
@@ -255,6 +386,28 @@ is used as the app-server interface short description."
         (button-activate (button-at (point-min)))))
     (should (equal opened-file "/tmp/README.md"))
     (should (equal opened-directory "/tmp/src/"))))
+
+(ert-deftest codex-ide-mention-click-prefers-live-buffer ()
+  (let ((target (generate-new-buffer "open.el"))
+        opened-buffer
+        opened-file)
+    (unwind-protect
+        (cl-letf (((symbol-function 'pop-to-buffer)
+                   (lambda (buffer &rest _) (setq opened-buffer buffer)))
+                  ((symbol-function 'find-file)
+                   (lambda (path &rest _) (setq opened-file path))))
+          (with-temp-buffer
+            (codex-ide-mention-insert-path
+             (list :kind 'file
+                   :name "open.el"
+                   :path "/tmp/project/open.el"
+                   :source 'buffer
+                   :buffer target))
+            (button-activate (button-at (point-min)))
+            (should (eq opened-buffer target))
+            (should-not opened-file)))
+      (when (buffer-live-p target)
+        (kill-buffer target)))))
 
 (ert-deftest codex-ide-mention-path-history-round-trip-restores-button ()
   (with-temp-buffer

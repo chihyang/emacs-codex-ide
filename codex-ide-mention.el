@@ -50,6 +50,8 @@ entry reserves the remaining `@' provider shape without enabling it.")
   "Overlay property identifying active path mention styling.")
 (defvar-local codex-ide-mention--refresh-overlays-after-undo-p nil
   "Non-nil when path overlays should be rebuilt after undo or redo.")
+(defvar codex-ide-mention--switch-to-files-p nil
+  "Non-nil when `@' requests file completion from the buffer picker.")
 (defconst codex-ide-mention--common-env-vars
   '("PATH" "HOME" "USER" "SHELL" "PWD" "TMPDIR" "TEMP" "TMP" "LANG"
     "TERM" "XDG_CONFIG_HOME")
@@ -377,23 +379,103 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
     (file-name-as-directory
      (expand-file-name (if project (project-root project) directory)))))
 
-(defun codex-ide-mention-read-path (&optional session initial-path)
-  "Read a file or directory mention for SESSION using native completion.
-Completion starts at the project root and supports normal file-name navigation,
-including `..'.  The returned mention name is relative to that root.
-When INITIAL-PATH is non-nil, seed the minibuffer with that path so an existing
-mention can be edited in place."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (let* ((root (codex-ide-mention--path-root session))
-         (default-directory root)
-         (initial-input
+(defun codex-ide-mention--buffer-path-entries (root)
+  "Return file-backed buffer completion entries relative to ROOT.
+Entries follow `buffer-list' recency order.  Remote paths are kept opaque so
+collecting candidates never invokes a file handler."
+  (let ((seen (make-hash-table :test #'equal))
+        entries)
+    (dolist (buffer (buffer-list))
+      (when-let* ((path (buffer-local-value 'buffer-file-name buffer))
+                  ((stringp path))
+                  ((not (string-empty-p path))))
+        (let* ((remote (file-remote-p path))
+               (normalized (if remote path (expand-file-name path)))
+               (candidate (if remote
+                              path
+                            (file-relative-name normalized root))))
+          (unless (gethash normalized seen)
+            (puthash normalized t seen)
+            (push (list :candidate candidate
+                        :path normalized
+                        :buffer buffer
+                        :modified (buffer-modified-p buffer)
+                        :remote (and remote t))
+                  entries)))))
+    (nreverse entries)))
+
+(defun codex-ide-mention--buffer-path-annotation (entry)
+  "Return a completion annotation for buffer path ENTRY."
+  (concat "  ["
+          (plist-get entry :candidate)
+          (if (plist-get entry :modified) ", modified" "")
+          (if (plist-get entry :remote) ", remote" "")
+          "]"))
+
+(defun codex-ide-mention--switch-buffer-picker-to-files ()
+  "Exit the buffer picker and request native file completion."
+  (interactive)
+  (setq codex-ide-mention--switch-to-files-p t)
+  (exit-minibuffer))
+
+(defun codex-ide-mention--buffer-picker-setup ()
+  "Bind `@' to switch the active buffer picker to file completion."
+  (local-set-key (kbd "@")
+                 #'codex-ide-mention--switch-buffer-picker-to-files))
+
+(defun codex-ide-mention--read-buffer-entry (entries &optional initial-path)
+  "Read and return one of the file-backed buffer ENTRIES.
+When INITIAL-PATH belongs to an entry, use its buffer as the default choice.
+Return `files' when the user presses `@' to switch to file completion."
+  (let* ((codex-ide-mention--switch-to-files-p nil)
+         (initial-entry
+          (and initial-path
+               (seq-find (lambda (entry)
+                           (equal initial-path (plist-get entry :path)))
+                         entries)))
+         (candidates (mapcar (lambda (entry)
+                               (buffer-name (plist-get entry :buffer)))
+                             entries))
+         (completion-extra-properties
+          (list
+           :annotation-function
+           (lambda (candidate)
+             (when-let* ((entry (seq-find
+                                 (lambda (item)
+                                   (equal candidate
+                                          (buffer-name
+                                           (plist-get item :buffer))))
+                                 entries)))
+               (codex-ide-mention--buffer-path-annotation entry)))
+           :display-sort-function #'identity
+           :cycle-sort-function #'identity))
+         (selected
+          (minibuffer-with-setup-hook
+              #'codex-ide-mention--buffer-picker-setup
+            (completing-read "Mention buffer (@ for files): "
+                             candidates nil t nil nil
+                             (and initial-entry
+                                  (buffer-name
+                                   (plist-get initial-entry :buffer)))))))
+    (if codex-ide-mention--switch-to-files-p
+        'files
+      (seq-find (lambda (entry)
+                  (equal selected
+                         (buffer-name (plist-get entry :buffer))))
+                entries))))
+
+(defun codex-ide-mention--read-file-path (root &optional initial-path)
+  "Read a file or directory rooted at ROOT, seeded by INITIAL-PATH."
+  (let* ((initial-input
           (and initial-path
                (if (file-remote-p initial-path)
                    initial-path
                  (file-relative-name initial-path root))))
          (selected (read-file-name "Mention file or directory: "
                                    root initial-path t initial-input))
-         (path (expand-file-name selected root))
+         (path (if (file-remote-p selected)
+                   selected
+                 (expand-file-name selected root)))
          (kind (if (file-directory-p path) 'directory 'file))
          (name (file-relative-name path root)))
     (when (eq kind 'directory)
@@ -403,6 +485,34 @@ mention can be edited in place."
           :kind kind
           :name name
           :path path)))
+
+(defun codex-ide-mention--buffer-entry-mention (entry)
+  "Return a path mention for file-backed buffer ENTRY."
+  (list :sigil codex-ide-mention--path-sigil
+        :kind 'file
+        :name (plist-get entry :candidate)
+        :path (plist-get entry :path)
+        :source 'buffer
+        :buffer (plist-get entry :buffer)))
+
+(defun codex-ide-mention-read-path (&optional session initial-path)
+  "Read a buffer-backed or filesystem mention for SESSION.
+The first picker contains file-backed buffers; pressing `@' there switches to
+native file completion rooted at the project, including `..' navigation.
+The returned mention name is relative to that root.
+When INITIAL-PATH is non-nil, seed the minibuffer with that path so an existing
+mention can be edited in place."
+  (setq session (or session (codex-ide-mention--current-session)))
+  (let* ((root (codex-ide-mention--path-root session))
+         (default-directory root)
+         (buffer-entries (codex-ide-mention--buffer-path-entries root)))
+    (if (null buffer-entries)
+        (codex-ide-mention--read-file-path root initial-path)
+      (let ((entry (codex-ide-mention--read-buffer-entry
+                    buffer-entries initial-path)))
+        (if (eq entry 'files)
+            (codex-ide-mention--read-file-path root initial-path)
+          (codex-ide-mention--buffer-entry-mention entry))))))
 
 (defun codex-ide-mention-boundary-p (&optional session)
   "Return non-nil when point starts a mention in SESSION.
@@ -423,10 +533,15 @@ This deliberately excludes ordinary in-word uses such as email addresses."
   (unless button
     (user-error "No path mention at point"))
   (let ((path (button-get button 'codex-ide-mention-path))
-        (kind (button-get button 'codex-ide-mention-kind)))
-    (if (eq kind 'directory)
-        (dired path)
-      (find-file path))))
+        (kind (button-get button 'codex-ide-mention-kind))
+        (buffer (button-get button 'codex-ide-mention-buffer)))
+    (cond
+     ((buffer-live-p buffer)
+      (pop-to-buffer buffer))
+     ((eq kind 'directory)
+      (dired path))
+     (t
+      (find-file path)))))
 
 (defun codex-ide-mention--path-button-at-point ()
   "Return the path mention button at or immediately before point."
@@ -466,6 +581,8 @@ This deliberately excludes ordinary in-word uses such as email addresses."
            (list codex-ide-mention--binding-property nil
                  'codex-ide-mention-path nil
                  'codex-ide-mention-kind nil
+                 'codex-ide-mention-path-source nil
+                 'codex-ide-mention-buffer nil
                  'action nil
                  'button nil
                  'category nil
@@ -551,6 +668,8 @@ Insertion immediately before or after the mention leaves it intact."
          (list codex-ide-mention--binding-property binding
                'codex-ide-mention-path (plist-get binding :path)
                'codex-ide-mention-kind (plist-get binding :kind)
+               'codex-ide-mention-path-source (plist-get binding :path-source)
+               'codex-ide-mention-buffer (plist-get binding :buffer)
                'action #'codex-ide-mention-open-path
                'follow-link t
                'face 'codex-ide-path-mention-face
@@ -582,11 +701,15 @@ Insertion immediately before or after the mention leaves it intact."
 
 (defun codex-ide-mention-insert-path (mention)
   "Insert MENTION as a clickable `@path' at point."
-  (let ((start (point))
-        (binding (list :sigil codex-ide-mention--path-sigil
-                       :kind (plist-get mention :kind)
-                       :name (plist-get mention :name)
-                       :path (plist-get mention :path))))
+  (let* ((start (point))
+         (buffer (plist-get mention :buffer))
+         (binding (list :sigil codex-ide-mention--path-sigil
+                        :kind (plist-get mention :kind)
+                        :name (plist-get mention :name)
+                        :path (plist-get mention :path))))
+    (when buffer
+      (setq binding (append binding
+                            (list :path-source 'buffer :buffer buffer))))
     (insert (codex-ide-mention--path-button-string binding))
     (codex-ide-mention--add-path-overlay start (point))))
 
