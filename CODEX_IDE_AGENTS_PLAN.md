@@ -336,32 +336,21 @@ The milestone is complete when:
 ## Later work
 
 - Improve editable file and directory mentions in the active prompt.
-  - Apply mention styling as soon as `@file` or `@directory` is selected; do
-    not wait for `C-c RET` submission before making the selected target
-    visually distinct.
-  - Keep the prompt ordinary editable Emacs text.  Editing inside a mention
-    should discard or recompute stale mention metadata rather than forcing the
-    user to delete the entire mention.
-  - Add an in-place replace/reselect action at a mention.  Seed native
-    `read-file-name` completion with the current target so the user can change
-    only the filename or navigate to a nearby directory, then atomically
-    replace the visible text and bound path.
-  - Preserve normal kill, undo, point movement, completion, and submission
-    behavior, and cover immediate styling, partial edits, replacement,
-    cancellation, and history round trips with ERT tests.
+  **Largely complete (committed).** Immediate styling on selection, in-place
+  reselect (`C-c C-e`), read-only tokens with clean removal, and undo safety
+  are implemented. The remaining uncommitted piece is a buffer-recency-ordered
+  picker that opens first when `@` is typed and lets the user press `@` again
+  to switch to native file completion; remote paths are kept opaque throughout.
+  - ~~Apply mention styling as soon as `@file` or `@directory` is selected.~~
+  - ~~Keep the prompt ordinary editable Emacs text with clean editing and undo.~~
+  - ~~Add an in-place replace/reselect action seeded with the current target.~~
+  - Buffer picker ordered by recency, with `@` escape to file completion and
+    remote-safe candidate collection: **in progress, not yet committed**.
 - Prevent prompt submission from reconnecting stale TRAMP locations.
-  - Trace which submission, context collection, mention encoding, or rendering
-    path invokes a remote file-name handler when `C-c RET` is pressed.
-  - Once a remote path has been selected, treat its recorded path as data while
-    building the request and transcript history.  Avoid eager
-    `file-truename`, existence, project-root, or directory probes that can
-    reopen a stale TRAMP connection.
-  - A remote file or directory may connect when the user explicitly asks to
-    open, refresh, or reselect it; merely submitting unrelated prompt text
-    must not connect.
-  - Add regression tests with instrumented file-name handlers for stale remote
-    `default-directory` values, remote mentions, and unrelated stale TRAMP
-    buffers.
+  **Complete (committed).** Submission, context collection, mention encoding,
+  and rendering no longer invoke remote file-name handlers for already-selected
+  paths. Regression tests with instrumented handlers cover stale
+  `default-directory`, remote mentions, and unrelated stale TRAMP buffers.
 - Add optional math rendering through a `codex-ide-session-mode` extension.
   - Define a small public renderer hook/API around completed and incrementally
     streamed Markdown ranges so an external package can recognize math without

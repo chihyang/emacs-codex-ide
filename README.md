@@ -117,9 +117,14 @@ Key bindings:
 - `M-p` and `M-n` cycle prompt history while point is in the active prompt.
 - `TAB` and `S-TAB` move between clickable buttons and file links.
 
-Typing `@` at a prompt boundary opens native file-name completion. Path
-mentions are highlighted immediately. Type `@` again while point is on a path
-mention, or use `C-c C-e`, to edit its existing target without deleting it.
+Typing `@` at a prompt boundary first opens completion for file-backed Emacs
+buffers, ordered by buffer recency and annotated with their paths. Press `@`
+again in that picker to switch to native file-name completion. If there are no
+file-backed buffers, file-name completion opens directly. Path mentions are
+highlighted immediately. Type `@` again while point is on a path mention, or
+use `C-c C-e`, to edit its existing target without deleting it. Editing starts
+with the buffer picker too; switching from there with `@` seeds file completion
+with the mention's current path.
 Path mentions are read-only tokens; use `C-c C-r`, Backspace at the end, or
 Delete at the beginning to remove one without leaving a stale path binding.
 
@@ -160,6 +165,21 @@ one mark, `U` clears all marks, and `g` forces app-server to rescan skills.
 `% c`, `% d`, and `% l` generically mark rows by Name, Availability, Scope,
 Description, and Location respectively.  Skill changes automatically refresh
 `$skill` completion.
+Type `/plugins` to open one package-list-style plugin browser for the current
+project; it is also available as `M-x codex-ide-plugins`.  Installed and
+available marketplace plugins appear together with State, Name, Marketplace,
+Version, and Description columns.  `RET` or `i` opens details.  `a`, `r`, `e`,
+and `d` place install, remove, enable, and disable marks for `x` to execute;
+capital `A`, `R`, `E`, and `D` act on generic `>` marks, or the current row
+when no generic marks exist.  `u` clears one mark, `U` clears all marks, and
+`g` refreshes from app-server caches; `C-u g` forces remote catalog refetching.
+`% s`, `% n`, `% m`, `% v`, and `% d`
+generically mark rows by State, Name, Marketplace, Version, and Description.
+The browser loads installed plugins separately and requests available plugins
+in server-side pages of `codex-ide-plugins-page-size` rows; press `+` to request
+the next page.  Older app servers fall back to `plugin/list`.  Plugin detail
+reads and marked operations run asynchronously, and plugin changes refresh
+`$skill` completion in live sessions.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

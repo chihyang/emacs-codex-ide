@@ -22,7 +22,7 @@ official Codex documentation as reviewed on 2026-10-22.
 
 | Status | Feature | Missing functionality |
 | --- | --- | --- |
-| TODO | Plugin management | Browse marketplaces and install, remove, enable, or disable plugins. |
+| TODO | Plugin management | A package-list-style `/plugins` browser is in progress. Installed and available marketplace plugins appear in one table; mark and execute install, remove, enable, and disable actions. |
 | TODO | Apps and connectors | Browse available apps, authenticate connections, and insert app mentions into prompts. |
 | TODO | MCP management | List general MCP servers and tools, inspect diagnostics, add or remove servers, and perform MCP OAuth login/logout. Existing MCP tool calls and elicitations are already supported. |
 | TODO | Complete prompt mentions | `$skill` and project-relative `@` file/directory completion are implemented. App and plugin mentions remain. |
