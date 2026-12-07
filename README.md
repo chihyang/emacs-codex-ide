@@ -187,6 +187,13 @@ its cache.  Plugin detail
 reads and marked operations run asynchronously.  After an operation, only the
 changed rows are updated in place from the small `plugin/installed` response,
 and plugin changes refresh `$skill` completion in live sessions.
+Without opening the browser, `M-x codex-ide-plugin-install`,
+`codex-ide-plugin-uninstall`, `codex-ide-plugin-enable`, and
+`codex-ide-plugin-disable` read one plugin with completion, offering only
+plugins the operation applies to, annotated with version, marketplace, and
+description.  Uninstall, enable, and disable complete over the small
+`plugin/installed` response; install reuses an open browser's catalog, or
+reads Codex's cached catalog first.  An open browser updates the changed row.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

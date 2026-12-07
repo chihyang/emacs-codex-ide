@@ -404,6 +404,15 @@ CALLBACK is called with RESULT and ERROR."
         `((cwds . [,directory]))
       (make-hash-table))))
 
+(defun codex-ide--installed-plugins (&optional session)
+  "List installed plugins for SESSION and wait for the response."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (codex-ide--request-sync
+   session "plugin/installed"
+   (codex-ide--installed-plugins-params session)))
+
 (defun codex-ide--installed-plugins-async (session callback)
   "List installed plugins for SESSION asynchronously via CALLBACK.
 CALLBACK is called with RESULT and ERROR.  The response is small, so this is

@@ -636,6 +636,133 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (when (get-buffer codex-ide-plugins--buffer-name)
         (kill-buffer codex-ide-plugins--buffer-name)))))
 
+;;; Plugin commands outside the plugin list
+
+(ert-deftest codex-ide-plugins-action-applies-matches-plugin-state ()
+  (let ((available (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        (enabled (codex-ide-plugins-test--plugin "e" "e@test" t t))
+        (disabled (codex-ide-plugins-test--plugin "d" "d@test" t nil))
+        (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil)))
+    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (should (equal (mapcar
+                    (lambda (kind)
+                      (mapcar (lambda (plugin)
+                                (and (codex-ide-plugins--action-applies-p
+                                      kind plugin)
+                                     t))
+                              (list available enabled disabled blocked)))
+                    '(install remove enable disable))
+                   '((t nil nil nil)
+                     (nil t t nil)
+                     (nil nil t nil)
+                     (nil t nil nil))))))
+
+(ert-deftest codex-ide-plugins-read-plugin-offers-applicable-plugins ()
+  (let ((zeta (codex-ide-plugins-test--plugin "zeta" "zeta@test" nil nil))
+        (alpha (codex-ide-plugins-test--plugin
+                "alpha" "alpha@one" nil nil '((name . "one"))))
+        (alpha-two (codex-ide-plugins-test--plugin
+                    "alpha" "alpha@two" nil nil '((name . "two"))))
+        (installed (codex-ide-plugins-test--plugin "inst" "inst@test" t t))
+        offered annotation)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (setq offered (all-completions "" table)
+                       annotation
+                       (funcall (alist-get 'annotation-function
+                                           (cdr (funcall table "" nil
+                                                         'metadata)))
+                                "Zeta"))
+                 "Alpha [two]")))
+      (should (eq (codex-ide-plugins--read-plugin
+                   'install (list zeta alpha installed alpha-two))
+                  alpha-two)))
+    ;; Installed plugins are not offered for installation, candidates are
+    ;; sorted, and shared names show their marketplace.
+    (should (equal offered '("Alpha [one]" "Alpha [two]" "Zeta")))
+    (should (string-match-p "1\\.2\\.3  test-market  zeta description"
+                            (substring-no-properties annotation)))
+    (should-error (codex-ide-plugins--read-plugin 'enable (list zeta))
+                  :type 'user-error)))
+
+(ert-deftest codex-ide-plugins-install-reuses-loaded-plugin-list ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        requested)
+    (codex-ide-plugins-test--with-list (list plugin)
+      (setq codex-ide-plugins--loaded-p t)
+      (let ((buffer (current-buffer)))
+        (cl-letf (((symbol-function 'codex-ide-plugins--browser-buffer)
+                   (lambda () buffer))
+                  ((symbol-function 'codex-ide--list-plugins)
+                   (lambda (&rest _) (setq requested 'list) nil))
+                  ((symbol-function 'codex-ide--installed-plugins)
+                   (lambda (&rest _)
+                     (setq requested 'installed)
+                     (codex-ide-plugins-test--response
+                      (codex-ide-plugins-test--plugin "i" "i@test" t t)))))
+          (with-temp-buffer
+            (should (equal (codex-ide-plugins--fetch-plugins
+                            'install 'session "/tmp/project/")
+                           (list plugin)))
+            (should-not requested)
+            ;; Another project's catalog may differ, so it is fetched.
+            (codex-ide-plugins--fetch-plugins 'install 'session "/tmp/other/")
+            (should (eq requested 'list))
+            (should (equal (mapcar (lambda (plugin) (alist-get 'id plugin))
+                                   (codex-ide-plugins--fetch-plugins
+                                    'remove 'session "/tmp/project/"))
+                           '("i@test")))
+            (should (eq requested 'installed))))))))
+
+(ert-deftest codex-ide-plugins-command-runs-operation-and-updates-list ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" t t))
+        actions refreshed messages)
+    (codex-ide-plugins-test--with-list (list plugin)
+      (let ((buffer (current-buffer)))
+        (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
+                   (lambda (_) (cons 'session "/tmp/project/")))
+                  ((symbol-function 'codex-ide-plugins--fetch-plugins)
+                   (lambda (&rest _) (list plugin)))
+                  ((symbol-function 'codex-ide-plugins--perform-action-async)
+                   (lambda (session kind plugin callback)
+                     (push (list session kind (alist-get 'id plugin)) actions)
+                     (funcall callback '((status . "ok")) nil)))
+                  ((symbol-function
+                    'codex-ide-plugins--refresh-completion-caches)
+                   #'ignore)
+                  ((symbol-function 'codex-ide-plugins--browser-buffer)
+                   (lambda () buffer))
+                  ((symbol-function 'codex-ide-plugins--refresh-states)
+                   (lambda (ids) (setq refreshed (list (current-buffer) ids))))
+                  ((symbol-function 'message)
+                   (lambda (format &rest args)
+                     (push (apply #'format-message format args) messages))))
+          (with-temp-buffer
+            (codex-ide-plugin-disable "a@test")
+            (should-error (codex-ide-plugin-enable "a@test")
+                          :type 'user-error)
+            (should-error (codex-ide-plugin-uninstall "missing@test")
+                          :type 'user-error))
+          (should (equal actions '((session disable "a@test"))))
+          (should (equal refreshed (list buffer '("a@test"))))
+          (should (equal (car messages) "Disabled Codex plugin A")))))))
+
+(ert-deftest codex-ide-plugins-command-reports-failures ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        shown refreshed)
+    (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
+               (lambda (_) (cons 'session "/tmp/project/")))
+              ((symbol-function 'codex-ide-plugins--perform-action-async)
+               (lambda (_session _kind _plugin callback)
+                 (funcall callback nil '((message . "denied")))))
+              ((symbol-function 'codex-ide-plugins--refresh-states)
+               (lambda (&rest _) (setq refreshed t)))
+              ((symbol-function 'codex-ide-plugins--show-failures)
+               (lambda (failures hint) (setq shown (list failures hint)))))
+      (codex-ide-plugin-install plugin))
+    (should-not refreshed)
+    (should (equal shown '((("A" . ((message . "denied")))) nil)))))
+
 (provide 'codex-ide-plugins-tests)
 
 ;;; codex-ide-plugins-tests.el ends here

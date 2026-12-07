@@ -757,7 +757,32 @@ events can still schedule automatic refreshes when polling is disabled.")
   "Browse plugins available to SESSION or the current project.
 
 (fn &optional SESSION)" t)
+(autoload 'codex-ide-plugin-install "codex-ide-plugins"
+  "Install Codex PLUGIN, read with completion over installable plugins.
+From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
+current buffer's session or a background session for its project.
+
+(fn PLUGIN &optional SESSION)" t)
+(autoload 'codex-ide-plugin-uninstall "codex-ide-plugins"
+  "Uninstall Codex PLUGIN, read with completion over installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
+current buffer's session or a background session for its project.
+
+(fn PLUGIN &optional SESSION)" t)
+(autoload 'codex-ide-plugin-enable "codex-ide-plugins"
+  "Enable Codex PLUGIN, read with completion over disabled installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
+current buffer's session or a background session for its project.
+
+(fn PLUGIN &optional SESSION)" t)
+(autoload 'codex-ide-plugin-disable "codex-ide-plugins"
+  "Disable Codex PLUGIN, read with completion over enabled plugins.
+From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
+current buffer's session or a background session for its project.
+
+(fn PLUGIN &optional SESSION)" t)
 (register-definition-prefixes "codex-ide-plugins" '("codex-ide-plugins-"))
+
 
 ;;; End of scraped data
 
