@@ -78,11 +78,10 @@
                           "policy" "policy@test" nil nil)))
     (setf (alist-get 'availability admin-disabled) "DISABLED_BY_ADMIN")
     (setf (alist-get 'installPolicy policy-disabled) "NOT_AVAILABLE")
-    (should (equal (codex-ide-plugins--state available) "Available"))
-    (should (equal (codex-ide-plugins--state enabled) "Enabled"))
-    (should (equal (codex-ide-plugins--state disabled) "Disabled"))
-    (should (equal (codex-ide-plugins--state admin-disabled) "Unavailable"))
-    (should (equal (codex-ide-plugins--state policy-disabled) "Unavailable"))))
+    (should (equal (mapcar #'codex-ide-plugins--available-p
+                           (list available enabled disabled
+                                 admin-disabled policy-disabled))
+                   '(t t t nil nil)))))
 
 (ert-deftest codex-ide-plugins-mode-exposes-package-style-bindings ()
   (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "RET"))
@@ -333,16 +332,121 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                    (setq detail-buffer buffer))))
         (codex-ide-plugins-detail))
       (should (functionp callback))
+      ;; The catalog record is shown at once while plugin/read is pending.
       (with-current-buffer detail-buffer
-        (should (string-match-p "Loading plugin details" (buffer-string))))
+        (should (string-match-p "Alpha" (buffer-string)))
+        (should (string-match-p "alpha description" (buffer-string)))
+        (should (string-match-p "Loading skills" (buffer-string))))
       (funcall callback
                `((plugin . ((summary . ,plugin)
                             (description . "Full detail"))))
                nil)
       (with-current-buffer detail-buffer
         (should (string-match-p "Alpha" (buffer-string)))
-        (should (string-match-p "Full detail" (buffer-string))))
+        (should (string-match-p "Full detail" (buffer-string)))
+        (should-not (string-match-p "Loading skills" (buffer-string))))
       (kill-buffer detail-buffer))))
+
+(ert-deftest codex-ide-plugins-detail-shows-readable-source-and-marketplace ()
+  (let ((plugin (codex-ide-plugins-test--plugin "alpha" "alpha@test" nil nil)))
+    (setf (alist-get 'source plugin) '((type . "local") (path . "/tmp/alpha")))
+    (with-temp-buffer
+      (codex-ide-plugins--insert-detail
+       plugin '((marketplaceName . "raw-market-name")))
+      (should (string-match-p "^Source: local /tmp/alpha$" (buffer-string)))
+      ;; The catalog's marketplace display name wins over the raw name.
+      (should (string-match-p "^Marketplace: test-market$" (buffer-string))))))
+
+(defun codex-ide-plugins-test--detail-buttons ()
+  "Return the operations of buttons in the current buffer, in order."
+  (let (kinds)
+    (save-excursion
+      (goto-char (point-min))
+      (while (forward-button 1 nil nil t)
+        (push (button-get (button-at (point)) 'codex-ide-plugin-operation)
+              kinds)))
+    (nreverse kinds)))
+
+(ert-deftest codex-ide-plugins-detail-shows-status-and-buttons ()
+  (let ((available (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        (disabled (codex-ide-plugins-test--plugin "d" "d@test" t nil))
+        (enabled (codex-ide-plugins-test--plugin "e" "e@test" t t))
+        (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil)))
+    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (cl-flet ((render (plugin)
+                (with-temp-buffer
+                  (codex-ide-plugins--insert-detail plugin nil)
+                  (list (buffer-substring-no-properties
+                         (point-min) (point-max))
+                        (codex-ide-plugins-test--detail-buttons)))))
+      (pcase-let ((`(,text ,buttons) (render available)))
+        (should (string-match-p "^Installed: No  \\[?Install\\]?$" text))
+        (should (string-match-p "^Enabled: N/A$" text))
+        (should (string-match-p "^Available: Yes$" text))
+        (should (equal buttons '(install))))
+      (pcase-let ((`(,text ,buttons) (render disabled)))
+        (should (string-match-p "^Installed: Yes  \\[?Uninstall\\]?$" text))
+        (should (string-match-p "^Enabled: No  \\[?Enable\\]?$" text))
+        (should (equal buttons '(remove enable))))
+      (pcase-let ((`(,text ,buttons) (render enabled)))
+        (should (string-match-p "^Enabled: Yes  \\[?Disable\\]?$" text))
+        (should (equal buttons '(remove disable))))
+      (pcase-let ((`(,text ,buttons) (render blocked)))
+        (should (string-match-p "^Available: No$" text))
+        (should (equal buttons nil))))))
+
+(ert-deftest codex-ide-plugins-detail-button-runs-operation-and-refreshes ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        actions detail-buffer)
+    (cl-letf (((symbol-function 'codex-ide--read-plugin-async)
+               (lambda (_session _plugin _marketplace callback)
+                 (funcall callback `((plugin . ((skills . (((name . "s1")))))))
+                          nil)))
+              ((symbol-function 'pop-to-buffer)
+               (lambda (buffer &rest _) (setq detail-buffer buffer)))
+              ((symbol-function 'y-or-n-p) (lambda (_) t))
+              ((symbol-function 'codex-ide-plugins--command-session)
+               (lambda (session) (cons session "/tmp/project/")))
+              ((symbol-function 'codex-ide-plugins--perform-action-async)
+               (lambda (session kind plugin callback)
+                 (push (list session kind (alist-get 'id plugin)) actions)
+                 (funcall callback '((status . "ok")) nil)))
+              ((symbol-function 'codex-ide-plugins--refresh-completion-caches)
+               #'ignore)
+              ((symbol-function 'codex-ide-plugins--browser-buffer) #'ignore)
+              ;; Codex's installed list can lag behind a remote install, so
+              ;; the view must not depend on it after an operation.
+              ((symbol-function 'codex-ide--installed-plugins-async)
+               (lambda (&rest _) (error "Installed plugins requested"))))
+      (codex-ide-plugins--show-detail 'plugin plugin 'session)
+      (with-current-buffer detail-buffer
+        (goto-char (point-min))
+        (forward-button 1)
+        (push-button)
+        (should (equal actions '((session install "a@test"))))
+        ;; The view now shows the new state and its buttons, and keeps the
+        ;; plugin/read details.
+        (should (string-match-p "^Installed: Yes" (buffer-string)))
+        (should (string-match-p "^Enabled: Yes" (buffer-string)))
+        (should (string-match-p "s1" (buffer-string)))
+        (should (equal (codex-ide-plugins-test--detail-buttons)
+                       '(remove disable))))
+      (kill-buffer detail-buffer))))
+
+(ert-deftest codex-ide-plugins-detail-keeps-catalog-record-on-error ()
+  (let ((plugin (codex-ide-plugins-test--plugin "alpha" "alpha@test" nil nil))
+        detail-buffer)
+    (cl-letf (((symbol-function 'codex-ide--read-plugin-async)
+               (lambda (_session _plugin _marketplace callback)
+                 (funcall callback nil '((message . "offline")))))
+              ((symbol-function 'pop-to-buffer)
+               (lambda (buffer &rest _) (setq detail-buffer buffer))))
+      (codex-ide-plugins--show-detail 'plugin plugin 'session))
+    (with-current-buffer detail-buffer
+      (should (string-match-p "alpha description" (buffer-string)))
+      (should (string-match-p "Plugin detail failed" (buffer-string)))
+      (should (string-match-p "offline" (buffer-string))))
+    (kill-buffer detail-buffer)))
 
 (ert-deftest codex-ide-plugins-refresh-only-force-refetches-with-prefix ()
   (with-temp-buffer
@@ -480,12 +584,21 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (should (eq (caar captured) 'install))
       (should (equal (alist-get 'name (nth 2 (car captured))) "alpha")))))
 
+(defun codex-ide-plugins-test--row (id)
+  "Return the text of the row for ID in the current plugin list."
+  (save-excursion
+    (goto-char (point-min))
+    (while (and (not (eobp)) (not (equal (tabulated-list-get-id) id)))
+      (forward-line 1))
+    (buffer-substring-no-properties (line-beginning-position)
+                                    (line-end-position))))
+
 (ert-deftest codex-ide-plugins-execute-marks-runs-each-operation ()
   (let ((available (codex-ide-plugins-test--plugin
                     "available" "available@test" nil nil))
         (enabled (codex-ide-plugins-test--plugin
                   "enabled" "enabled@test" t t))
-        actions refreshed-ids reloaded)
+        actions reloaded)
     (codex-ide-plugins-test--with-list (list available enabled)
       (codex-ide-plugins-mark-install)
       (codex-ide-plugins-mark-disable)
@@ -502,28 +615,22 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                  #'ignore)
                 ((symbol-function 'codex-ide-plugins--start-load)
                  (lambda (&rest _) (setq reloaded t)))
-                ((symbol-function 'codex-ide-plugins--refresh-states)
-                 (lambda (ids) (setq refreshed-ids ids))))
+                ((symbol-function 'codex-ide--installed-plugins-async)
+                 (lambda (&rest _) (error "Installed plugins requested"))))
         (codex-ide-plugins-execute-marks))
-      ;; Only the changed rows are refreshed; the catalog is not reloaded.
+      ;; The rows show each operation's outcome at once, without reloading
+      ;; the catalog or asking Codex, whose installed list may lag behind.
       (should-not reloaded)
-      (should (equal (sort (copy-sequence refreshed-ids) #'string<)
-                     '("available@test" "enabled@test")))
+      (should (string-match-p "  Yes +Yes "
+                              (codex-ide-plugins-test--row "available@test")))
+      (should (string-match-p "  Yes +No "
+                              (codex-ide-plugins-test--row "enabled@test")))
       (should (equal (nreverse actions)
                      '((session install "available@test")
                        (session disable "enabled@test"))))
       (should-not (codex-ide-plugins--marks)))))
 
-(defun codex-ide-plugins-test--row (id)
-  "Return the text of the row for ID in the current plugin list."
-  (save-excursion
-    (goto-char (point-min))
-    (while (and (not (eobp)) (not (equal (tabulated-list-get-id) id)))
-      (forward-line 1))
-    (buffer-substring-no-properties (line-beginning-position)
-                                    (line-end-position))))
-
-(ert-deftest codex-ide-plugins-refresh-states-updates-changed-rows-in-place ()
+(ert-deftest codex-ide-plugins-apply-actions-updates-changed-rows-in-place ()
   (let ((new (codex-ide-plugins-test--plugin "new" "new@test" nil nil))
         (gone (codex-ide-plugins-test--plugin "gone" "gone@test" t t))
         (kept (codex-ide-plugins-test--plugin "kept" "kept@test" t t))
@@ -546,21 +653,18 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                   ((symbol-function 'codex-ide--list-plugins-async)
                    (lambda (&rest _) (error "Full catalog reloaded")))
                   ((symbol-function 'tabulated-list-print)
-                   (lambda (&rest _) (error "Whole list reprinted")))
-                  ((symbol-function 'codex-ide--installed-plugins-async)
-                   (lambda (_session callback)
-                     (funcall callback
-                              (codex-ide-plugins-test--response
-                               (codex-ide-plugins-test--plugin
-                                "new" "new@test" t t)
-                               (codex-ide-plugins-test--plugin
-                                "kept" "kept@test" t t))
-                              nil))))
+                   (lambda (&rest _) (error "Whole list reprinted"))))
           (setq-local tabulated-list-printer
                       (lambda (id cols)
                         (push id printed)
                         (funcall printer id cols)))
-          (codex-ide-plugins--refresh-states '("new@test" "gone@test")))
+          (codex-ide-plugins--apply-actions
+           `((install "new@test" ,new)
+             (remove "gone@test" ,gone)
+             ;; Plugins without a row are ignored.
+             (install "absent@test"
+                      ,(codex-ide-plugins-test--plugin
+                        "absent" "absent@test" nil nil)))))
         ;; Only the two changed rows were printed.
         (should (equal (sort printed #'string<) '("gone@test" "new@test")))
         (should (= (count-lines (point-min) (point-max)) lines))
@@ -583,21 +687,10 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (should (equal (aref (cadr (assoc "gone@test"
                                           codex-ide-plugins--entries-cache))
                              2)
-                       "No"))))))
-
-(ert-deftest codex-ide-plugins-refresh-states-falls-back-to-full-reload ()
-  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
-        reloaded)
-    (codex-ide-plugins-test--with-list (list plugin)
-      (cl-letf (((symbol-function 'codex-ide-plugins--request-session)
-                 (lambda () 'session))
-                ((symbol-function 'codex-ide-plugins--start-load)
-                 (lambda (&rest _) (setq reloaded t)))
-                ((symbol-function 'codex-ide--installed-plugins-async)
-                 (lambda (_session callback)
-                   (funcall callback nil '((message . "failed"))))))
-        (codex-ide-plugins--refresh-states '("a@test")))
-      (should reloaded))))
+                       "No"))
+        ;; The original records are not modified.
+        (should-not (codex-ide-plugins--installed-p new))
+        (should (codex-ide-plugins--installed-p gone))))))
 
 (ert-deftest codex-ide-plugins-default-sort-shows-installed-first-by-name ()
   (let ((directory (codex-ide--normalize-directory "/tmp/project"))
@@ -716,7 +809,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
 
 (ert-deftest codex-ide-plugins-command-runs-operation-and-updates-list ()
   (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" t t))
-        actions refreshed messages)
+        actions messages)
     (codex-ide-plugins-test--with-list (list plugin)
       (let ((buffer (current-buffer)))
         (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
@@ -732,8 +825,6 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                    #'ignore)
                   ((symbol-function 'codex-ide-plugins--browser-buffer)
                    (lambda () buffer))
-                  ((symbol-function 'codex-ide-plugins--refresh-states)
-                   (lambda (ids) (setq refreshed (list (current-buffer) ids))))
                   ((symbol-function 'message)
                    (lambda (format &rest args)
                      (push (apply #'format-message format args) messages))))
@@ -744,7 +835,8 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
             (should-error (codex-ide-plugin-uninstall "missing@test")
                           :type 'user-error))
           (should (equal actions '((session disable "a@test"))))
-          (should (equal refreshed (list buffer '("a@test"))))
+          (should (string-match-p "  Yes +No "
+                                  (codex-ide-plugins-test--row "a@test")))
           (should (equal (car messages) "Disabled Codex plugin A")))))))
 
 (ert-deftest codex-ide-plugins-command-reports-failures ()
@@ -755,13 +847,64 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
               ((symbol-function 'codex-ide-plugins--perform-action-async)
                (lambda (_session _kind _plugin callback)
                  (funcall callback nil '((message . "denied")))))
-              ((symbol-function 'codex-ide-plugins--refresh-states)
+              ((symbol-function 'codex-ide-plugins--apply-actions)
+               (lambda (&rest _) (setq refreshed t)))
+              ((symbol-function 'codex-ide-plugins-detail--apply-actions)
                (lambda (&rest _) (setq refreshed t)))
               ((symbol-function 'codex-ide-plugins--show-failures)
                (lambda (failures hint) (setq shown (list failures hint)))))
       (codex-ide-plugin-install plugin))
     (should-not refreshed)
     (should (equal shown '((("A" . ((message . "denied")))) nil)))))
+
+(ert-deftest codex-ide-plugins-describe-offers-relevant-plugins ()
+  (let ((available (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        (installed (codex-ide-plugins-test--plugin "i" "i@test" t nil))
+        (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil))
+        offered described)
+    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
+               (lambda (_) (cons 'session "/tmp/project/")))
+              ((symbol-function 'codex-ide-plugins--fetch-plugins)
+               (lambda (kind &rest _)
+                 (should (eq kind 'describe))
+                 (list available installed blocked)))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (setq offered (all-completions "" table))
+                 "I"))
+              ((symbol-function 'codex-ide-plugins--show-detail)
+               (lambda (kind plugin session)
+                 (setq described (list kind (alist-get 'id plugin) session)))))
+      (call-interactively #'codex-ide-describe-plugin)
+      (should (equal offered '("A" "I")))
+      (should (equal described '(plugin "i@test" session)))
+      ;; A prefix argument offers every plugin; Lisp callers may name any.
+      (let ((current-prefix-arg '(4)))
+        (call-interactively #'codex-ide-describe-plugin))
+      (should (equal offered '("A" "B" "I")))
+      (codex-ide-describe-plugin "b@test")
+      (should (equal described '(plugin "b@test" session)))
+      (should-error (codex-ide-describe-plugin nil) :type 'user-error)
+      (should-error (codex-ide-plugin-enable nil) :type 'user-error))))
+
+(ert-deftest codex-ide-plugins-describe-defaults-to-plugin-at-point ()
+  (let ((alpha (codex-ide-plugins-test--plugin "alpha" "alpha@test" nil nil))
+        (beta (codex-ide-plugins-test--plugin "beta" "beta@test" nil nil))
+        default)
+    (codex-ide-plugins-test--with-list (list alpha beta)
+      (forward-line 1)
+      (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
+                 (lambda (_) (cons 'session "/tmp/project/")))
+                ((symbol-function 'codex-ide-plugins--fetch-plugins)
+                 (lambda (&rest _) (list alpha beta)))
+                ((symbol-function 'completing-read)
+                 (lambda (_prompt _table _pred _require _initial _history def)
+                   (setq default def)
+                   def))
+                ((symbol-function 'codex-ide-plugins--show-detail) #'ignore))
+        (call-interactively #'codex-ide-describe-plugin)))
+    (should (equal default "Beta"))))
 
 (ert-deftest codex-ide-plugins-uninstall-uses-remote-plugin-id ()
   ;; Codex uninstalls remote plugins only by their remote id.
@@ -776,6 +919,27 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (codex-ide-plugins--perform-action-async 'session 'remove remote #'ignore)
       (codex-ide-plugins--perform-action-async 'session 'remove local #'ignore))
     (should (equal (nreverse ids) '("plugins~Plugin_abc" "l@local")))))
+
+(ert-deftest codex-ide-plugins-detail-revert-reloads-plugin ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" t t))
+        reads detail-buffer)
+    (cl-letf (((symbol-function 'codex-ide--read-plugin-async)
+               (lambda (&rest _) (setq reads (1+ (or reads 0)))))
+              ((symbol-function 'pop-to-buffer)
+               (lambda (buffer &rest _) (setq detail-buffer buffer)))
+              ((symbol-function 'codex-ide-plugins--command-session)
+               (lambda (session) (cons session "/tmp/project/")))
+              ((symbol-function 'codex-ide--installed-plugins-async)
+               (lambda (_session callback)
+                 (funcall callback (codex-ide-plugins-test--response) nil))))
+      (codex-ide-plugins--show-detail 'plugin plugin 'session)
+      (with-current-buffer detail-buffer
+        (revert-buffer)
+        (should (= reads 2))
+        ;; The plugin is no longer in plugin/installed, so it shows as
+        ;; uninstalled.
+        (should (string-match-p "^Installed: No" (buffer-string))))
+      (kill-buffer detail-buffer))))
 
 (provide 'codex-ide-plugins-tests)
 

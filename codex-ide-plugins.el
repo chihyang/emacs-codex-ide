@@ -33,6 +33,14 @@
 (defvar-local codex-ide-plugins--request-token nil)
 (defvar-local codex-ide-plugins--operation-p nil)
 (defvar-local codex-ide-plugins-detail--request-token nil)
+(defvar-local codex-ide-plugins-detail--item nil
+  "Catalog record of the plugin shown in a detail buffer.")
+(defvar-local codex-ide-plugins-detail--session nil
+  "Session used for requests from a detail buffer.")
+(defvar-local codex-ide-plugins-detail--response nil
+  "The `plugin/read' response shown in a detail buffer, if any.")
+(defvar-local codex-ide-plugins-detail--error nil
+  "The `plugin/read' failure shown in a detail buffer, if any.")
 
 (defvar codex-ide-plugins-mode-map (make-sparse-keymap)
   "Keymap for `codex-ide-plugins-mode'.")
@@ -89,7 +97,8 @@
 
 (define-derived-mode codex-ide-plugins-detail-mode special-mode
   "Codex-Plugin-Detail"
-  "Mode for inspecting a Codex plugin or marketplace error.")
+  "Mode for inspecting a Codex plugin or marketplace error."
+  (setq-local revert-buffer-function #'codex-ide-plugins-detail--revert))
 
 (defun codex-ide-plugins--as-list (value)
   "Return VALUE as a list."
@@ -114,19 +123,12 @@
   (and (not (equal (alist-get 'availability plugin) "DISABLED_BY_ADMIN"))
        (not (equal (alist-get 'installPolicy plugin) "NOT_AVAILABLE"))))
 
-(defun codex-ide-plugins--state (plugin)
-  "Return PLUGIN's user-facing state."
-  (cond ((not (codex-ide-plugins--available-p plugin)) "Unavailable")
-        ((and (codex-ide-plugins--installed-p plugin)
-              (codex-ide-plugins--enabled-p plugin)) "Enabled")
-        ((codex-ide-plugins--installed-p plugin) "Disabled")
-        (t "Available")))
-
 (defconst codex-ide-plugins--operation-labels
   '((install "install" "Installing" "Installed")
     (remove "uninstall" "Uninstalling" "Uninstalled")
     (enable "enable" "Enabling" "Enabled")
-    (disable "disable" "Disabling" "Disabled"))
+    (disable "disable" "Disabling" "Disabled")
+    (describe "describe" "Describing" "Described"))
   "Verb, progressive, and past-tense labels for each plugin operation.")
 
 (defun codex-ide-plugins--operation-label (kind index)
@@ -135,14 +137,16 @@
 
 (defun codex-ide-plugins--action-applies-p (kind plugin)
   "Return non-nil when operation KIND applies to PLUGIN's current state.
-KIND is `install', `remove', `enable', or `disable'.  Mark keys and the
-standalone plugin commands share these rules."
+KIND is `install', `remove', `enable', `disable', or `describe', which
+applies to every plugin.  Mark keys and the standalone plugin commands share
+these rules."
   (let ((installed (codex-ide-plugins--installed-p plugin)))
     (pcase kind
       ('install (and (not installed) (codex-ide-plugins--available-p plugin)))
       ('remove installed)
       ('enable (and installed (not (codex-ide-plugins--enabled-p plugin))))
-      ('disable (and installed (codex-ide-plugins--enabled-p plugin))))))
+      ('disable (and installed (codex-ide-plugins--enabled-p plugin)))
+      ('describe t))))
 
 (defun codex-ide-plugins--installed-label (plugin)
   "Return the Installed column label for PLUGIN."
@@ -520,57 +524,184 @@ replaces it."
                                       (or (alist-get name-key item) item)
                                     item)) "\n")))))
 
-(defun codex-ide-plugins--render-detail (buffer item response error token)
-  "Render plugin RESPONSE or ERROR for ITEM in BUFFER when TOKEN is current."
+(defun codex-ide-plugins--make-button (text kind plugin)
+  "Insert a button labeled TEXT that performs operation KIND on PLUGIN.
+The button looks like the ones in `describe-package'."
+  (insert-text-button
+   (if (display-graphic-p) text (concat "[" text "]"))
+   'face (if (display-graphic-p)
+             (progn (require 'cus-edit) 'custom-button)
+           'link)
+   'follow-link t
+   'help-echo (format "%s this plugin" text)
+   'codex-ide-plugin-operation kind
+   'codex-ide-plugin plugin
+   'action #'codex-ide-plugins-detail--button-action))
+
+(defun codex-ide-plugins--insert-status (label value &optional plugin kinds)
+  "Insert status LABEL with VALUE.
+Follow VALUE with a button for each operation in KINDS that applies to
+PLUGIN, such as Install or Uninstall for the installed status."
+  (insert (propertize (concat label ": ") 'face 'bold) value)
+  (dolist (kind kinds)
+    (when (codex-ide-plugins--action-applies-p kind plugin)
+      (insert "  ")
+      (codex-ide-plugins--make-button
+       (capitalize (codex-ide-plugins--operation-label kind 0)) kind plugin)))
+  (insert "\n"))
+
+(defun codex-ide-plugins-detail--button-action (button)
+  "Perform the plugin operation of BUTTON after confirmation.
+The detail view is refreshed once the operation succeeds."
+  (let ((kind (button-get button 'codex-ide-plugin-operation))
+        (plugin (button-get button 'codex-ide-plugin)))
+    (when (y-or-n-p (format "%s Codex plugin %s? "
+                            (capitalize
+                             (codex-ide-plugins--operation-label kind 0))
+                            (codex-ide-plugins--display-name plugin)))
+      (codex-ide-plugins--run-command
+       kind plugin codex-ide-plugins-detail--session))))
+
+(defun codex-ide-plugins--source-label (source)
+  "Return a readable label for a plugin SOURCE object, such as \"remote\".
+Fields other than the source type, such as a path or URL, follow it."
+  (if (and (listp source) (alist-get 'type source))
+      (string-join
+       (mapcar (lambda (field) (format "%s" (cdr field)))
+               (cons (assq 'type source)
+                     (seq-remove (lambda (field) (eq (car field) 'type))
+                                 source)))
+       " ")
+    source))
+
+(defun codex-ide-plugins--insert-detail (item detail)
+  "Insert the description of plugin ITEM, using `plugin/read' DETAIL if any.
+ITEM is the plugin's catalog record, which is enough for everything except
+the plugin's skills, apps, MCP servers, and hooks."
+  (let* ((summary (or (alist-get 'summary detail) item))
+         (interface (codex-ide-plugins--interface summary)))
+    (insert (propertize (codex-ide-plugins--display-name summary)
+                        'face '(:height 1.25 :weight bold)) "\n\n")
+    (codex-ide-plugins--insert-status
+     "Installed" (codex-ide-plugins--installed-label item)
+     item '(install remove))
+    (codex-ide-plugins--insert-status
+     "Enabled" (codex-ide-plugins--enabled-label item)
+     item '(enable disable))
+    (codex-ide-plugins--insert-status
+     "Available" (codex-ide-plugins--available-label item))
+    (codex-ide-plugins--insert-field "ID" (alist-get 'id summary))
+    (codex-ide-plugins--insert-field "Name" (alist-get 'name summary))
+    (codex-ide-plugins--insert-field
+     "Marketplace" (let ((name (codex-ide-plugins--marketplace-name item)))
+                     (if (string-empty-p name)
+                         (alist-get 'marketplaceName detail)
+                       name)))
+    (codex-ide-plugins--insert-field
+     "Description" (or (alist-get 'description detail)
+                       (alist-get 'longDescription interface)
+                       (codex-ide-plugins--description summary)))
+    (codex-ide-plugins--insert-field "Version" (alist-get 'version summary))
+    (codex-ide-plugins--insert-field
+     "Installed version" (alist-get 'localVersion summary))
+    (codex-ide-plugins--insert-field
+     "Source" (codex-ide-plugins--source-label (alist-get 'source summary)))
+    (codex-ide-plugins--insert-field
+     "Category" (alist-get 'category interface))
+    (codex-ide-plugins--insert-field
+     "Developer" (alist-get 'developerName interface))
+    (codex-ide-plugins--insert-field
+     "Website" (alist-get 'websiteUrl interface))
+    (when detail
+      (codex-ide-plugins--insert-names "Skills" (alist-get 'skills detail) 'name)
+      (codex-ide-plugins--insert-names "Apps" (alist-get 'apps detail) 'name)
+      (codex-ide-plugins--insert-names
+       "MCP servers" (alist-get 'mcpServers detail) 'name)
+      (codex-ide-plugins--insert-names "Hooks" (alist-get 'hooks detail) 'key))))
+
+(defun codex-ide-plugins-detail--redisplay ()
+  "Render the current detail buffer from its plugin, response, and error."
+  (let ((inhibit-read-only t)
+        (position (point))
+        (loading codex-ide-plugins-detail--request-token))
+    (erase-buffer)
+    (codex-ide-plugins--insert-detail
+     codex-ide-plugins-detail--item
+     (let ((response codex-ide-plugins-detail--response))
+       (and response (or (alist-get 'plugin response) response))))
+    (cond
+     (loading
+      (insert "\n" (propertize "Loading skills, apps, MCP servers, and hooks..."
+                                'face 'shadow)
+              "\n"))
+     (codex-ide-plugins-detail--error
+      (insert "\n" (propertize "Plugin detail failed" 'face 'error)
+              "\n" (codex-ide-plugins--error-message
+                     codex-ide-plugins-detail--error)
+              "\n")))
+    (goto-char (min position (point-max)))))
+
+(defun codex-ide-plugins--render-detail (buffer response error token)
+  "Render `plugin/read' RESPONSE or ERROR in BUFFER when TOKEN is current."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when (eq token codex-ide-plugins-detail--request-token)
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (if error
-              (insert (propertize "Plugin detail failed" 'face 'error)
-                      "\n\n" (codex-ide-plugins--error-message error) "\n")
-            (let* ((detail (or (alist-get 'plugin response) response))
-                   (summary (or (alist-get 'summary detail) item))
-                   (interface (codex-ide-plugins--interface summary)))
-              (insert (propertize (codex-ide-plugins--display-name summary)
-                                  'face '(:height 1.25 :weight bold)) "\n\n")
-              (codex-ide-plugins--insert-field
-               "State" (codex-ide-plugins--state summary))
-              (codex-ide-plugins--insert-field "ID" (alist-get 'id summary))
-              (codex-ide-plugins--insert-field "Name" (alist-get 'name summary))
-              (codex-ide-plugins--insert-field
-               "Marketplace" (or (alist-get 'marketplaceName detail)
-                                 (codex-ide-plugins--marketplace-name item)))
-              (codex-ide-plugins--insert-field
-               "Description" (or (alist-get 'description detail)
-                                 (alist-get 'longDescription interface)
-                                 (codex-ide-plugins--description summary)))
-              (codex-ide-plugins--insert-field
-               "Version" (alist-get 'version summary))
-              (codex-ide-plugins--insert-field
-               "Installed version" (alist-get 'localVersion summary))
-              (codex-ide-plugins--insert-field
-               "Source" (alist-get 'source summary))
-              (codex-ide-plugins--insert-field
-               "Category" (alist-get 'category interface))
-              (codex-ide-plugins--insert-field
-               "Developer" (alist-get 'developerName interface))
-              (codex-ide-plugins--insert-field
-               "Website" (alist-get 'websiteUrl interface))
-              (codex-ide-plugins--insert-names
-               "Skills" (alist-get 'skills detail) 'name)
-              (codex-ide-plugins--insert-names
-               "Apps" (alist-get 'apps detail) 'name)
-              (codex-ide-plugins--insert-names
-               "MCP servers" (alist-get 'mcpServers detail) 'name)
-              (codex-ide-plugins--insert-names
-               "Hooks" (alist-get 'hooks detail) 'key)))
-          (setq codex-ide-plugins-detail--request-token nil)
-          (goto-char (point-min)))))))
+        (setq codex-ide-plugins-detail--request-token nil
+              codex-ide-plugins-detail--response response
+              codex-ide-plugins-detail--error error)
+        (codex-ide-plugins-detail--redisplay)))))
 
-(defun codex-ide-plugins--show-detail (kind item)
-  "Show details for ITEM of KIND without blocking Emacs."
+(defun codex-ide-plugins-detail--revert (&rest _)
+  "Reload the plugin shown in the current detail buffer.
+Its installed and enabled state comes from `plugin/installed', and its
+skills, apps, MCP servers, and hooks from `plugin/read'."
+  (if-let* ((item codex-ide-plugins-detail--item))
+      (let ((session codex-ide-plugins-detail--session))
+        (codex-ide-plugins--show-detail
+         'plugin item (car (codex-ide-plugins--command-session session)))
+        (codex-ide-plugins-detail--fetch-state))
+    (user-error "Nothing to reload")))
+
+(defun codex-ide-plugins-detail--apply-actions (actions)
+  "Show the outcome of the successful ACTIONS in an open detail view."
+  (let ((buffer (get-buffer codex-ide-plugins--detail-buffer-name)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when-let* ((item codex-ide-plugins-detail--item)
+                    (id (alist-get 'id item))
+                    (actions (seq-filter (lambda (action)
+                                           (equal (nth 1 action) id))
+                                         actions)))
+          (setq codex-ide-plugins-detail--item
+                (car (codex-ide-plugins--operated-records
+                      actions (lambda (_) item))))
+          (codex-ide-plugins-detail--redisplay))))))
+
+(defun codex-ide-plugins-detail--fetch-state ()
+  "Update the current detail view's plugin state from `plugin/installed'."
+  (let ((buffer (current-buffer))
+        (id (alist-get 'id codex-ide-plugins-detail--item)))
+    (codex-ide--installed-plugins-async
+     (setq codex-ide-plugins-detail--session
+           (car (codex-ide-plugins--command-session
+                 codex-ide-plugins-detail--session)))
+     (lambda (result error)
+       (when (and (not error) (buffer-live-p buffer))
+         (with-current-buffer buffer
+           (when (equal (alist-get 'id codex-ide-plugins-detail--item) id)
+             (setq codex-ide-plugins-detail--item
+                   (or (seq-find (lambda (plugin)
+                                   (equal (alist-get 'id plugin) id))
+                                 (codex-ide-plugins--response-plugins result))
+                       (codex-ide-plugins--operated-record
+                        'remove codex-ide-plugins-detail--item)))
+             (codex-ide-plugins-detail--redisplay))))))))
+
+(defun codex-ide-plugins--show-detail (kind item &optional session)
+  "Show details for ITEM of KIND without blocking Emacs.
+A plugin's catalog record is shown at once; its skills, apps, MCP servers,
+and hooks follow when `plugin/read' answers.  SESSION defaults to the plugin
+list's session."
   (let ((buffer (get-buffer-create codex-ide-plugins--detail-buffer-name)))
     (if (eq kind 'error)
         (with-current-buffer buffer
@@ -584,23 +715,22 @@ replaces it."
             (codex-ide-plugins--insert-field
              "Message" (alist-get 'message item))
             (goto-char (point-min))))
-      (let ((session (codex-ide-plugins--request-session))
+      (let ((session (or session (codex-ide-plugins--request-session)))
             (token (list 'plugin-read (float-time))))
         (with-current-buffer buffer
-          (let ((inhibit-read-only t))
-            (erase-buffer)
-            (codex-ide-plugins-detail-mode)
-            (setq codex-ide-plugins-detail--request-token token)
-            (insert "Loading plugin details...\n")))
+          (codex-ide-plugins-detail-mode)
+          (setq codex-ide-plugins-detail--request-token token
+                codex-ide-plugins-detail--item item
+                codex-ide-plugins-detail--session session)
+          (codex-ide-plugins-detail--redisplay)
+          (goto-char (point-min)))
         (condition-case err
             (codex-ide--read-plugin-async
              session item (codex-ide-plugins--marketplace item)
              (lambda (result error)
-               (codex-ide-plugins--render-detail
-                buffer item result error token)))
+               (codex-ide-plugins--render-detail buffer result error token)))
           (error
-           (codex-ide-plugins--render-detail
-            buffer item nil err token)))))
+           (codex-ide-plugins--render-detail buffer nil err token)))))
     (pop-to-buffer buffer)))
 
 (defun codex-ide-plugins-detail ()
@@ -845,8 +975,8 @@ which succeeds without uninstalling the remote plugin."
 
 (defun codex-ide-plugins--run-actions (session actions callback)
   "Perform plugin ACTIONS in order using SESSION, then call CALLBACK.
-Each action is (KIND ID PLUGIN).  CALLBACK receives the ids that succeeded
-and the (NAME . ERROR) failures, both in action order."
+Each action is (KIND ID PLUGIN).  CALLBACK receives the actions that
+succeeded and the (NAME . ERROR) failures, both in action order."
   (let (succeeded failures)
     (cl-labels
         ((fail (plugin error)
@@ -855,14 +985,14 @@ and the (NAME . ERROR) failures, both in action order."
          (run (remaining)
            (if (null remaining)
                (funcall callback (nreverse succeeded) (nreverse failures))
-             (pcase-let ((`(,kind ,id ,plugin) (car remaining)))
+             (pcase-let ((`(,kind ,_id ,plugin) (car remaining)))
                (condition-case err
                    (codex-ide-plugins--perform-action-async
                     session kind plugin
                     (lambda (_result error)
                       (if error
                           (fail plugin error)
-                        (push id succeeded))
+                        (push (car remaining) succeeded))
                       (run (cdr remaining))))
                  (error
                   (fail plugin err)
@@ -870,14 +1000,16 @@ and the (NAME . ERROR) failures, both in action order."
       (run actions))))
 
 (defun codex-ide-plugins--after-actions (succeeded failures buffer hint)
-  "Refresh state after plugin operations and report FAILURES.
-SUCCEEDED lists the ids of plugins that changed.  Their rows are updated in
-the plugin list BUFFER when it is non-nil.  HINT ends the failure report."
+  "Show the outcome of plugin operations and report FAILURES.
+SUCCEEDED lists the actions that succeeded.  The rows of their plugins are
+updated in the plugin list BUFFER when it is non-nil, and an open detail
+view of one of them is updated as well.  HINT ends the failure report."
   (when succeeded
     (codex-ide-plugins--refresh-completion-caches)
+    (codex-ide-plugins-detail--apply-actions succeeded)
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
-        (codex-ide-plugins--refresh-states succeeded))))
+        (codex-ide-plugins--apply-actions succeeded))))
   (when failures
     (codex-ide-plugins--show-failures failures hint)))
 
@@ -896,7 +1028,8 @@ the plugin list BUFFER when it is non-nil.  HINT ends the failure report."
            (with-current-buffer buffer
              (setq codex-ide-plugins--operation-p nil)
              (when succeeded
-               (codex-ide-plugins--clear-marks succeeded))))
+               (codex-ide-plugins--clear-marks
+                (mapcar #'cadr succeeded)))))
          (codex-ide-plugins--after-actions
           succeeded failures buffer
           "Failed rows remain marked. Refresh with g and retry."))))))
@@ -956,39 +1089,39 @@ the plugin list BUFFER when it is non-nil.  HINT ends the failure report."
 
 ;;; Updating rows after plugin operations
 
-(defun codex-ide-plugins--uninstalled-record (plugin)
-  "Return a copy of PLUGIN marked as not installed and not enabled."
-  (let ((record (copy-sequence plugin)))
-    (setf (alist-get 'installed record) :json-false
-          (alist-get 'enabled record) :json-false)
-    record))
+(defun codex-ide-plugins--operated-record (kind plugin)
+  "Return a copy of PLUGIN in the state a successful operation KIND leaves.
+Installing also enables a plugin, and uninstalling disables it.  Codex
+answers `plugin/installed' from a cache that can lag behind a remote
+install, so callers apply this outcome directly instead of asking Codex."
+  (pcase-let ((`(,installed ,enabled)
+               (pcase kind
+                 ('install '(t t))
+                 ('remove '(:json-false :json-false))
+                 ('enable (list (alist-get 'installed plugin) t))
+                 ('disable (list (alist-get 'installed plugin) :json-false))
+                 (_ (list (alist-get 'installed plugin)
+                          (alist-get 'enabled plugin))))))
+    ;; Build a new alist rather than `setf' cells shared with PLUGIN.
+    `((installed . ,installed)
+      (enabled . ,enabled)
+      ,@(seq-remove (lambda (field)
+                      (memq (car-safe field) '(installed enabled)))
+                    plugin))))
 
-(defun codex-ide-plugins--changed-records (changed-ids installed)
-  "Return updated plugin records for rows whose state changed.
-INSTALLED is a list of plugin records from `plugin/installed'.  Rows for
-installed plugins are updated when their installed or enabled state differs.
-Ids in CHANGED-IDS that are absent from INSTALLED are no longer installed."
-  (let ((installed-ids (make-hash-table :test #'equal))
-        records)
-    (dolist (plugin installed)
-      (let* ((id (alist-get 'id plugin))
-             (item (gethash id codex-ide-plugins--items-by-id))
-             (current (and (eq (car item) 'plugin) (cdr item))))
-        (puthash id t installed-ids)
-        (when (and current
-                   (not (and (eq (codex-ide-plugins--installed-p current)
-                                 (codex-ide-plugins--installed-p plugin))
-                             (eq (codex-ide-plugins--enabled-p current)
-                                 (codex-ide-plugins--enabled-p plugin)))))
-          (push plugin records))))
-    (dolist (id changed-ids)
-      (let ((item (gethash id codex-ide-plugins--items-by-id)))
-        (when (and (eq (car item) 'plugin)
-                   (not (gethash id installed-ids))
-                   (codex-ide-plugins--installed-p (cdr item)))
-          (push (codex-ide-plugins--uninstalled-record (cdr item))
-                records))))
-    (nreverse records)))
+(defun codex-ide-plugins--operated-records (actions base)
+  "Return the plugin records changed by the successful ACTIONS.
+Each action is (KIND ID PLUGIN).  BASE is called with an id and returns the
+record to update, or nil to update the action's PLUGIN."
+  (let ((records (make-hash-table :test #'equal))
+        ids)
+    (pcase-dolist (`(,kind ,id ,plugin) actions)
+      (let ((current (or (gethash id records) (funcall base id) plugin)))
+        (unless (gethash id records)
+          (push id ids))
+        (puthash id (codex-ide-plugins--operated-record kind current)
+                 records)))
+    (mapcar (lambda (id) (gethash id records)) (nreverse ids))))
 
 (defun codex-ide-plugins--replace-row (entry)
   "Reprint the row for tabulated ENTRY in place, keeping its mark."
@@ -1022,24 +1155,17 @@ re-sorted on the next refresh or sort."
           (move-to-column column)
         (goto-char (point-min))))))
 
-(defun codex-ide-plugins--refresh-states (changed-ids)
-  "Update rows for CHANGED-IDS from the small `plugin/installed' response.
-Plugin operations change only installed and enabled state, so this avoids
-reloading the full catalog.  If the request fails, reload the catalog."
-  (let ((buffer (current-buffer)))
-    (condition-case nil
-        (codex-ide--installed-plugins-async
-         (codex-ide-plugins--request-session)
-         (lambda (result error)
-           (when (buffer-live-p buffer)
-             (with-current-buffer buffer
-               (if error
-                   (codex-ide-plugins--start-load)
-                 (codex-ide-plugins--update-rows
-                  (codex-ide-plugins--changed-records
-                   changed-ids
-                   (codex-ide-plugins--response-plugins result))))))))
-      (error (codex-ide-plugins--start-load)))))
+(defun codex-ide-plugins--apply-actions (actions)
+  "Update the rows of plugins changed by the successful ACTIONS in place."
+  (codex-ide-plugins--update-rows
+   (seq-filter
+    (lambda (record)
+      (gethash (alist-get 'id record) codex-ide-plugins--items-by-id))
+    (codex-ide-plugins--operated-records
+     actions
+     (lambda (id)
+       (let ((item (gethash id codex-ide-plugins--items-by-id)))
+         (and (eq (car item) 'plugin) (cdr item))))))))
 
 (defun codex-ide-plugins--refresh-list ()
   "Refresh plugins while preserving point, sorting, and marks."
@@ -1147,12 +1273,17 @@ is not treated as a request to bypass remote catalog caches."
   "Return the plugins in a `plugin/list' or `plugin/installed' RESPONSE."
   (plist-get (codex-ide-plugins--normalize-response response) :plugins))
 
+(defun codex-ide-plugins--catalog-kind-p (kind)
+  "Return non-nil when operation KIND needs the full plugin catalog.
+Installing and describing may concern plugins that are not installed; the
+other operations only need the small `plugin/installed' response."
+  (memq kind '(install describe)))
+
 (defun codex-ide-plugins--fetch-plugins (kind session directory)
   "Return plugins that operation KIND may apply to, using SESSION.
-Installing needs the full catalog: reuse the plugin list for DIRECTORY when it
-has loaded, else read Codex's cached catalog.  Other operations only need the
-small `plugin/installed' response."
-  (if (not (eq kind 'install))
+When KIND needs the full catalog, reuse the plugin list for DIRECTORY when it
+has loaded, else read Codex's cached catalog."
+  (if (not (codex-ide-plugins--catalog-kind-p kind))
       (codex-ide-plugins--response-plugins
        (codex-ide--installed-plugins session))
     (or (codex-ide-plugins--browser-plugins directory)
@@ -1204,26 +1335,40 @@ Annotations show each plugin's version, marketplace, and description."
            "  ")
           'face 'completions-annotations))))))
 
-(defun codex-ide-plugins--read-plugin (kind plugins)
-  "Read one of PLUGINS that operation KIND applies to, with completion."
+(defun codex-ide-plugins--read-plugin (kind plugins &optional default)
+  "Read one of PLUGINS that operation KIND applies to, with completion.
+DEFAULT, a plugin record, is offered as the default when it is a candidate."
   (let* ((candidates
           (codex-ide-plugins--completion-alist
            (seq-filter (apply-partially #'codex-ide-plugins--action-applies-p
                                         kind)
                        plugins)))
          (annotate (codex-ide-plugins--completion-annotator candidates))
-         (verb (codex-ide-plugins--operation-label kind 0)))
+         (verb (codex-ide-plugins--operation-label kind 0))
+         (default (car (rassq default candidates))))
     (unless candidates
       (user-error "No Codex plugins to %s" verb))
     (cdr (assoc (completing-read
-                 (format "%s Codex plugin: " (capitalize verb))
+                 (format-prompt "%s Codex plugin" default (capitalize verb))
                  (lambda (string predicate action)
                    (if (eq action 'metadata)
                        `(metadata (category . codex-plugin)
                                   (annotation-function . ,annotate))
                      (complete-with-action action candidates string predicate)))
-                 nil t)
+                 nil t nil nil default)
                 candidates))))
+
+(defun codex-ide-plugins--resolve-plugin (kind plugin session directory)
+  "Return the plugin record for PLUGIN, an id, name, or record, for KIND.
+Ids and names are looked up in the plugins fetched with SESSION for
+DIRECTORY."
+  (cond
+   ((null plugin) (user-error "No Codex plugin given"))
+   ((stringp plugin)
+    (codex-ide-plugins--find-plugin
+     kind plugin
+     (codex-ide-plugins--fetch-plugins kind session directory)))
+   (t plugin)))
 
 (defun codex-ide-plugins--find-plugin (kind id-or-name plugins)
   "Return the plugin in PLUGINS whose id or name is ID-OR-NAME for KIND."
@@ -1264,12 +1409,8 @@ PLUGIN is a plugin record, or a plugin id or name to look up.  Rows in an
 open plugin list are updated afterwards, as after executing marks."
   (pcase-let* ((`(,session . ,directory)
                 (codex-ide-plugins--command-session session))
-               (plugin (if (stringp plugin)
-                           (codex-ide-plugins--find-plugin
-                            kind plugin
-                            (codex-ide-plugins--fetch-plugins
-                             kind session directory))
-                         plugin))
+               (plugin (codex-ide-plugins--resolve-plugin
+                        kind plugin session directory))
                (name (codex-ide-plugins--display-name plugin)))
     (message "%s Codex plugin %s..."
              (codex-ide-plugins--operation-label kind 1) name)
@@ -1313,6 +1454,36 @@ From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
 current buffer's session or a background session for its project."
   (interactive (codex-ide-plugins--command-args 'disable))
   (codex-ide-plugins--run-command 'disable plugin session))
+
+;;;###autoload
+(defun codex-ide-describe-plugin (plugin &optional session)
+  "Describe Codex PLUGIN, read with completion like `describe-package'.
+Candidates are installed plugins and plugins that may be installed; with a
+prefix argument, every catalog plugin is offered, including unavailable ones.
+In the plugin list, the plugin at point is the default.  The description
+appears at once from the catalog, and its skills, apps, MCP servers, and
+hooks follow from `plugin/read'.  From Lisp, PLUGIN may be a plugin id or
+name.  SESSION defaults as for `codex-ide-plugin-install'."
+  (interactive
+   (pcase-let ((`(,session . ,directory)
+                (codex-ide-plugins--command-session nil)))
+     (list (codex-ide-plugins--read-plugin
+            'describe
+            (seq-filter (lambda (plugin)
+                          (or current-prefix-arg
+                              (codex-ide-plugins--installed-p plugin)
+                              (codex-ide-plugins--available-p plugin)))
+                        (codex-ide-plugins--fetch-plugins
+                         'describe session directory))
+            (and (derived-mode-p 'codex-ide-plugins-mode)
+                 (ignore-errors (codex-ide-plugins--plugin-at-point))))
+           session)))
+  (pcase-let ((`(,session . ,directory)
+               (codex-ide-plugins--command-session session)))
+    (codex-ide-plugins--show-detail
+     'plugin
+     (codex-ide-plugins--resolve-plugin 'describe plugin session directory)
+     session)))
 
 (provide 'codex-ide-plugins)
 

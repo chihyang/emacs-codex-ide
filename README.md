@@ -185,8 +185,9 @@ the current rows visible while it reloads from that cache, with progress in
 the mode line, and `C-u g` asks Codex to refetch the remote catalog and update
 its cache.  Plugin detail
 reads and marked operations run asynchronously.  After an operation, only the
-changed rows are updated in place from the small `plugin/installed` response,
-and plugin changes refresh `$skill` completion in live sessions.
+changed rows are updated in place with the operation's outcome (Codex's
+installed list can lag behind remote installs), and plugin changes refresh
+`$skill` completion in live sessions.
 Without opening the browser, `M-x codex-ide-plugin-install`,
 `codex-ide-plugin-uninstall`, `codex-ide-plugin-enable`, and
 `codex-ide-plugin-disable` read one plugin with completion, offering only
@@ -194,6 +195,14 @@ plugins the operation applies to, annotated with version, marketplace, and
 description.  Uninstall, enable, and disable complete over the small
 `plugin/installed` response; install reuses an open browser's catalog, or
 reads Codex's cached catalog first.  An open browser updates the changed row.
+`M-x codex-ide-describe-plugin` describes one installed or installable plugin
+(every plugin with a prefix argument), defaulting to the row at point in the
+browser.  Like `RET` in the browser, it shows the catalog record at once and
+fills in skills, apps, MCP servers, and hooks when `plugin/read` answers.
+The view shows whether the plugin is installed, enabled, and available, with
+`Install`, `Uninstall`, `Enable`, and `Disable` buttons for the operations
+that apply, as in `describe-package`, and `g` reloads it;
+after any plugin operation an open view shows the new state.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

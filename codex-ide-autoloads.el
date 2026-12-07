@@ -781,6 +781,16 @@ From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
 current buffer's session or a background session for its project.
 
 (fn PLUGIN &optional SESSION)" t)
+(autoload 'codex-ide-describe-plugin "codex-ide-plugins"
+  "Describe Codex PLUGIN, read with completion like `describe-package'.
+Candidates are installed plugins and plugins that may be installed; with a
+prefix argument, every catalog plugin is offered, including unavailable ones.
+In the plugin list, the plugin at point is the default.  The description
+appears at once from the catalog, and its skills, apps, MCP servers, and
+hooks follow from `plugin/read'.  From Lisp, PLUGIN may be a plugin id or
+name.  SESSION defaults as for `codex-ide-plugin-install'.
+
+(fn PLUGIN &optional SESSION)" t)
 (register-definition-prefixes "codex-ide-plugins" '("codex-ide-plugins-"))
 
 
