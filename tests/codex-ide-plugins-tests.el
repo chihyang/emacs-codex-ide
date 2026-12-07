@@ -763,6 +763,20 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
     (should-not refreshed)
     (should (equal shown '((("A" . ((message . "denied")))) nil)))))
 
+(ert-deftest codex-ide-plugins-uninstall-uses-remote-plugin-id ()
+  ;; Codex uninstalls remote plugins only by their remote id.
+  (let ((remote (codex-ide-plugins-test--plugin "r" "r@remote" t t))
+        (local (codex-ide-plugins-test--plugin "l" "l@local" t t))
+        ids)
+    (setf (alist-get 'remotePluginId remote) "plugins~Plugin_abc")
+    (cl-letf (((symbol-function 'codex-ide--uninstall-plugin-async)
+               (lambda (_session id callback)
+                 (push id ids)
+                 (funcall callback nil nil))))
+      (codex-ide-plugins--perform-action-async 'session 'remove remote #'ignore)
+      (codex-ide-plugins--perform-action-async 'session 'remove local #'ignore))
+    (should (equal (nreverse ids) '("plugins~Plugin_abc" "l@local")))))
+
 (provide 'codex-ide-plugins-tests)
 
 ;;; codex-ide-plugins-tests.el ends here

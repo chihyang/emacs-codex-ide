@@ -806,13 +806,21 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
         (special-mode)))
     (display-buffer buffer)))
 
+(defun codex-ide-plugins--uninstall-id (plugin)
+  "Return the id with which to uninstall PLUGIN.
+Codex uninstalls a remote plugin only when given its remote id, such as
+\"plugins~Plugin_...\"; a \"name@marketplace\" id takes the local path,
+which succeeds without uninstalling the remote plugin."
+  (or (alist-get 'remotePluginId plugin) (alist-get 'id plugin)))
+
 (defun codex-ide-plugins--perform-action (session kind plugin)
   "Perform KIND on PLUGIN using SESSION."
   (pcase kind
     ('install
      (codex-ide--install-plugin
       session plugin (codex-ide-plugins--marketplace plugin)))
-    ('remove (codex-ide--uninstall-plugin session (alist-get 'id plugin)))
+    ('remove (codex-ide--uninstall-plugin
+              session (codex-ide-plugins--uninstall-id plugin)))
     ('enable (codex-ide--set-plugin-enabled
               session (alist-get 'id plugin) t))
     ('disable (codex-ide--set-plugin-enabled
@@ -827,7 +835,7 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
       session plugin (codex-ide-plugins--marketplace plugin) callback))
     ('remove
      (codex-ide--uninstall-plugin-async
-      session (alist-get 'id plugin) callback))
+      session (codex-ide-plugins--uninstall-id plugin) callback))
     ('enable
      (codex-ide--set-plugin-enabled-async
       session (alist-get 'id plugin) t callback))
