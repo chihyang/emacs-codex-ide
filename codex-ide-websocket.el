@@ -120,6 +120,64 @@ Return `(FRAME . REST)', where FRAME is a plist, or nil when incomplete."
               (cons (list :fin fin :opcode opcode :payload payload)
                     (substring bytes frame-end)))))))))
 
+(defun codex-ide-websocket--frame-size (bytes)
+  "Return the complete frame size advertised by BYTES, or nil.
+Only the small RFC 6455 header is inspected; the payload need not have
+arrived yet."
+  (setq bytes (string-as-unibyte bytes))
+  (when (>= (length bytes) 2)
+    (let* ((second (aref bytes 1))
+           (masked (not (zerop (logand second #x80))))
+           (short-length (logand second #x7f))
+           (extended-width (cond ((= short-length 126) 2)
+                                 ((= short-length 127) 8)
+                                 (t 0)))
+           (header-length (+ 2 extended-width (if masked 4 0))))
+      (when (>= (length bytes) header-length)
+        (+ header-length
+           (if (zerop extended-width)
+               short-length
+             (codex-ide-websocket--read-uint bytes 2 extended-width)))))))
+
+(defun codex-ide-websocket--queued-bytes (process)
+  "Join and return PROCESS's queued receive chunks."
+  (apply #'concat
+         (reverse
+          (process-get process 'codex-ide-websocket-receive-chunks))))
+
+(defun codex-ide-websocket--reset-receive-queue (process bytes)
+  "Replace PROCESS's receive queue with unconsumed BYTES."
+  (process-put process 'codex-ide-websocket-receive-chunks
+               (and (not (string-empty-p bytes)) (list bytes)))
+  (process-put process 'codex-ide-websocket-receive-length (length bytes))
+  (process-put process 'codex-ide-websocket-expected-frame-size
+               (codex-ide-websocket--frame-size bytes)))
+
+(defun codex-ide-websocket--queue-open-bytes (process bytes)
+  "Queue open WebSocket BYTES for PROCESS and deliver complete frames.
+Large frames are assembled from chunks only after the advertised payload has
+arrived, avoiding repeated copying of an incomplete frame."
+  (unless (string-empty-p bytes)
+    (push bytes (process-get process 'codex-ide-websocket-receive-chunks))
+    (process-put
+     process 'codex-ide-websocket-receive-length
+     (+ (or (process-get process 'codex-ide-websocket-receive-length) 0)
+        (length bytes))))
+  (unless (process-get process 'codex-ide-websocket-expected-frame-size)
+    (process-put process 'codex-ide-websocket-expected-frame-size
+                 (codex-ide-websocket--frame-size
+                  (codex-ide-websocket--queued-bytes process))))
+  (when-let* ((expected
+               (process-get process 'codex-ide-websocket-expected-frame-size))
+              ((>= (or (process-get process
+                                    'codex-ide-websocket-receive-length)
+                       0)
+                   expected)))
+    (codex-ide-websocket--reset-receive-queue
+     process
+     (codex-ide-websocket--consume-frames
+      process (codex-ide-websocket--queued-bytes process)))))
+
 (defun codex-ide-websocket--send-frame (process opcode payload)
   "Send an OPCODE WebSocket frame containing PAYLOAD to PROCESS."
   (process-send-string
@@ -194,15 +252,15 @@ Return `(FRAME . REST)', where FRAME is a plist, or nil when incomplete."
                      process
                      (decode-coding-string payload 'utf-8 t)))
         (process-put process 'codex-ide-websocket-fragment-opcode opcode)
-        (process-put process 'codex-ide-websocket-fragment-data payload)))
+        (process-put process 'codex-ide-websocket-fragment-data
+                     (list payload))))
      ((= opcode 0)
       (let ((prior (process-get process 'codex-ide-websocket-fragment-data)))
         (if (null prior)
             (codex-ide-websocket--fail
              process "Received an unexpected WebSocket continuation frame")
-          (let ((combined (concat prior payload)))
             (if fin
-                (progn
+              (let ((combined (apply #'concat (nreverse (cons payload prior)))))
                   (process-put process 'codex-ide-websocket-fragment-opcode nil)
                   (process-put process 'codex-ide-websocket-fragment-data nil)
                   (when-let* ((callback
@@ -213,7 +271,7 @@ Return `(FRAME . REST)', where FRAME is a plist, or nil when incomplete."
                              (decode-coding-string combined 'utf-8 t))))
               (process-put process
                            'codex-ide-websocket-fragment-data
-                           combined)))))))))
+                         (cons payload prior)))))))))
 
 (defun codex-ide-websocket--handle-frame (process frame)
   "Handle one decoded WebSocket FRAME received from PROCESS."
@@ -244,26 +302,28 @@ Return `(FRAME . REST)', where FRAME is a plist, or nil when incomplete."
 
 (defun codex-ide-websocket-process-filter (process chunk)
   "Handle WebSocket bytes CHUNK received from PROCESS."
-  (let ((pending (concat
-                  (or (process-get process 'codex-ide-websocket-receive-buffer)
-                      (string-as-unibyte ""))
-                  (string-as-unibyte chunk))))
+  (let ((chunk (string-as-unibyte chunk)))
     (pcase (process-get process 'codex-ide-websocket-state)
       ('handshake
+       ;; Handshake headers are small, so a simple string accumulator is
+       ;; appropriate until the connection enters the large-frame path.
+       (let ((pending
+              (concat
+                  (or (process-get process 'codex-ide-websocket-receive-buffer)
+                      (string-as-unibyte ""))
+               chunk)))
        (if-let* ((header-end (string-match "\r\n\r\n" pending)))
            (let ((after-headers (+ header-end 4)))
              (codex-ide-websocket--finish-handshake
-              process
-              (substring pending 0 after-headers))
-             (setq pending
-                   (if (eq (process-get process 'codex-ide-websocket-state) 'open)
-                       (codex-ide-websocket--consume-frames
-                        process
-                        (substring pending after-headers))
-                     (string-as-unibyte ""))))))
+                process (substring pending 0 after-headers))
+               (process-put process 'codex-ide-websocket-receive-buffer
+                            (string-as-unibyte ""))
+               (when (eq (process-get process 'codex-ide-websocket-state) 'open)
+                 (codex-ide-websocket--queue-open-bytes
+                  process (substring pending after-headers))))
+           (process-put process 'codex-ide-websocket-receive-buffer pending))))
       ('open
-       (setq pending (codex-ide-websocket--consume-frames process pending))))
-    (process-put process 'codex-ide-websocket-receive-buffer pending)))
+       (codex-ide-websocket--queue-open-bytes process chunk)))))
 
 (defun codex-ide-websocket-configure (process on-text)
   "Configure PROCESS as a WebSocket and call ON-TEXT for complete messages."
@@ -275,6 +335,9 @@ Return `(FRAME . REST)', where FRAME is a plist, or nil when incomplete."
     (process-put process 'codex-ide-websocket-on-text on-text)
     (process-put process 'codex-ide-websocket-receive-buffer
                  (string-as-unibyte ""))
+    (process-put process 'codex-ide-websocket-receive-chunks nil)
+    (process-put process 'codex-ide-websocket-receive-length 0)
+    (process-put process 'codex-ide-websocket-expected-frame-size nil)
     (process-put process 'codex-ide-websocket-send-queue nil)
     (process-send-string
      process

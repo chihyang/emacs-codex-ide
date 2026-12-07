@@ -71,6 +71,42 @@
                         'utf-8 t)
                        "queued request"))))))
 
+(ert-deftest codex-ide-websocket-large-frame-is-assembled-once ()
+  "Chunked large frames must not rebuild the accumulated payload per chunk."
+  (codex-ide-test-with-fake-processes
+    (let* ((process (make-process :name "websocket-large-test"
+                                  :command '("unused")))
+           (payload (make-string 65535 ?x))
+           (frame (concat (unibyte-string #x81 126 #xff #xff)
+                          (string-as-unibyte payload)))
+           (queued-function
+            (symbol-function 'codex-ide-websocket--queued-bytes))
+           (large-assemblies 0)
+           received)
+      (codex-ide-websocket-configure
+       process (lambda (_process text) (setq received text)))
+      (process-put process 'codex-ide-websocket-state 'open)
+      (cl-letf (((symbol-function 'codex-ide-websocket--queued-bytes)
+                 (lambda (candidate)
+                   (when (> (or (process-get
+                                 candidate
+                                 'codex-ide-websocket-receive-length)
+                                0)
+                            1024)
+                     (setq large-assemblies (1+ large-assemblies)))
+                   (funcall queued-function candidate))))
+        ;; Split the frame header too, ensuring header inspection preserves all
+        ;; queued chunks before the expected payload size becomes known.
+        (codex-ide-websocket-process-filter process (substring frame 0 1))
+        (let ((start 1))
+          (while (< start (length frame))
+            (let ((end (min (length frame) (+ start 257))))
+              (codex-ide-websocket-process-filter
+               process (substring frame start end))
+              (setq start end)))))
+      (should (= large-assemblies 1))
+      (should (equal received payload)))))
+
 (provide 'codex-ide-websocket-tests)
 
 ;;; codex-ide-websocket-tests.el ends here

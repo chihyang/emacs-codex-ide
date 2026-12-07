@@ -98,6 +98,137 @@
   (should-error (codex-ide--set-skill-enabled 'query-session "" t)
                 :type 'error))
 
+(ert-deftest codex-ide-list-plugins-sends-official-request ()
+  (let ((session (make-codex-ide-session :directory "/tmp/project/"))
+        request)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (request-session method params)
+                 (setq request (list request-session method params))
+                 '((marketplaces . [])))))
+      (should (equal (codex-ide--list-plugins session t)
+                     '((marketplaces . []))))
+      (should (equal request
+                     `(,session "plugin/list"
+                                ((cwds . ["/tmp/project/"])
+                                 (forceRefetch . t))))))))
+
+(ert-deftest codex-ide-list-plugins-async-sends-official-request ()
+  (let ((session (make-codex-ide-session :directory "/tmp/project/"))
+        request)
+    (cl-letf (((symbol-function 'codex-ide--request-async)
+               (lambda (request-session method params callback)
+                 (setq request
+                       (list request-session method params callback))
+                 42)))
+      (let ((callback #'ignore))
+        (should (= (codex-ide--list-plugins-async session t callback) 42))
+        (should (eq (nth 0 request) session))
+        (should (equal (nth 1 request) "plugin/list"))
+        (should (equal (nth 2 request)
+                       '((cwds . ["/tmp/project/"])
+                         (forceRefetch . t))))
+        (should (eq (nth 3 request) callback))))))
+
+(ert-deftest codex-ide-handle-response-bounds-callback-errors ()
+  (let* ((session (make-codex-ide-session
+                   :pending-requests (make-hash-table :test 'equal)))
+         (huge (make-list 100000 '((name . "plugin"))))
+         logged messages)
+    (puthash 7 (lambda (result _error) (aref result 0))
+             (codex-ide-session-pending-requests session))
+    (cl-letf (((symbol-function 'codex-ide-log-message)
+               (lambda (_session format-string &rest args)
+                 (push (apply #'format format-string args) logged)))
+              ((symbol-function 'message)
+               (lambda (format-string &rest args)
+                 (push (apply #'format format-string args) messages))))
+      (let ((debug-on-error nil))
+        (codex-ide--handle-response
+         session `((id . 7) (result . ,huge)))))
+    (should (= (length messages) 1))
+    (should (string-match-p "wrong-type-argument" (car messages)))
+    (should (< (length (car messages)) 700))
+    (should (seq-every-p (lambda (line) (< (length line) 700)) logged))))
+
+(ert-deftest codex-ide-plugin-location-params-support-local-and-remote ()
+  (should
+   (equal (codex-ide--plugin-location-params
+           '((name . "local-plugin"))
+           '((name . "local-market") (path . "/tmp/marketplace.json")))
+          '((pluginName . "local-plugin")
+            (marketplacePath . "/tmp/marketplace.json"))))
+  (should
+   (equal (codex-ide--plugin-location-params
+           '((name . "remote-plugin") (remotePluginId . "remote-id"))
+           '((name . "remote-market")))
+          '((pluginName . "remote-id")
+            (remoteMarketplaceName . "remote-market")))))
+
+(ert-deftest codex-ide-plugin-operations-send-official-requests ()
+  (let (requests)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (session method params)
+                 (push (list session method params) requests)
+                 '((status . "ok")))))
+      (codex-ide--read-plugin
+       'session '((name . "example"))
+       '((name . "market") (path . "/tmp/marketplace.json")))
+      (codex-ide--install-plugin
+       'session '((name . "example") (remotePluginId . "remote-example"))
+       '((name . "remote-market")))
+      (codex-ide--uninstall-plugin 'session "example@market")
+      (codex-ide--set-plugin-enabled 'session "example@market" nil))
+    (should
+     (equal
+      (nreverse requests)
+      '((session "plugin/read"
+                 ((pluginName . "example")
+                  (marketplacePath . "/tmp/marketplace.json")))
+        (session "plugin/install"
+                 ((pluginName . "remote-example")
+                  (remoteMarketplaceName . "remote-market")))
+        (session "plugin/uninstall" ((pluginId . "example@market")))
+        (session "config/value/write"
+                 ((keyPath . "plugins.example@market.enabled")
+                  (value . :json-false)
+                  (mergeStrategy . "replace"))))))))
+
+(ert-deftest codex-ide-plugin-async-operations-send-official-requests ()
+  (let (requests callbacks)
+    (cl-letf (((symbol-function 'codex-ide--request-async)
+               (lambda (session method params callback)
+                 (push (list session method params) requests)
+                 (push callback callbacks)
+                 (length requests))))
+      (codex-ide--read-plugin-async
+       'session '((name . "example"))
+       '((name . "market") (path . "/tmp/marketplace.json")) #'ignore)
+      (codex-ide--install-plugin-async
+       'session '((name . "remote") (remotePluginId . "remote-id"))
+       '((name . "remote-market")) #'ignore)
+      (codex-ide--uninstall-plugin-async 'session "example@market" #'ignore)
+      (codex-ide--set-plugin-enabled-async
+       'session "example@market" t #'ignore))
+    (should
+     (equal
+      (mapcar #'cadr (nreverse requests))
+      '("plugin/read" "plugin/install" "plugin/uninstall"
+        "config/value/write")))
+    (should (seq-every-p #'functionp callbacks))))
+
+(ert-deftest codex-ide-plugin-id-operations-reject-empty-id ()
+  (should-error (codex-ide--uninstall-plugin 'session "") :type 'error)
+  (should-error (codex-ide--set-plugin-enabled 'session "" t) :type 'error))
+
+(ert-deftest codex-ide-set-plugin-enabled-rejects-overridden-write ()
+  (cl-letf (((symbol-function 'codex-ide--request-sync)
+             (lambda (&rest _)
+               '((status . "okOverridden")
+                 (overriddenMetadata . ((source . "admin")))))))
+    (should-error
+     (codex-ide--set-plugin-enabled 'session "example@market" t)
+     :type 'error)))
+
 (ert-deftest codex-ide-delete-thread-sends-official-request ()
   (let (request)
     (cl-letf (((symbol-function 'codex-ide--request-sync)

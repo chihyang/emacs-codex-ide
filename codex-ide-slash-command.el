@@ -29,6 +29,7 @@
 (autoload 'codex-ide-loop-jump-or-create "codex-ide-loop" nil t)
 (autoload 'codex-ide-status "codex-ide-status-mode" nil t)
 (autoload 'codex-ide-skills "codex-ide-skills" nil t)
+(autoload 'codex-ide-plugins "codex-ide-plugins" nil t)
 (autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
 (autoload 'codex-ide-submit "codex-ide-transcript" nil t)
 
@@ -81,6 +82,11 @@
     "Browse and manage Codex skills.")
   "Default slash command entry for the skills browser.")
 
+(defconst codex-ide-slash-command--plugins-entry
+  '("plugins" codex-ide-plugins
+    "Browse and manage Codex plugins.")
+  "Default slash command entry for the plugins browser.")
+
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
     ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
@@ -94,6 +100,7 @@
     ("model" codex-ide-slash-command-set-model
      "Set the model and reasoning effort for this session.")
     ,codex-ide-slash-command--plan-entry
+    ,codex-ide-slash-command--plugins-entry
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
     ("sessions" codex-ide-status "Open the Codex session status buffer.")
@@ -147,6 +154,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--skills-entry))))
+    (unless (assoc "plugins" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--plugins-entry))))
     (unless (assoc "subagents" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands

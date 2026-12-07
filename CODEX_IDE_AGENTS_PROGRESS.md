@@ -332,9 +332,9 @@ before the commit.
 - Remote app-server support.
 - Replacing or redirecting `codex-ide-status` once the agents interface is a
   complete successor.
-- Plugin browser (`/plugins`): a package-list-style browser for installed and
-  marketplace plugins is in progress but incomplete; see `codex-ide-plugins.el`.
-- Path mention buffer picker: `@` completion now opens a buffer-recency-ordered
-  picker with remote-safe handling; changes are tested but not yet committed.
-- WebSocket large-frame optimization and session line-fragment buffering:
-  implemented and tested, uncommitted alongside the mention and plugin changes.
+- Plugin browser (`/plugins`): complete and committed; see
+  `codex-ide-plugins.el`.  The WebSocket large-frame optimization, session
+  line-fragment buffering, and GC deferral for large app-server responses were
+  committed with it.
+- Path mention buffer picker: `@` completion opens a buffer-recency-ordered
+  picker with remote-safe handling; committed.

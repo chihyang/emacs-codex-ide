@@ -90,6 +90,39 @@
                 (should (eq (process-get process 'codex-ide-websocket-state)
                             'handshake))))))))))
 
+(ert-deftest codex-ide-process-filter-joins-large-line-once ()
+  "Many chunks for one JSON line must trigger one full-line assembly."
+  (let ((project-dir (codex-ide-test--make-temp-project)))
+    (codex-ide-test-with-fixture project-dir
+      (codex-ide-test-with-fake-processes
+        (let* ((session (codex-ide--create-process-session))
+               (process (codex-ide-session-process session))
+               (join-function (symbol-function 'codex-ide--join-process-line))
+               (join-count 0)
+               received)
+          (cl-letf (((symbol-function 'codex-ide--join-process-line)
+                     (lambda (fragments partial piece)
+                       (setq join-count (1+ join-count))
+                       (funcall join-function fragments partial piece)))
+                    ((symbol-function 'codex-ide--process-message)
+                     (lambda (_session line) (setq received line))))
+            (dotimes (_ 512)
+              (codex-ide--process-filter process "abcdefgh"))
+            (should (zerop join-count))
+            (codex-ide--process-filter process "\n")
+            (should (= join-count 1))
+            (should (= (length received) (* 512 8)))))))))
+
+(ert-deftest codex-ide-incoming-json-log-preview-is-bounded ()
+  (let (logged)
+    (cl-letf (((symbol-function 'codex-ide-log-message)
+               (lambda (_session format-string &rest args)
+                 (setq logged (apply #'format format-string args)))))
+      (codex-ide--log-incoming-json 'session "Incoming: "
+                                    (make-string 20000 ?x)))
+    (should (< (length logged) 8300))
+    (should (string-match-p "11808 chars omitted" logged))))
+
 (ert-deftest codex-ide-ensure-query-session-retires-stale-query-session ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
     (codex-ide-test-with-fixture project-dir
@@ -287,6 +320,18 @@
       (should-error
        (codex-ide-change-working-directory directory)
        :type 'user-error))))
+
+(ert-deftest codex-ide-process-message-defers-gc-only-for-large-lines ()
+  (let ((gc-cons-threshold 800000)
+        thresholds)
+    (cl-letf (((symbol-function 'codex-ide--process-message-1)
+               (lambda (_session _line) (push gc-cons-threshold thresholds))))
+      (codex-ide--process-message 'session "{}")
+      (codex-ide--process-message
+       'session (make-string (1+ codex-ide--large-payload-chars) ?x)))
+    (should (equal (nreverse thresholds)
+                   (list 800000 codex-ide--deferred-gc-threshold)))
+    (should (= gc-cons-threshold 800000))))
 
 (provide 'codex-ide-session-tests)
 

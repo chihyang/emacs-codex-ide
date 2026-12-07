@@ -364,6 +364,122 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
    `((path . ,path)
      (enabled . ,(if enabled t :json-false)))))
 
+(defun codex-ide--plugin-list-params (session &optional force-refetch)
+  "Build `plugin/list' params for SESSION.
+When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs."
+  (let ((directory (and session (codex-ide-session-directory session))))
+    (delq nil
+          `(,@(when directory
+                `((cwds . ,(vector directory))))
+            ,@(when force-refetch
+                '((forceRefetch . t)))))))
+
+(defun codex-ide--list-plugins (&optional session force-refetch)
+  "List available plugins using SESSION.
+When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (codex-ide--request-sync
+   session "plugin/list"
+   (codex-ide--plugin-list-params session force-refetch)))
+
+(defun codex-ide--list-plugins-async (session force-refetch callback)
+  "List available plugins for SESSION asynchronously.
+When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.
+CALLBACK is called with RESULT and ERROR."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (codex-ide--request-async
+   session
+   "plugin/list"
+   (codex-ide--plugin-list-params session force-refetch)
+   callback))
+
+(defun codex-ide--plugin-location-params (plugin marketplace)
+  "Build location params for PLUGIN in MARKETPLACE."
+  (let ((path (alist-get 'path marketplace))
+        (remote-id (alist-get 'remotePluginId plugin)))
+    (if path
+        `((pluginName . ,(alist-get 'name plugin))
+          (marketplacePath . ,path))
+      `((pluginName . ,(or remote-id (alist-get 'name plugin)))
+        (remoteMarketplaceName . ,(alist-get 'name marketplace))))))
+
+(defun codex-ide--read-plugin (session plugin marketplace)
+  "Read details for PLUGIN in MARKETPLACE using SESSION."
+  (codex-ide--request-sync
+   session "plugin/read"
+   (codex-ide--plugin-location-params plugin marketplace)))
+
+(defun codex-ide--read-plugin-async (session plugin marketplace callback)
+  "Read details for PLUGIN in MARKETPLACE asynchronously via CALLBACK."
+  (codex-ide--request-async
+   session "plugin/read"
+   (codex-ide--plugin-location-params plugin marketplace)
+   callback))
+
+(defun codex-ide--install-plugin (session plugin marketplace)
+  "Install PLUGIN from MARKETPLACE using SESSION."
+  (codex-ide--request-sync
+   session "plugin/install"
+   (codex-ide--plugin-location-params plugin marketplace)))
+
+(defun codex-ide--install-plugin-async (session plugin marketplace callback)
+  "Install PLUGIN from MARKETPLACE asynchronously via CALLBACK."
+  (codex-ide--request-async
+   session "plugin/install"
+   (codex-ide--plugin-location-params plugin marketplace)
+   callback))
+
+(defun codex-ide--uninstall-plugin (session plugin-id)
+  "Uninstall PLUGIN-ID using SESSION."
+  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
+    (error "Invalid plugin id: %S" plugin-id))
+  (codex-ide--request-sync
+   session "plugin/uninstall" `((pluginId . ,plugin-id))))
+
+(defun codex-ide--uninstall-plugin-async (session plugin-id callback)
+  "Uninstall PLUGIN-ID asynchronously via CALLBACK."
+  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
+    (error "Invalid plugin id: %S" plugin-id))
+  (codex-ide--request-async
+   session "plugin/uninstall" `((pluginId . ,plugin-id)) callback))
+
+(defun codex-ide--set-plugin-enabled (session plugin-id enabled)
+  "Set PLUGIN-ID to ENABLED in the user configuration using SESSION."
+  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
+    (error "Invalid plugin id: %S" plugin-id))
+  (let ((response
+         (codex-ide--request-sync
+          session "config/value/write"
+          `((keyPath . ,(format "plugins.%s.enabled" plugin-id))
+            (value . ,(if enabled t :json-false))
+            (mergeStrategy . "replace")))))
+    (unless (equal (alist-get 'status response) "ok")
+      (error "Plugin setting was overridden: %S"
+             (alist-get 'overriddenMetadata response)))
+    response))
+
+(defun codex-ide--set-plugin-enabled-async
+    (session plugin-id enabled callback)
+  "Set PLUGIN-ID to ENABLED asynchronously via CALLBACK."
+  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
+    (error "Invalid plugin id: %S" plugin-id))
+  (codex-ide--request-async
+   session "config/value/write"
+   `((keyPath . ,(format "plugins.%s.enabled" plugin-id))
+     (value . ,(if enabled t :json-false))
+     (mergeStrategy . "replace"))
+   (lambda (result error)
+     (if (or error (equal (alist-get 'status result) "ok"))
+         (funcall callback result error)
+       (funcall callback nil
+                `((message . ,(format
+                               "Plugin setting was overridden: %S"
+                               (alist-get 'overriddenMetadata result)))))))))
+
 (defun codex-ide--list-collaboration-modes (&optional session)
   "Return collaboration mode presets advertised for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
@@ -857,6 +973,19 @@ Return nil when app-server does not provide usable model metadata."
   (when (equal (codex-ide-config-effective-value 'fast session) "on")
     "priority"))
 
+(defun codex-ide--bounded-error-summary (err &optional limit)
+  "Return a printed summary of ERR no longer than LIMIT characters.
+Nested and long error data are abbreviated so large protocol payloads are
+never printed in full."
+  (let* ((limit (or limit 500))
+         (printed (let ((print-length 8)
+                        (print-level 3)
+                        (print-escape-newlines t))
+                    (prin1-to-string err))))
+    (if (> (length printed) limit)
+        (concat (substring printed 0 limit) "...")
+      printed)))
+
 (defun codex-ide--handle-response (&optional session message)
   "Handle a JSON-RPC response MESSAGE for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
@@ -868,9 +997,18 @@ Return nil when app-server does not provide usable model metadata."
      id
      (if (alist-get 'error message) " with error" ""))
     (when pending
+      ;; Callback errors would otherwise escape the process filter, where Emacs
+      ;; prints the complete error data.  For large responses, that data can be
+      ;; tens of megabytes, so report only a bounded summary.
+      (condition-case-unless-debug err
       (funcall pending
 	       (alist-get 'result message)
-	       (alist-get 'error message)))))
+                   (alist-get 'error message))
+        (error
+         (let ((summary (codex-ide--bounded-error-summary err)))
+           (codex-ide-log-message
+            session "Response callback for id=%s failed: %s" id summary)
+           (message "Codex response handler failed: %s" summary)))))))
 
 (provide 'codex-ide-protocol)
 

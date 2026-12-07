@@ -824,9 +824,28 @@ header, and generated buffer name."
          (codex-ide--cleanup-session created-session))
        (signal 'quit nil)))))
 
+(defun codex-ide--log-incoming-json (session label line)
+  "Log incoming JSON LINE for SESSION after LABEL with a bounded preview."
+  (let ((limit 8192))
+    (codex-ide-log-message
+     session "%s%s"
+     label
+     (if (> (length line) limit)
+         (format "%s... <%d chars omitted>"
+                 (substring line 0 limit)
+                 (- (length line) limit))
+       line))))
+
 (defun codex-ide--process-message (&optional session line)
-  "Process a single JSON LINE for SESSION."
+  "Process a single JSON LINE for SESSION.
+Garbage collection is deferred while a large LINE is parsed and handled."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (codex-ide--with-deferred-gc
+      (> (length line) codex-ide--large-payload-chars)
+    (codex-ide--process-message-1 session line)))
+
+(defun codex-ide--process-message-1 (session line)
+  "Parse and dispatch JSON LINE for SESSION."
   (let ((message (ignore-errors
                    (json-parse-string line
                                       :object-type 'alist
@@ -835,7 +854,7 @@ header, and generated buffer name."
                                       :false-object :json-false))))
     (cond
      ((null message)
-      (codex-ide-log-message session "Processing incoming line: %s" line)
+      (codex-ide--log-incoming-json session "Processing incoming line: " line)
       (codex-ide-log-message session "Received non-JSON output")
       (codex-ide-transcript-append-to-buffer
        (codex-ide-session-buffer session)
@@ -844,29 +863,58 @@ header, and generated buffer name."
      ((alist-get 'method message)
       (if (alist-get 'id message)
           (progn
-            (codex-ide-log-message session "Processing incoming line: %s" line)
+            (codex-ide--log-incoming-json
+             session "Processing incoming line: " line)
             (codex-ide--handle-server-request session message))
         (let ((codex-ide--current-transcript-log-marker
-               (codex-ide-log-message
-                session
-                "Processing incoming notification line: %s"
-                line)))
+               (codex-ide--log-incoming-json
+                session "Processing incoming notification line: " line)))
           (codex-ide--handle-notification session message))))
      ((alist-get 'id message)
-      (codex-ide-log-message session "Processing incoming line: %s" line)
+      (codex-ide--log-incoming-json session "Processing incoming line: " line)
       (codex-ide--handle-response session message)))))
+
+(defun codex-ide--join-process-line (fragments partial piece)
+  "Join reversed FRAGMENTS, PARTIAL, and final PIECE into one line."
+  (apply #'concat
+         (nreverse
+          (cons piece
+                (if (string-empty-p partial)
+                    fragments
+                  (cons partial fragments))))))
 
 (defun codex-ide--process-filter (process chunk)
   "Handle app-server PROCESS output CHUNK."
   (when-let* ((session (process-get process 'codex-session)))
     (codex-ide-log-message session "Received process chunk (%d chars)" (length chunk))
-    (let* ((pending (concat (or (codex-ide-session-partial-line session) "")
-                            chunk))
-           (lines (split-string pending "\n")))
-      (setf (codex-ide-session-partial-line session) (car (last lines)))
-      (dolist (line (butlast lines))
+    ;; JSON-RPC responses may be several megabytes but are still one line.
+    ;; Keep prior fragments as a reversed list so each process chunk is scanned
+    ;; once and the complete line is joined only when its newline arrives.
+    (let ((fragments
+           (or (codex-ide--session-metadata-get
+                session :process-line-fragments)
+               nil))
+          (partial (or (codex-ide-session-partial-line session) ""))
+          (start 0)
+          newline)
+      (while (setq newline (string-match "\n" chunk start))
+        (let ((piece (substring chunk start newline)))
+          (when (or fragments
+                    (not (string-empty-p partial))
+                    (not (string-empty-p piece)))
+            (let ((line (codex-ide--join-process-line
+                         fragments partial piece)))
         (unless (string-empty-p line)
-          (codex-ide--process-message session line))))))
+                (codex-ide--process-message session line)))))
+        (setq fragments nil
+              partial ""
+              start (1+ newline)))
+      (let ((remainder (substring chunk start)))
+        (when (not (string-empty-p partial))
+          (push partial fragments))
+        (setf (codex-ide-session-partial-line session) remainder)
+        (codex-ide--session-metadata-put
+         session :process-line-fragments fragments)))))
 
 (defun codex-ide--process-sentinel (process event)
   "Handle app-server PROCESS EVENT."

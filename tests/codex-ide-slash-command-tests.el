@@ -21,7 +21,7 @@
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
                  '("agents" "buffers" "cd" "compact" "diff" "fast" "fork" "loop"
-                   "model" "plan" "reasoning" "sessions" "skills" "status"
+                   "model" "plan" "plugins" "reasoning" "sessions" "skills" "status"
                    "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
@@ -50,6 +50,9 @@
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "plan"))
               'codex-ide-slash-command-toggle-plan))
+  (should (eq (codex-ide-slash-command-entry-command
+               (codex-ide-slash-command-lookup "plugins"))
+              'codex-ide-plugins))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "sessions"))
               'codex-ide-status))

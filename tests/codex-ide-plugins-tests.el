@@ -1,0 +1,478 @@
+;;; codex-ide-plugins-tests.el --- Tests for plugin management -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; Tests for the native Codex plugin browser and management operations.
+
+;;; Code:
+
+(require 'ert)
+(require 'codex-ide-test-fixtures)
+(require 'codex-ide-plugins)
+
+(defun codex-ide-plugins-test--plugin
+    (name id installed enabled &optional marketplace)
+  "Return a test plugin NAME with ID, INSTALLED, ENABLED, and MARKETPLACE."
+  (copy-tree
+   `((name . ,name)
+     (id . ,id)
+     (installed . ,(if installed t :json-false))
+     (enabled . ,(if enabled t :json-false))
+     (availability . "AVAILABLE")
+     (installPolicy . "AVAILABLE")
+     (version . "1.2.3")
+     (interface . ((displayName . ,(capitalize name))
+                   (shortDescription . ,(format "%s description" name))))
+     (codex-ide-marketplace . ,(or marketplace
+                                   '((name . "test-market")))))))
+
+(defmacro codex-ide-plugins-test--with-list (plugins &rest body)
+  "Create a rendered plugin list containing PLUGINS, then run BODY."
+  (declare (indent 1) (debug t))
+  `(with-temp-buffer
+     (codex-ide-plugins-mode)
+     (setq-local codex-ide-plugins--directory "/tmp/project/"
+                 codex-ide-plugins--items-by-id
+                 (make-hash-table :test #'equal))
+     (setq tabulated-list-format
+           [("Name" 26 t) ("Version" 14 t)
+            ("Installed" 10 t) ("Enabled" 9 t) ("Available" 10 t)
+            ("Marketplace" 22 t) ("Description" 48 t)]
+           tabulated-list-padding 2
+           tabulated-list-entries
+           (cl-loop for plugin in ,plugins
+                    for index from 0
+                    collect (codex-ide-plugins--plugin-entry plugin index)))
+     (tabulated-list-init-header)
+     (tabulated-list-print)
+     (goto-char (point-min))
+     ,@body))
+
+(ert-deftest codex-ide-plugins-normalizes-marketplaces-and-errors ()
+  (let* ((response
+          '((marketplaces
+             . (((name . "local")
+                 (path . "/tmp/marketplace.json")
+                 (plugins . (((name . "alpha") (id . "alpha@local")))))))
+            (marketplaceLoadErrors
+             . (((marketplacePath . "/tmp/broken.json")
+                 (message . "Broken marketplace"))))))
+         (normalized (codex-ide-plugins--normalize-response response))
+         (plugin (car (plist-get normalized :plugins))))
+    (should (equal (alist-get 'name plugin) "alpha"))
+    (should (equal (alist-get 'name (codex-ide-plugins--marketplace plugin))
+                   "local"))
+    (should-not (assq 'plugins (codex-ide-plugins--marketplace plugin)))
+    (should (= (length (plist-get normalized :errors)) 1))))
+
+(ert-deftest codex-ide-plugins-classifies-states ()
+  (let ((available (codex-ide-plugins-test--plugin
+                    "available" "available@test" nil nil))
+        (enabled (codex-ide-plugins-test--plugin
+                  "enabled" "enabled@test" t t))
+        (disabled (codex-ide-plugins-test--plugin
+                   "disabled" "disabled@test" t nil))
+        (admin-disabled (codex-ide-plugins-test--plugin
+                         "admin" "admin@test" nil nil))
+        (policy-disabled (codex-ide-plugins-test--plugin
+                          "policy" "policy@test" nil nil)))
+    (setf (alist-get 'availability admin-disabled) "DISABLED_BY_ADMIN")
+    (setf (alist-get 'installPolicy policy-disabled) "NOT_AVAILABLE")
+    (should (equal (codex-ide-plugins--state available) "Available"))
+    (should (equal (codex-ide-plugins--state enabled) "Enabled"))
+    (should (equal (codex-ide-plugins--state disabled) "Disabled"))
+    (should (equal (codex-ide-plugins--state admin-disabled) "Unavailable"))
+    (should (equal (codex-ide-plugins--state policy-disabled) "Unavailable"))))
+
+(ert-deftest codex-ide-plugins-mode-exposes-package-style-bindings ()
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "RET"))
+              #'codex-ide-plugins-detail))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "i"))
+              #'codex-ide-plugins-mark-install))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "k"))
+              #'codex-ide-plugins-mark-remove))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "K"))
+              #'codex-ide-plugins-remove))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "e"))
+              #'codex-ide-plugins-mark-enable))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "D"))
+              #'codex-ide-plugins-disable))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "x"))
+              #'codex-ide-plugins-execute-marks))
+  (should-not (commandp (lookup-key codex-ide-plugins-mode-map (kbd "+"))))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "% i"))
+              #'codex-ide-plugins-mark-by-installed))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "% e"))
+              #'codex-ide-plugins-mark-by-enabled))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "% a"))
+              #'codex-ide-plugins-mark-by-available))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "% n"))
+              #'codex-ide-plugins-mark-by-name))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "% m"))
+              #'codex-ide-plugins-mark-by-marketplace)))
+
+;; Plugin/list mock and response helpers.
+
+(defmacro codex-ide-plugins-test--with-empty-list (&rest body)
+  "Run BODY in an empty plugin list that renders `codex-ide-plugins--entries'."
+  (declare (indent 0) (debug t))
+  `(with-temp-buffer
+     (codex-ide-plugins-mode)
+     (setq-local codex-ide-plugins--directory "/tmp/project/")
+     (codex-ide-plugins--reset-items)
+     (setq tabulated-list-format
+           [("Name" 26 t) ("Version" 14 t)
+            ("Installed" 10 t) ("Enabled" 9 t) ("Available" 10 t)
+            ("Marketplace" 22 t) ("Description" 48 t)]
+           tabulated-list-padding 2
+           tabulated-list-entries #'codex-ide-plugins--entries)
+     (tabulated-list-init-header)
+     (tabulated-list-print)
+     ,@body))
+
+(defun codex-ide-plugins-test--response (&rest plugins)
+  "Return a plugin/list-shaped response containing PLUGINS."
+  `((marketplaces
+     . (((name . "test-market")
+         (plugins . ,plugins))))))
+
+(defmacro codex-ide-plugins-test--capturing-requests (&rest body)
+  "Run BODY while capturing the `plugin/list' request.
+Binds `list-callback', `list-force', and `list-calls' for BODY."
+  (declare (indent 0) (debug t))
+  `(let (list-callback list-force (list-calls 0))
+     (cl-letf (((symbol-function 'codex-ide-plugins--request-session)
+                (lambda () (make-codex-ide-session
+                            :directory "/tmp/project/")))
+               ((symbol-function 'codex-ide--list-plugins-async)
+                (lambda (_session force callback)
+                  (setq list-calls (1+ list-calls)
+                        list-force force
+                        list-callback callback))))
+       ,@body)))
+
+(ert-deftest codex-ide-plugins-open-shows-only-complete-catalog ()
+  ;; The first load shows only a loading row; installed plugins are not shown
+  ;; on their own while the complete catalog is still on its way.
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (should codex-ide-plugins--loading-p)
+      ;; Only the complete catalog is requested.
+      (should (= list-calls 1))
+      (should (functionp list-callback))
+      (should-not list-force)
+      (should (= (count-lines (point-min) (point-max)) 1))
+      (should (string-match-p "Fetching plugins" (buffer-string)))
+      (funcall list-callback
+               (codex-ide-plugins-test--response
+                (codex-ide-plugins-test--plugin
+                 "installed" "installed@test" t t)
+                (codex-ide-plugins-test--plugin
+                 "catalog" "catalog@test" nil nil))
+               nil)
+      (should-not codex-ide-plugins--loading-p)
+      (should codex-ide-plugins--loaded-p)
+      (should (= (length codex-ide-plugins--entries-cache) 2))
+      (should (string-match-p "Installed" (buffer-string)))
+      (should (string-match-p "Catalog" (buffer-string)))
+      (should-not (string-match-p "Fetching" (buffer-string)))
+      (should (equal (codex-ide-plugins--mode-line-status) "")))))
+
+(ert-deftest codex-ide-plugins-load-defers-gc-until-catalog-is-handled ()
+  (let (events)
+    (cl-letf (((symbol-function 'codex-ide--gc-deferral-begin)
+               (lambda () (push 'begin events)))
+              ((symbol-function 'codex-ide--gc-deferral-end)
+               (lambda () (push 'end events))))
+      (codex-ide-plugins-test--with-empty-list
+        (codex-ide-plugins-test--capturing-requests
+          (codex-ide-plugins--start-load)
+          (should (equal events '(begin)))
+          (funcall list-callback nil '((message . "Catalog unavailable")))
+          (should (equal events '(end begin))))))
+    (setq events nil)
+    (cl-letf (((symbol-function 'codex-ide--gc-deferral-begin)
+               (lambda () (push 'begin events)))
+              ((symbol-function 'codex-ide--gc-deferral-end)
+               (lambda () (push 'end events)))
+              ((symbol-function 'codex-ide-plugins--request-session)
+               (lambda () (error "No session"))))
+      (codex-ide-plugins-test--with-empty-list
+        (codex-ide-plugins--start-load)
+        (should (equal events '(end begin)))))))
+
+(ert-deftest codex-ide-plugins-empty-catalog-finishes-loading ()
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (funcall list-callback '((marketplaces)) nil)
+      (should codex-ide-plugins--loaded-p)
+      (should-not codex-ide-plugins--loading-p)
+      (should-not codex-ide-plugins--entries-cache)
+      (should-not (string-match-p "Fetching" (buffer-string))))))
+
+(ert-deftest codex-ide-plugins-reload-keeps-rows-until-catalog-arrives ()
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (funcall list-callback
+               (codex-ide-plugins-test--response
+                (codex-ide-plugins-test--plugin "old" "old@test" nil nil))
+               nil)
+      (setq list-callback nil)
+      (codex-ide-plugins--start-load t)
+      (should (eq list-force t))
+      ;; The previous complete catalog stays visible, with status only in the
+      ;; mode line.
+      (should (string-match-p "Old" (buffer-string)))
+      (should (= (count-lines (point-min) (point-max)) 1))
+      (should (string-match-p "Loading"
+                              (codex-ide-plugins--mode-line-status)))
+      (funcall list-callback
+               (codex-ide-plugins-test--response
+                (codex-ide-plugins-test--plugin "new" "new@test" nil nil))
+               nil)
+      (should (= (length codex-ide-plugins--entries-cache) 1))
+      (should (string-match-p "New" (buffer-string)))
+      (should-not (string-match-p "Old" (buffer-string))))))
+
+(ert-deftest codex-ide-plugins-first-load-error-renders-error-row ()
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (funcall list-callback nil '((message . "Catalog unavailable")))
+      (should-not codex-ide-plugins--loading-p)
+      (should (equal codex-ide-plugins--load-error "Catalog unavailable"))
+      (should (string-match-p "Catalog unavailable" (buffer-string))))))
+
+(ert-deftest codex-ide-plugins-reload-error-keeps-previous-catalog ()
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (funcall list-callback
+               (codex-ide-plugins-test--response
+                (codex-ide-plugins-test--plugin "old" "old@test" nil nil))
+               nil)
+      (codex-ide-plugins--start-load)
+      (funcall list-callback nil '((message . "Catalog unavailable")))
+      (should (string-match-p "Old" (buffer-string)))
+      (should-not (string-match-p "Catalog unavailable" (buffer-string)))
+      (should (equal (get-text-property
+                      1 'help-echo (codex-ide-plugins--mode-line-status))
+                     "Catalog unavailable")))))
+
+(ert-deftest codex-ide-plugins-printer-aligns-truncates-and-keeps-properties ()
+  (let ((plain (codex-ide-plugins-test--plugin "plain" "plain@test" nil nil))
+        (wide (codex-ide-plugins-test--plugin "wide" "wide@test" nil nil))
+        (long (codex-ide-plugins-test--plugin "long" "long@test" t t)))
+    (setf (alist-get 'displayName (alist-get 'interface wide)) "插件名称")
+    (setf (alist-get 'displayName (alist-get 'interface long))
+          (make-string 40 ?n))
+    (codex-ide-plugins-test--with-list (list plain wide long)
+      (should (eq tabulated-list-printer #'codex-ide-plugins--print-entry))
+      (cl-flet ((version-column (id)
+                  (goto-char (point-min))
+                  (while (not (equal (tabulated-list-get-id) id))
+                    (forward-line 1))
+                  (let ((start (point)))
+                    (goto-char (prop-match-beginning
+                                (text-property-search-forward
+                                 'tabulated-list-column-name "Version"
+                                 #'equal)))
+                    (should (looking-at-p "1\\.2\\.3"))
+                    (string-width
+                     (buffer-substring-no-properties start (point))))))
+        ;; Wide characters are padded by display width.
+        (should (= (version-column "plain@test")
+                   (version-column "wide@test")))
+        ;; Long names keep their full text for buffer search.  Characters past
+        ;; 23 are displayed as a three-character ellipsis, so the displayed
+        ;; width matches the column and only the raw text is longer.
+        (should (= (version-column "long@test")
+                   (+ (version-column "plain@test") (- 40 26)))))
+      (goto-char (point-min))
+      (should (search-forward (make-string 40 ?n) nil t))
+      (should (equal (get-text-property (1- (point)) 'display) "..."))
+      (should (vectorp (tabulated-list-get-entry)))
+      (goto-char (point-min))
+      (should (search-forward "插件名称" nil t))
+      (should (eq (get-text-property (match-beginning 0) 'face)
+                  'codex-ide-session-list-primary-face)))))
+
+(ert-deftest codex-ide-plugins-detail-loads-asynchronously ()
+  (let ((plugin (codex-ide-plugins-test--plugin
+                 "alpha" "alpha@test" nil nil))
+        callback detail-buffer)
+    (codex-ide-plugins-test--with-list (list plugin)
+      (cl-letf (((symbol-function 'codex-ide-plugins--request-session)
+                 (lambda () 'session))
+                ((symbol-function 'codex-ide--read-plugin-async)
+                 (lambda (_session _plugin _marketplace received-callback)
+                   (setq callback received-callback)))
+                ((symbol-function 'pop-to-buffer)
+                 (lambda (buffer &rest _)
+                   (setq detail-buffer buffer))))
+        (codex-ide-plugins-detail))
+      (should (functionp callback))
+      (with-current-buffer detail-buffer
+        (should (string-match-p "Loading plugin details" (buffer-string))))
+      (funcall callback
+               `((plugin . ((summary . ,plugin)
+                            (description . "Full detail"))))
+               nil)
+      (with-current-buffer detail-buffer
+        (should (string-match-p "Alpha" (buffer-string)))
+        (should (string-match-p "Full detail" (buffer-string))))
+      (kill-buffer detail-buffer))))
+
+(ert-deftest codex-ide-plugins-refresh-only-force-refetches-with-prefix ()
+  (with-temp-buffer
+    (codex-ide-plugins-mode)
+    (let (forces)
+      (cl-letf (((symbol-function 'codex-ide-plugins--start-load)
+                 (lambda (&optional force) (push force forces)))
+                ((symbol-function 'y-or-n-p) (lambda (_prompt) t)))
+        (let ((current-prefix-arg nil))
+          (call-interactively (key-binding (kbd "g"))))
+        (let ((current-prefix-arg '(4)))
+          (call-interactively (key-binding (kbd "g")))))
+      (should (equal (nreverse forces) '(nil (4)))))))
+
+(ert-deftest codex-ide-plugins-refresh-asks-for-confirmation ()
+  (with-temp-buffer
+    (codex-ide-plugins-mode)
+    (let (started prompts)
+      (cl-letf (((symbol-function 'codex-ide-plugins--start-load)
+                 (lambda (&optional _force) (setq started t)))
+                ((symbol-function 'y-or-n-p)
+                 (lambda (prompt) (push prompt prompts) nil)))
+        (call-interactively (key-binding (kbd "g"))))
+      (should (= (length prompts) 1))
+      (should-not started))))
+
+(ert-deftest codex-ide-plugins-revert-buffer-uses-cached-refresh ()
+  (with-temp-buffer
+    (codex-ide-plugins-mode)
+    (let (forces asked)
+      (cl-letf (((symbol-function 'codex-ide-plugins--start-load)
+                 (lambda (&optional force) (push force forces)))
+                ((symbol-function 'y-or-n-p)
+                 (lambda (_prompt) (setq asked t) t)))
+        ;; Interactive `revert-buffer' passes IGNORE-AUTO as t.
+        (revert-buffer t)
+        (should asked)
+        (setq asked nil)
+        (revert-buffer t t)
+        (should-not asked))
+      (should (equal forces '(nil nil))))))
+
+(ert-deftest codex-ide-plugins-has-no-capital-g-binding ()
+  (should-not (memq (lookup-key codex-ide-plugins-mode-map (kbd "G"))
+                    '(revert-buffer codex-ide-plugins-refresh))))
+
+(ert-deftest codex-ide-plugins-reuses-loaded-buffer-without-refetching ()
+  (let* ((directory (codex-ide--normalize-directory "/tmp/project"))
+         (session (make-codex-ide-session :directory directory))
+         (buffer (get-buffer-create codex-ide-plugins--buffer-name))
+         started)
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer
+            (codex-ide-plugins-mode)
+            (setq-local codex-ide-plugins--directory directory
+                        codex-ide-plugins--loaded-p t
+                        codex-ide-plugins--loading-p nil))
+          (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+                    ((symbol-function 'codex-ide-plugins--start-load)
+                     (lambda (&rest _) (setq started t))))
+            (should (eq (codex-ide-plugins session) nil))
+            (should-not started)))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-plugins-special-marks-and-unmark-all ()
+  (let ((available (codex-ide-plugins-test--plugin
+                    "available" "available@test" nil nil))
+        (enabled (codex-ide-plugins-test--plugin
+                  "enabled" "enabled@test" t t)))
+    (codex-ide-plugins-test--with-list (list available enabled)
+      (codex-ide-plugins-mark-install)
+      (codex-ide-plugins-mark-disable)
+      (should (equal (mapcar #'cdr (codex-ide-plugins--marks)) '(?I ?D)))
+      (codex-ide-plugins-unmark-all)
+      (should-not (codex-ide-plugins--marks)))))
+
+(ert-deftest codex-ide-plugins-inapplicable-marks-are-silent-no-ops ()
+  ;; Mark functions do nothing (no error, no mark) when the operation
+  ;; does not apply to the plugin at point, matching list-packages behavior.
+  (let ((available (codex-ide-plugins-test--plugin
+                    "available" "available@test" nil nil)))
+    (codex-ide-plugins-test--with-list (list available)
+      (codex-ide-plugins-mark-remove)
+      (codex-ide-plugins-mark-enable)
+      (codex-ide-plugins-mark-disable)
+      (should-not (codex-ide-plugins--marks)))))
+
+(ert-deftest codex-ide-plugins-column-marking-uses-full-values ()
+  (let ((alpha (codex-ide-plugins-test--plugin
+                "alpha" "alpha@test" nil nil))
+        (beta (codex-ide-plugins-test--plugin
+               "beta" "beta@test" nil nil)))
+    (setf (alist-get 'shortDescription
+                     (codex-ide-plugins--interface beta))
+          "A uniquely matching complete description")
+    (codex-ide-plugins-test--with-list (list alpha beta)
+      (codex-ide-plugins--mark-by-column
+       'description "Description" "uniquely matching")
+      (should (= (length (codex-ide-plugins--marks)) 1))
+      (should (equal (caar (codex-ide-plugins--marks)) "beta@test")))))
+
+(ert-deftest codex-ide-plugins-capital-action-prefers-generic-marks ()
+  (let ((alpha (codex-ide-plugins-test--plugin
+                "alpha" "alpha@test" nil nil))
+        (beta (codex-ide-plugins-test--plugin
+               "beta" "beta@test" nil nil))
+        captured)
+    (codex-ide-plugins-test--with-list (list alpha beta)
+      (codex-ide-plugins-mark)
+      (cl-letf (((symbol-function 'codex-ide-plugins--execute-actions)
+                 (lambda (actions) (setq captured actions))))
+        (codex-ide-plugins-install))
+      (should (= (length captured) 1))
+      (should (eq (caar captured) 'install))
+      (should (equal (alist-get 'name (nth 2 (car captured))) "alpha")))))
+
+(ert-deftest codex-ide-plugins-execute-marks-runs-each-operation ()
+  (let ((available (codex-ide-plugins-test--plugin
+                    "available" "available@test" nil nil))
+        (enabled (codex-ide-plugins-test--plugin
+                  "enabled" "enabled@test" t t))
+        actions refreshed)
+    (codex-ide-plugins-test--with-list (list available enabled)
+      (codex-ide-plugins-mark-install)
+      (codex-ide-plugins-mark-disable)
+      (cl-letf (((symbol-function 'codex-ide-plugins--confirm-actions)
+                 (lambda (_) t))
+                ((symbol-function 'codex-ide-plugins--request-session)
+                 (lambda () 'session))
+                ((symbol-function 'codex-ide-plugins--perform-action-async)
+                 (lambda (session kind plugin callback)
+                   (push (list session kind (alist-get 'id plugin)) actions)
+                   (funcall callback '((status . "ok")) nil)))
+                ((symbol-function
+                  'codex-ide-plugins--refresh-completion-caches)
+                 #'ignore)
+                ((symbol-function 'codex-ide-plugins--start-load)
+                 (lambda (&rest _) (codex-ide-plugins--refresh-list)))
+                ((symbol-function 'codex-ide-plugins--refresh-list)
+                 (lambda () (setq refreshed t))))
+        (codex-ide-plugins-execute-marks))
+      (should refreshed)
+      (should (equal (nreverse actions)
+                     '((session install "available@test")
+                       (session disable "enabled@test"))))
+      (should-not (codex-ide-plugins--marks)))))
+
+(provide 'codex-ide-plugins-tests)
+
+;;; codex-ide-plugins-tests.el ends here

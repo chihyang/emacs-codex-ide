@@ -50,6 +50,75 @@ EVENT is a symbol naming the lifecycle change, SESSION is the affected
   `(let ((buffer-undo-list t))
      ,@body))
 
+(defconst codex-ide--large-payload-chars (* 1024 1024)
+  "Size in characters above which an app-server message counts as large.")
+
+(defconst codex-ide--deferred-gc-threshold (* 256 1024 1024)
+  "Temporary `gc-cons-threshold' used while handling large payloads.
+Large app-server responses allocate hundreds of megabytes while being parsed
+and rendered.  With a small threshold, each collection scans the whole Emacs
+heap, so a few collections can take longer than the work itself.")
+
+(defmacro codex-ide--with-deferred-gc (condition &rest body)
+  "Run BODY with garbage collection deferred when CONDITION is non-nil.
+The threshold is only ever raised, and the normal value returns as soon as
+BODY exits, so memory is reclaimed by the next ordinary collection."
+  (declare (indent 1) (debug t))
+  `(let ((gc-cons-threshold
+          (if ,condition
+              (max gc-cons-threshold codex-ide--deferred-gc-threshold)
+            gc-cons-threshold)))
+     ,@body))
+
+(defconst codex-ide--gc-deferral-max-seconds 120
+  "Longest time a pending request may keep garbage collection deferred.")
+
+(defvar codex-ide--gc-deferral-count 0
+  "Number of pending requests that currently defer garbage collection.")
+
+(defvar codex-ide--gc-deferral-saved-threshold nil
+  "Global `gc-cons-threshold' to restore when GC deferral ends.")
+
+(defvar codex-ide--gc-deferral-timer nil
+  "Safety timer that ends GC deferral if a request never completes.")
+
+(defun codex-ide--gc-deferral-begin ()
+  "Defer garbage collection globally until `codex-ide--gc-deferral-end'.
+Use this around an asynchronous request whose response is known to be very
+large.  Collections that run between process filter calls cannot be avoided
+by a `let' binding, so the global value is raised instead.  A safety timer
+restores it after `codex-ide--gc-deferral-max-seconds'."
+  (when (zerop codex-ide--gc-deferral-count)
+    (let ((saved (default-toplevel-value 'gc-cons-threshold)))
+      (setq codex-ide--gc-deferral-saved-threshold saved)
+      (set-default-toplevel-value
+       'gc-cons-threshold (max saved codex-ide--deferred-gc-threshold))
+      (setq codex-ide--gc-deferral-timer
+            (run-at-time codex-ide--gc-deferral-max-seconds nil
+                         #'codex-ide--gc-deferral-reset))))
+  (setq codex-ide--gc-deferral-count (1+ codex-ide--gc-deferral-count)))
+
+(defun codex-ide--gc-deferral-end ()
+  "End one GC deferral started by `codex-ide--gc-deferral-begin'."
+  (when (> codex-ide--gc-deferral-count 0)
+    (setq codex-ide--gc-deferral-count (1- codex-ide--gc-deferral-count))
+    (when (zerop codex-ide--gc-deferral-count)
+      (codex-ide--gc-deferral-reset))))
+
+(defun codex-ide--gc-deferral-reset ()
+  "End all GC deferrals and restore the saved global threshold.
+The threshold is left alone if something else changed it meanwhile."
+  (when (timerp codex-ide--gc-deferral-timer)
+    (cancel-timer codex-ide--gc-deferral-timer))
+  (let ((saved codex-ide--gc-deferral-saved-threshold))
+    (when (and saved
+               (= (default-toplevel-value 'gc-cons-threshold)
+                  (max saved codex-ide--deferred-gc-threshold)))
+      (set-default-toplevel-value 'gc-cons-threshold saved)))
+  (setq codex-ide--gc-deferral-count 0
+        codex-ide--gc-deferral-saved-threshold nil
+        codex-ide--gc-deferral-timer nil))
+
 (defun codex-ide--discard-buffer-undo-history ()
   "Discard undo history for the current buffer."
   (unless (eq buffer-undo-list t)

@@ -167,17 +167,21 @@ Description, and Location respectively.  Skill changes automatically refresh
 `$skill` completion.
 Type `/plugins` to open one package-list-style plugin browser for the current
 project; it is also available as `M-x codex-ide-plugins`.  Installed and
-available marketplace plugins appear together with State, Name, Marketplace,
-Version, and Description columns.  `RET` or `i` opens details.  `a`, `r`, `e`,
-and `d` place install, remove, enable, and disable marks for `x` to execute;
-capital `A`, `R`, `E`, and `D` act on generic `>` marks, or the current row
-when no generic marks exist.  `u` clears one mark, `U` clears all marks, and
-`g` refreshes from app-server caches; `C-u g` forces remote catalog refetching.
-`% s`, `% n`, `% m`, `% v`, and `% d`
-generically mark rows by State, Name, Marketplace, Version, and Description.
-The browser loads installed plugins separately and requests available plugins
-in server-side pages of `codex-ide-plugins-page-size` rows; press `+` to request
-the next page.  Older app servers fall back to `plugin/list`.  Plugin detail
+available marketplace plugins appear together with Name,
+Version, Installed, Enabled, Available, Marketplace, and Description
+columns.  `RET` opens details.  `i`, `k`, `e`, and `d` place install, remove,
+enable, and disable marks for `x` to execute; `m` places a generic `>` mark, and
+capital `I`, `K`, `E`, and `D` act on generic `>` marks, or the current row when
+no generic marks exist.  `u` clears one mark and `U` clears all marks.  `g` asks
+for confirmation and then refreshes from app-server caches; `C-u g` asks and
+then forces remote catalog refetching.  `% i`, `% e`, `% a`, `% n`, `% m`,
+`% v`, and `% d` generically mark rows by Installed, Enabled, Available, Name,
+Marketplace, Version, and Description.
+Opening the browser loads the full catalog from Codex's local catalog cache
+via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
+the current rows visible while it reloads from that cache, with progress in
+the mode line, and `C-u g` asks Codex to refetch the remote catalog and update
+its cache.  Plugin detail
 reads and marked operations run asynchronously, and plugin changes refresh
 `$skill` completion in live sessions.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,

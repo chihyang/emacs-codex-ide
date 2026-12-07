@@ -13,119 +13,119 @@
 
 (let ((loads (get 'codex-ide 'custom-loads))) (if (member '"codex-ide" loads) nil (put 'codex-ide 'custom-loads (cons '"codex-ide" loads)) (put 'tools 'custom-loads (cons 'codex-ide (get 'tools 'custom-loads)))))
 (defvar codex-ide-cli-path "codex"
-"Path to the Codex CLI executable.")
+  "Path to the Codex CLI executable.")
 (custom-autoload 'codex-ide-cli-path "codex-ide" t)
 (defvar codex-ide-buffer-name-function #'codex-ide--default-buffer-name
-"Function used to derive the Codex session buffer name.")
+  "Function used to derive the Codex session buffer name.")
 (custom-autoload 'codex-ide-buffer-name-function "codex-ide" t)
 (defvar codex-ide-cli-extra-flags ""
-"Additional flags appended to the `codex app-server` command.")
+  "Additional flags appended to the `codex app-server` command.")
 (custom-autoload 'codex-ide-cli-extra-flags "codex-ide" t)
 (defvar codex-ide-app-server-transport 'daemon
-"Transport used to communicate with Codex app-server.
+  "Transport used to communicate with Codex app-server.
 `daemon' connects through `codex app-server proxy' to the shared managed
 daemon.  `stdio' starts an independent app-server process for each session.")
 (custom-autoload 'codex-ide-app-server-transport "codex-ide" t)
 (defvar codex-ide-model nil
-"Optional model name for new or resumed threads and later turns.")
+  "Optional model name for new or resumed threads and later turns.")
 (custom-autoload 'codex-ide-model "codex-ide" t)
 (put 'codex-ide-model 'safe-local-variable (lambda (value) (or (null value) (stringp value))))
 (defvar codex-ide-fast "off"
-"Whether to request Codex Fast mode.
+  "Whether to request Codex Fast mode.
 When set to \"on\", Codex IDE sends app-server `serviceTier' as \"priority\".
 When set to \"off\", Codex IDE leaves `serviceTier' unset.")
 (custom-autoload 'codex-ide-fast "codex-ide" t)
 (put 'codex-ide-fast 'safe-local-variable (lambda (value) (member value '("off" "on"))))
 (defvar codex-ide-reasoning-effort "medium"
-"Reasoning effort sent for new or resumed threads and later turns.")
+  "Reasoning effort sent for new or resumed threads and later turns.")
 (custom-autoload 'codex-ide-reasoning-effort "codex-ide" t)
 (put 'codex-ide-reasoning-effort 'safe-local-variable (lambda (value) (member value '("none" "minimal" "low" "medium" "high" "xhigh" "max" "ultra"))))
 (defvar codex-ide-running-submit-action 'steer
-"Action used by `codex-ide-submit' while a Codex turn is running.")
+  "Action used by `codex-ide-submit' while a Codex turn is running.")
 (custom-autoload 'codex-ide-running-submit-action "codex-ide" t)
 (defvar codex-ide-image-detail "auto"
-"Image detail setting used when submitting local image files.")
+  "Image detail setting used when submitting local image files.")
 (custom-autoload 'codex-ide-image-detail "codex-ide" t)
 (put 'codex-ide-image-detail 'safe-local-variable (lambda (value) (member value '("auto" "low" "high" "original"))))
 (defvar codex-ide-image-thumbnail-max-height 96
-"Maximum height in pixels for local image thumbnail previews.
+  "Maximum height in pixels for local image thumbnail previews.
 Set to nil to disable thumbnail previews.")
 (custom-autoload 'codex-ide-image-thumbnail-max-height "codex-ide" t)
 (put 'codex-ide-image-thumbnail-max-height 'safe-local-variable (lambda (value) (or (null value) (and (integerp value) (> value 0)))))
 (defvar codex-ide-prompt-placeholder-text "Tell Codex what to do..."
-"Placeholder text displayed in an empty idle Codex prompt.")
+  "Placeholder text displayed in an empty idle Codex prompt.")
 (custom-autoload 'codex-ide-prompt-placeholder-text "codex-ide" t)
 (defvar codex-ide-steering-placeholder-text "Running..."
-"Placeholder text displayed in an empty Codex prompt during a running turn.")
+  "Placeholder text displayed in an empty Codex prompt during a running turn.")
 (custom-autoload 'codex-ide-steering-placeholder-text "codex-ide" t)
 (defvar codex-ide-placeholder-ellipsis-animation-interval 0.5
-"Seconds between animated trailing ellipsis frames in busy prompt help.
+  "Seconds between animated trailing ellipsis frames in busy prompt help.
 When nil or zero, busy prompt help displays its text unchanged.")
 (custom-autoload 'codex-ide-placeholder-ellipsis-animation-interval "codex-ide" t)
 (defvar codex-ide-status-placeholder-text-alist '(("approval" . "Seeking approval...") ("interrupting" . "Interrupting..."))
-"Alist mapping Codex session statuses to active prompt placeholder text.
+  "Alist mapping Codex session statuses to active prompt placeholder text.
 
 Entries are matched against lowercase status strings.  When a busy session
 status has no entry here, `codex-ide-steering-placeholder-text' is used.")
 (custom-autoload 'codex-ide-status-placeholder-text-alist "codex-ide" t)
 (defvar codex-ide-session-baseline-prompt "\n- You are a Codex server running inside Emacs.\n- You can use MCP tools to inspect and interact with the running Emacs session.\n- Interpret Emacs terminology as relevant context to the user's request: buffers, regions, windows, point, mark, current file, etc.\n- Responses are rendered as Markdown in an Emacs buffer.\n- Markdown pipe tables are rendered as visible tables.\n- In table cells, wrap code-like identifiers, filenames, paths, symbols, and expressions in backticks.\n- Use markdown links for code references, for example [`foo.el`](/tmp/foo.el#L3C2).\n- Avoid bare underscores or asterisks for code-like text inside tables; use backticks instead.\n- Do not needlessly use Emacs commands to accomplish agent tasks."
-"Optional baseline prompt injected into the first real prompt of a new thread.")
+  "Optional baseline prompt injected into the first real prompt of a new thread.")
 (custom-autoload 'codex-ide-session-baseline-prompt "codex-ide" t)
 (defvar codex-ide-emacs-context-policy 'all
-"Which Emacs context blocks to include in submitted prompts.
+  "Which Emacs context blocks to include in submitted prompts.
 
 The session context block contains `codex-ide-session-baseline-prompt' and is
 sent at most once per thread.  The prompt context block contains the focused
 Emacs buffer, point, and active selection for each prompt.")
 (custom-autoload 'codex-ide-emacs-context-policy "codex-ide" t)
 (defvar codex-ide-buffer-name-prefix "codex"
-"Prefix used when creating Codex session buffer names.")
+  "Prefix used when creating Codex session buffer names.")
 (custom-autoload 'codex-ide-buffer-name-prefix "codex-ide" t)
 (defvar codex-ide-new-session-split nil
-"Window split direction to use when showing newly created Codex sessions.")
+  "Window split direction to use when showing newly created Codex sessions.")
 (custom-autoload 'codex-ide-new-session-split "codex-ide" t)
 (defvar codex-ide-diff-inline-fold-threshold 12
-"Maximum inline diff lines to show before folding by default.
+  "Maximum inline diff lines to show before folding by default.
 When nil, inline diffs never start folded.")
 (custom-autoload 'codex-ide-diff-inline-fold-threshold "codex-ide" t)
 (defvar codex-ide-diff-auto-display-policy 'never
-"When Codex should auto-display file-change diffs in a standalone diff buffer.")
+  "When Codex should auto-display file-change diffs in a standalone diff buffer.")
 (custom-autoload 'codex-ide-diff-auto-display-policy "codex-ide" t)
 (defvar codex-ide-session-enable-visual-line-mode t
-"Whether Codex session buffers should enable `visual-line-mode' by default.")
+  "Whether Codex session buffers should enable `visual-line-mode' by default.")
 (custom-autoload 'codex-ide-session-enable-visual-line-mode "codex-ide" t)
 (defvar codex-ide-approval-policy "on-request"
-"Approval policy for new or resumed Codex threads and later turns.")
+  "Approval policy for new or resumed Codex threads and later turns.")
 (custom-autoload 'codex-ide-approval-policy "codex-ide" t)
 (defvar codex-ide-sandbox-mode "workspace-write"
-"Sandbox mode for new or resumed Codex threads and later turns.")
+  "Sandbox mode for new or resumed Codex threads and later turns.")
 (custom-autoload 'codex-ide-sandbox-mode "codex-ide" t)
 (defvar codex-ide-personality "pragmatic"
-"Personality for new or resumed Codex threads and later turns.")
+  "Personality for new or resumed Codex threads and later turns.")
 (custom-autoload 'codex-ide-personality "codex-ide" t)
 (defvar codex-ide-request-timeout 10
-"Seconds to wait for synchronous app-server responses.")
+  "Seconds to wait for synchronous app-server responses.")
 (custom-autoload 'codex-ide-request-timeout "codex-ide" t)
 (defvar codex-ide-log-max-lines 10000
-"Maximum number of lines to keep in each Codex log buffer.")
+  "Maximum number of lines to keep in each Codex log buffer.")
 (custom-autoload 'codex-ide-log-max-lines "codex-ide" t)
 (defvar codex-ide-logging-enabled nil
-"Whether codex-ide should create and write diagnostic log buffers.")
+  "Whether codex-ide should create and write diagnostic log buffers.")
 (custom-autoload 'codex-ide-logging-enabled "codex-ide" t)
 (defvar codex-ide-log-stream-deltas nil
-"Whether to log every streamed output delta.")
+  "Whether to log every streamed output delta.")
 (custom-autoload 'codex-ide-log-stream-deltas "codex-ide" t)
 (defvar codex-ide-resume-summary-turn-limit 100
-"How many recent turns to summarize when resuming a stored thread.")
+  "How many recent turns to summarize when resuming a stored thread.")
 (custom-autoload 'codex-ide-resume-summary-turn-limit "codex-ide" t)
 (defvar codex-ide-thread-list-default-limit 100
-"Default number of stored threads to request when listing threads.
+  "Default number of stored threads to request when listing threads.
 
 This value is used when protocol callers do not pass an explicit
 thread-list limit.")
 (custom-autoload 'codex-ide-thread-list-default-limit "codex-ide" t)
 (autoload 'codex-ide-toggle-logging-enabled "codex-ide"
-"Toggle `codex-ide-logging-enabled' interactively." t)
+  "Toggle `codex-ide-logging-enabled' interactively." t)
 (register-definition-prefixes "codex-ide" '("codex-ide-buffer-display-when-approval-required"))
 
 
@@ -213,7 +213,7 @@ This is used to bypass bridge-originated elicitation prompts when
 ;;; Generated autoloads from codex-ide-transient.el
 
 (autoload 'codex-ide-apply-config-preset "codex-ide-transient"
-"Prompt for and apply a named Codex config preset." t)
+  "Prompt for and apply a named Codex config preset." t)
 (autoload 'codex-ide-menu "codex-ide-transient" nil t)
 (autoload 'codex-ide-agent-config-menu "codex-ide-transient" nil t)
 (autoload 'codex-ide-debug-menu "codex-ide-transient" nil t)
@@ -315,7 +315,7 @@ Decode JSON PAYLOAD, dispatch a bridge tool call, and return JSON.
 ;;; Generated autoloads from codex-ide-delete-session-thread.el
 
 (autoload 'codex-ide-delete-session-thread "codex-ide-delete-session-thread"
-"Permanently delete Codex THREAD-ID through the app server.
+  "Permanently delete Codex THREAD-ID through the app server.
 
 If a live session buffer is attached to THREAD-ID, prompt before requesting
 deletion.  Tear down that local session only after the server confirms success.
@@ -404,29 +404,29 @@ while 1 would fully replace the background with the foreground color.")
 ;;; Generated autoloads from codex-ide-transcript.el
 
 (autoload 'codex-ide-delete-backward-or-remove-attached-image "codex-ide-transcript"
-"Delete backward, or remove the attached image token at point.
+  "Delete backward, or remove an attached image or path mention at point.
 
 (fn &optional ARG)" t)
 (autoload 'codex-ide-delete-forward-or-remove-attached-image "codex-ide-transcript"
-"Delete forward, or remove the attached image token at point.
+  "Delete forward, or remove an attached image or path mention at point.
 
 (fn &optional ARG)" t)
 (autoload 'codex-ide-prompt "codex-ide-transcript"
-"Prompt for a Codex message in the minibuffer and submit it from the Codex buffer." t)
+  "Prompt for a Codex message in the minibuffer and submit it from the Codex buffer." t)
 (autoload 'codex-ide-previous-prompt-history "codex-ide-transcript"
-"Replace the current prompt with the previous prompt from history." t)
+  "Replace the current prompt with the previous prompt from history." t)
 (autoload 'codex-ide-next-prompt-history "codex-ide-transcript"
-"Replace the current prompt with the next prompt from history." t)
+  "Replace the current prompt with the next prompt from history." t)
 (autoload 'codex-ide-previous-prompt-line "codex-ide-transcript"
-"Jump to the previous user prompt line in the session buffer." t)
+  "Jump to the previous user prompt line in the session buffer." t)
 (autoload 'codex-ide-next-prompt-line "codex-ide-transcript"
-"Jump to the next user prompt line in the session buffer." t)
+  "Jump to the next user prompt line in the session buffer." t)
 (autoload 'codex-ide-submit "codex-ide-transcript"
-"Submit the current in-buffer prompt to Codex." t)
+  "Submit the current in-buffer prompt to Codex." t)
 (autoload 'codex-ide-steer "codex-ide-transcript"
-"Submit the current prompt as steering input to the active Codex turn." t)
+  "Submit the current prompt as steering input to the active Codex turn." t)
 (autoload 'codex-ide-queue "codex-ide-transcript"
-"Queue the current prompt as the next Codex turn." t)
+  "Queue the current prompt as the next Codex turn." t)
 (register-definition-prefixes "codex-ide-transcript" '("codex-ide-"))
 
 
@@ -452,49 +452,49 @@ while 1 would fully replace the background with the foreground color.")
 
 ;;; Generated autoloads from codex-ide-session.el
 
-(autoload 'codex-ide "codex-ide-session"
-"Start Codex in the current buffer's directory.
-With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
-
-(fn &optional CHOOSE-DIRECTORY)" t)
-(autoload 'codex-ide-continue "codex-ide-session"
-"Resume the most recent Codex session for the current directory." t)
-(autoload 'codex-ide-show-cli-info "codex-ide-session"
-"Report Codex CLI availability and version." t)
-(autoload 'codex-ide-stop "codex-ide-session"
-"Stop the Codex session associated with the current session buffer." t)
-(autoload 'codex-ide-reset-current-session "codex-ide-session"
-"Stop the current Codex session and start a new one in the same buffer." t)
 (autoload 'codex-ide-change-working-directory "codex-ide-session"
-"Change the current Codex session's working directory to DIRECTORY.
+  "Change the current Codex session's working directory to DIRECTORY.
 Interactively, prompt for DIRECTORY.  Like Codex CLI's `/cd', preserve the
 conversation by forking it into the destination directory.  The session's
 Emacs buffer follows the change, including its `default-directory', project
 header, and generated buffer name.
 
 (fn &optional DIRECTORY)" t)
+(autoload 'codex-ide "codex-ide-session"
+  "Start Codex in the current buffer's directory.
+With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
+
+(fn &optional CHOOSE-DIRECTORY)" t)
+(autoload 'codex-ide-continue "codex-ide-session"
+  "Resume the most recent Codex session for the current directory." t)
+(autoload 'codex-ide-show-cli-info "codex-ide-session"
+  "Report Codex CLI availability and version." t)
+(autoload 'codex-ide-stop "codex-ide-session"
+  "Stop the Codex session associated with the current session buffer." t)
+(autoload 'codex-ide-reset-current-session "codex-ide-session"
+  "Stop the current Codex session and start a new one in the same buffer." t)
 (autoload 'codex-ide-switch-to-buffer "codex-ide-session"
-"Show the Codex buffer for the current project." t)
+  "Show the Codex buffer for the current project." t)
 (autoload 'codex-ide-interrupt "codex-ide-session"
-"Interrupt the active Codex turn for the current project." t)
+  "Interrupt the active Codex turn for the current project." t)
 (register-definition-prefixes "codex-ide-session" '("codex-ide--"))
 
 
 ;;; Generated autoloads from codex-ide-session-mode.el
 
 (autoload 'codex-ide-session-mode-nav-forward "codex-ide-session-mode"
-"Move point to the next focal point in a Codex session buffer." t)
+  "Move point to the next focal point in a Codex session buffer." t)
 (autoload 'codex-ide-session-mode-nav-backward "codex-ide-session-mode"
-"Move point to the previous focal point in a Codex session buffer." t)
+  "Move point to the previous focal point in a Codex session buffer." t)
 (autoload 'codex-ide-session-transcript-set-detail-level "codex-ide-session-mode"
-"Set the current session transcript detail LEVEL.
+  "Set the current session transcript detail LEVEL.
 Interactively, prompt for LEVEL.  LEVEL must be `standard' or `compact'.
 
 (fn LEVEL)" t)
 (autoload 'codex-ide-session-transcript-toggle-detail-level "codex-ide-session-mode"
-"Toggle the current session transcript between standard and compact detail." t)
+  "Toggle the current session transcript between standard and compact detail." t)
 (autoload 'codex-ide-session-mode "codex-ide-session-mode"
-"Major mode for Codex app-server session buffers.
+  "Major mode for Codex app-server session buffers.
 
 * \\<codex-ide-session-mode-map>\\[codex-ide-submit] submits the active prompt.
 
@@ -520,7 +520,11 @@ adds these bindings:
 
 * \\[codex-ide-session-mode-read-shell-command-or-insert-bang] reads a local shell command from an empty prompt.
 
-* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention.
+* \\[codex-ide-session-mode-read-path-mention-or-insert-at] reads a project file or directory mention, or replaces one at point.
+
+* \\[codex-ide-session-mode-edit-path-mention] replaces the file or directory mention at point.
+
+* \\[codex-ide-session-mode-remove-path-mention] removes the file or directory mention at point or in the active region.
 
 * \\[codex-ide-session-mode-read-skill-mention-or-insert-dollar] reads a skill mention.
 
@@ -545,7 +549,7 @@ penultimate step during initialization." t)
 ;;; Generated autoloads from codex-ide-config.el
 
 (autoload 'codex-ide-set-model-and-reasoning-effort "codex-ide-config"
-"Prompt for a Codex model, then prompt for reasoning effort, and apply both.
+  "Prompt for a Codex model, then prompt for reasoning effort, and apply both.
 When MODEL is an empty string, clear the configured model.  SESSION defaults to
 the session associated with the current buffer.  Interactively, prompt for the
 target scope after reading both values.
@@ -562,11 +566,11 @@ target scope after reading both values.
 ;;; Generated autoloads from codex-ide-diff-view.el
 
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view"
-"Open or reuse the canonical session diff buffer for SESSION.
+  "Open or reuse the canonical session diff buffer for SESSION.
 
 (fn &optional SESSION)" t)
 (autoload 'codex-ide-diff-open-combined-turn-buffer "codex-ide-diff-view"
-"Open the combined diff for SESSION TURN-ID in a standalone diff buffer.
+  "Open the combined diff for SESSION TURN-ID in a standalone diff buffer.
 When called interactively with nil TURN-ID, use the last transcript turn at or
 above point.  Otherwise, when TURN-ID is nil, prefer the running turn and
 otherwise use the most recent completed turn.
@@ -604,11 +608,11 @@ otherwise use the most recent completed turn.
 ;;; Generated autoloads from codex-ide-images.el
 
 (autoload 'codex-ide-submit-image "codex-ide-images"
-"Attach local image file PATH to the current Codex prompt.
+  "Attach local image file PATH to the current Codex prompt.
 
 (fn PATH)" t)
 (autoload 'codex-ide-submit-clipboard-image "codex-ide-images"
-"Attach the macOS clipboard image to the current Codex prompt." t)
+  "Attach the macOS clipboard image to the current Codex prompt." t)
 (register-definition-prefixes "codex-ide-images" '("codex-ide--"))
 
 
@@ -616,36 +620,36 @@ otherwise use the most recent completed turn.
 ;;; Generated autoloads from codex-ide-slash-command.el
 
 (autoload 'codex-ide-slash-command-set-model "codex-ide-slash-command"
-"Set the Codex model and reasoning effort for the current session.
+  "Set the Codex model and reasoning effort for the current session.
 
 (fn &optional MODEL REASONING-EFFORT)" t)
 (autoload 'codex-ide-slash-command-set-reasoning-effort "codex-ide-slash-command"
-"Set the reasoning effort for the current session.
+  "Set the reasoning effort for the current session.
 
 (fn &optional VALUE)" t)
 (autoload 'codex-ide-slash-command-toggle-fast "codex-ide-slash-command"
-"Toggle fast mode for the current session." t)
+  "Toggle fast mode for the current session." t)
 (autoload 'codex-ide-slash-command-toggle-plan "codex-ide-slash-command"
-"Toggle Plan mode for the current session." t)
+  "Toggle Plan mode for the current session." t)
 (autoload 'codex-ide-slash-command-fork "codex-ide-slash-command"
-"Confirm, fork, and open the current Codex session." t)
+  "Confirm, fork, and open the current Codex session." t)
 (register-definition-prefixes "codex-ide-slash-command" '("codex-ide-slash-command"))
 
 
 ;;; Generated autoloads from codex-ide-loop.el
 
 (autoload 'codex-ide-loop-nav-forward "codex-ide-loop"
-"Move to the next interactive button in the current loop buffer." t)
+  "Move to the next interactive button in the current loop buffer." t)
 (autoload 'codex-ide-loop-nav-backward "codex-ide-loop"
-"Move to the previous interactive button in the current loop buffer." t)
+  "Move to the previous interactive button in the current loop buffer." t)
 (autoload 'codex-ide-loop-create "codex-ide-loop"
-"Create or show a loop buffer for the current Codex session.
+  "Create or show a loop buffer for the current Codex session.
 INTERVAL is read interactively and accepts suffixes supported by
 `codex-ide-loop-default-interval'.  The new loop starts paused.
 
 (fn INTERVAL)" t)
 (autoload 'codex-ide-loop-jump-or-create "codex-ide-loop"
-"Jump to this session's loop buffer, or create one with INTERVAL.
+  "Jump to this session's loop buffer, or create one with INTERVAL.
 
 This command is session-buffer scoped.  It reuses the loop associated with the
 current Codex session buffer when one exists.  Otherwise, it prompts for an
@@ -653,42 +657,42 @@ interval unless INTERVAL was supplied programmatically.
 
 (fn &optional INTERVAL)" t)
 (autoload 'codex-ide-loop-start "codex-ide-loop"
-"Start or resume the current Codex loop." t)
+  "Start or resume the current Codex loop." t)
 (autoload 'codex-ide-loop-pause "codex-ide-loop"
-"Pause the current Codex loop." t)
+  "Pause the current Codex loop." t)
 (autoload 'codex-ide-loop-set-interval "codex-ide-loop"
-"Set the current Codex loop interval to INTERVAL.
+  "Set the current Codex loop interval to INTERVAL.
 
 When called interactively, prompt for an interval using the current loop
 interval as the default.  Active loops are rescheduled from now.
 
 (fn &optional INTERVAL)" t)
 (autoload 'codex-ide-loop-stop "codex-ide-loop"
-"Stop and detach the current Codex loop." t)
+  "Stop and detach the current Codex loop." t)
 (autoload 'codex-ide-loop-send-now "codex-ide-loop"
-"Submit the current loop prompt immediately when the session is ready." t)
+  "Submit the current loop prompt immediately when the session is ready." t)
 (autoload 'codex-ide-loop-jump-to-session "codex-ide-loop"
-"Show the session buffer attached to the current Codex loop." t)
+  "Show the session buffer attached to the current Codex loop." t)
 (autoload 'codex-ide-loop-jump-to-loop "codex-ide-loop"
-"Show the loop buffer attached to the current Codex session." t)
+  "Show the loop buffer attached to the current Codex session." t)
 (register-definition-prefixes "codex-ide-loop" '("codex-ide-loop-"))
 
 
 ;;; Generated autoloads from codex-ide-agents.el
 
 (defvar codex-ide-agents-auto-refresh-interval 5
-"Seconds between fallback refreshes of visible agents buffers.
+  "Seconds between fallback refreshes of visible agents buffers.
 Set this to nil or a non-positive number to disable timer polling.  Session
 events can still schedule automatic refreshes when polling is disabled.")
 (custom-autoload 'codex-ide-agents-auto-refresh-interval "codex-ide-agents" t)
 (defvar codex-ide-agents-event-refresh-delay 0.1
-"Idle delay used to coalesce agents refreshes after session events.")
+  "Idle delay used to coalesce agents refreshes after session events.")
 (custom-autoload 'codex-ide-agents-event-refresh-delay "codex-ide-agents" t)
 (defvar codex-ide-agents-minibuffer-title-width 48
-"Maximum display width of a session title in agents minibuffer prompts.")
+  "Maximum display width of a session title in agents minibuffer prompts.")
 (custom-autoload 'codex-ide-agents-minibuffer-title-width "codex-ide-agents" t)
 (autoload 'codex-ide-agents "codex-ide-agents"
-"Show a flat list of Codex sessions across all working directories." t)
+  "Show a flat list of Codex sessions across all working directories." t)
 (register-definition-prefixes "codex-ide-agents" '("codex-ide-agents-"))
 
 
@@ -700,7 +704,7 @@ events can still schedule automatic refreshes when polling is disabled.")
 ;;; Generated autoloads from codex-ide-compaction.el
 
 (autoload 'codex-ide-compact "codex-ide-compaction"
-"Request first-class context compaction for the current Codex session." t)
+  "Request first-class context compaction for the current Codex session." t)
 
 
 ;;; Generated autoloads from codex-ide-mention.el
@@ -716,14 +720,14 @@ events can still schedule automatic refreshes when polling is disabled.")
 ;;; Generated autoloads from codex-ide-subagents.el
 
 (autoload 'codex-ide-subagents "codex-ide-subagents"
-"Switch among the current Codex session and all of its subagents." t)
+  "Switch among the current Codex session and all of its subagents." t)
 (register-definition-prefixes "codex-ide-subagents" '("codex-ide-subagents--"))
 
 
 ;;; Generated autoloads from codex-ide-session-status.el
 
 (autoload 'codex-ide-show-session-status "codex-ide-session-status"
-"Show detailed status for the current Codex session." t)
+  "Show detailed status for the current Codex session." t)
 (register-definition-prefixes "codex-ide-session-status" '("codex-ide-session-status--"))
 
 
@@ -741,10 +745,19 @@ events can still schedule automatic refreshes when polling is disabled.")
 ;;; Generated autoloads from codex-ide-skills.el
 
 (autoload 'codex-ide-skills "codex-ide-skills"
-"Browse skills available to SESSION or the current project.
+  "Browse skills available to SESSION or the current project.
 
 (fn &optional SESSION)" t)
 (register-definition-prefixes "codex-ide-skills" '("codex-ide-skills-"))
+
+
+;;; Generated autoloads from codex-ide-plugins.el
+
+(autoload 'codex-ide-plugins "codex-ide-plugins"
+  "Browse plugins available to SESSION or the current project.
+
+(fn &optional SESSION)" t)
+(register-definition-prefixes "codex-ide-plugins" '("codex-ide-plugins-"))
 
 ;;; End of scraped data
 
