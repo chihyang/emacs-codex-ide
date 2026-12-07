@@ -578,54 +578,65 @@ replaces it."
   (pcase-let ((`(,kind . ,item) (codex-ide-plugins--item-at-point)))
     (codex-ide-plugins--show-detail kind item)))
 
-(defun codex-ide-plugins--mark-with-character (character)
-  "Mark the plugin at point with CHARACTER and advance."
-  (codex-ide-plugins--plugin-at-point)
-  (tabulated-list-put-tag (char-to-string character) t))
+(defun codex-ide-plugins--mark-when (predicate character)
+  "Mark the plugin at point with CHARACTER when PREDICATE accepts it.
+Point always advances to the next line, as in `package-menu-mode', whether or
+not the row was marked.  Rows that are not plugins are never marked."
+  (let* ((item (and codex-ide-plugins--items-by-id
+                    (gethash (tabulated-list-get-id)
+                             codex-ide-plugins--items-by-id)))
+         (plugin (and (eq (car item) 'plugin) (cdr item))))
+    (if (and plugin (funcall predicate plugin))
+        (tabulated-list-put-tag (char-to-string character) t)
+      (forward-line 1))))
 
 (defun codex-ide-plugins-mark ()
   "Mark the plugin at point generically and advance."
-  (interactive) (codex-ide-plugins--mark-with-character ?>))
+  (interactive)
+  (codex-ide-plugins--mark-when #'always ?>))
 
 (defun codex-ide-plugins-mark-install ()
   "Mark the available plugin at point for installation and advance.
-Has no effect when the plugin is already installed or unavailable."
+Only advances when the plugin is already installed or unavailable."
   (interactive)
-  (let ((plugin (codex-ide-plugins--plugin-at-point)))
-    (when (and (not (codex-ide-plugins--installed-p plugin))
-               (codex-ide-plugins--available-p plugin))
-      (codex-ide-plugins--mark-with-character ?I))))
+  (codex-ide-plugins--mark-when
+   (lambda (plugin)
+     (and (not (codex-ide-plugins--installed-p plugin))
+          (codex-ide-plugins--available-p plugin)))
+   ?I))
 
 (defun codex-ide-plugins-mark-remove ()
   "Mark the installed plugin at point for removal and advance.
-Has no effect when the plugin is not installed."
+Only advances when the plugin is not installed."
   (interactive)
-  (when (codex-ide-plugins--installed-p (codex-ide-plugins--plugin-at-point))
-    (codex-ide-plugins--mark-with-character ?K)))
+  (codex-ide-plugins--mark-when #'codex-ide-plugins--installed-p ?K))
 
 (defun codex-ide-plugins-mark-enable ()
   "Mark the disabled installed plugin at point for enabling and advance.
-Has no effect when the plugin is not installed or is already enabled."
+Only advances when the plugin is not installed or is already enabled."
   (interactive)
-  (let ((plugin (codex-ide-plugins--plugin-at-point)))
-    (when (and (codex-ide-plugins--installed-p plugin)
-               (not (codex-ide-plugins--enabled-p plugin)))
-      (codex-ide-plugins--mark-with-character ?E))))
+  (codex-ide-plugins--mark-when
+   (lambda (plugin)
+     (and (codex-ide-plugins--installed-p plugin)
+          (not (codex-ide-plugins--enabled-p plugin))))
+   ?E))
 
 (defun codex-ide-plugins-mark-disable ()
   "Mark the enabled plugin at point for disabling and advance.
-Has no effect when the plugin is not installed or not enabled."
+Only advances when the plugin is not installed or not enabled."
   (interactive)
-  (let ((plugin (codex-ide-plugins--plugin-at-point)))
-    (when (and (codex-ide-plugins--installed-p plugin)
-               (codex-ide-plugins--enabled-p plugin))
-      (codex-ide-plugins--mark-with-character ?D))))
+  (codex-ide-plugins--mark-when
+   (lambda (plugin)
+     (and (codex-ide-plugins--installed-p plugin)
+          (codex-ide-plugins--enabled-p plugin)))
+   ?D))
 
 (defun codex-ide-plugins-unmark ()
   "Remove the mark at point and advance."
   (interactive)
-  (codex-ide-plugins--plugin-at-point)
-  (tabulated-list-put-tag " " t))
+  (if (tabulated-list-get-id)
+      (tabulated-list-put-tag " " t)
+    (forward-line 1)))
 
 (defun codex-ide-plugins--marks ()
   "Return marked row ids and characters in buffer order."

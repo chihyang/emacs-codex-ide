@@ -420,15 +420,35 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (codex-ide-plugins-unmark-all)
       (should-not (codex-ide-plugins--marks)))))
 
-(ert-deftest codex-ide-plugins-inapplicable-marks-are-silent-no-ops ()
-  ;; Mark functions do nothing (no error, no mark) when the operation
-  ;; does not apply to the plugin at point, matching list-packages behavior.
-  (let ((available (codex-ide-plugins-test--plugin
-                    "available" "available@test" nil nil)))
-    (codex-ide-plugins-test--with-list (list available)
-      (codex-ide-plugins-mark-remove)
-      (codex-ide-plugins-mark-enable)
-      (codex-ide-plugins-mark-disable)
+(ert-deftest codex-ide-plugins-inapplicable-marks-advance-without-marking ()
+  ;; Like `package-menu-mode', mark keys always advance to the next line,
+  ;; but only mark rows the operation applies to.
+  (let ((plugins (cl-loop for name in '("a" "b" "c" "d" "e")
+                          collect (codex-ide-plugins-test--plugin
+                                   name (concat name "@test") nil nil))))
+    (setf (alist-get 'installPolicy (nth 0 plugins)) "NOT_AVAILABLE")
+    (codex-ide-plugins-test--with-list plugins
+      (dolist (command '(codex-ide-plugins-mark-install
+                         codex-ide-plugins-mark-remove
+                         codex-ide-plugins-mark-enable
+                         codex-ide-plugins-mark-disable))
+        (let ((line (line-number-at-pos)))
+          (funcall command)
+          (should (= (line-number-at-pos) (1+ line)))))
+      (should-not (codex-ide-plugins--marks))
+      ;; Unmarking an unmarked row also advances.
+      (let ((line (line-number-at-pos)))
+        (codex-ide-plugins-unmark)
+        (should (= (line-number-at-pos) (1+ line)))))))
+
+(ert-deftest codex-ide-plugins-mark-keys-advance-past-non-plugin-rows ()
+  (codex-ide-plugins-test--with-empty-list
+    (codex-ide-plugins-test--capturing-requests
+      (codex-ide-plugins--start-load)
+      (goto-char (point-min))
+      ;; The only row is the loading status row.
+      (codex-ide-plugins-mark)
+      (should (eobp))
       (should-not (codex-ide-plugins--marks)))))
 
 (ert-deftest codex-ide-plugins-column-marking-uses-full-values ()

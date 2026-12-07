@@ -177,7 +177,8 @@ no generic marks exist.  `u` clears one mark and `U` clears all marks.  `g` asks
 for confirmation and then refreshes from app-server caches; `C-u g` asks and
 then forces remote catalog refetching.  `% i`, `% e`, `% a`, `% n`, `% m`,
 `% v`, and `% d` generically mark rows by Installed, Enabled, Available, Name,
-Marketplace, Version, and Description.
+Marketplace, Version, and Description.  Like `package-menu-mode`, mark keys
+always move to the next line and only mark rows the operation applies to.
 Opening the browser loads the full catalog from Codex's local catalog cache
 via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
 the current rows visible while it reloads from that cache, with progress in
