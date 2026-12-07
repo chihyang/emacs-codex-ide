@@ -25,8 +25,8 @@
 ;;
 ;; Keys: TAB folds a turn and S-TAB every turn, n/p and M-n/M-p move, RET
 ;; visits the entry in the transcript, SPC/DEL show it in another window and
-;; scroll it, w copies it, f forks before the turn to redo it, g refreshes,
-;; and q quits.
+;; scroll it, w copies it, d shows its changes as a diff, o opens a changed
+;; file, f forks before the turn to redo it, g refreshes, and q quits.
 
 ;;; Code:
 
@@ -37,13 +37,16 @@
 (require 'subr-x)
 (require 'codex-ide-core)
 (require 'codex-ide-context)
+(require 'codex-ide-diff-data)
 (require 'codex-ide-protocol)
 (require 'codex-ide-section)
 (require 'codex-ide-session)
 (require 'codex-ide-session-graph-model)
 (require 'codex-ide-thread-history)
 (require 'codex-ide-transcript)
+(require 'codex-ide-utils)
 (require 'codex-ide-window)
+(require 'diff-mode)
 
 ;; The agents list opens logs, so it is loaded on demand rather than required.
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
@@ -172,6 +175,8 @@ expands one either way."
 (define-key codex-ide-session-log-mode-map (kbd "g") #'codex-ide-session-log-refresh)
 (define-key codex-ide-session-log-mode-map (kbd "f") #'codex-ide-session-log-fork)
 (define-key codex-ide-session-log-mode-map (kbd "w") #'codex-ide-session-log-copy)
+(define-key codex-ide-session-log-mode-map (kbd "d") #'codex-ide-session-log-diff)
+(define-key codex-ide-session-log-mode-map (kbd "o") #'codex-ide-session-log-visit-file)
 (define-key codex-ide-session-log-mode-map (kbd "TAB") #'codex-ide-session-log-toggle-turn)
 ;; S-TAB folds the whole buffer, as in Magit, Org, and outline-mode.
 (define-key codex-ide-session-log-mode-map (kbd "<backtab>") #'codex-ide-session-log-toggle-all-turns)
@@ -351,7 +356,7 @@ tells them apart."
 TIMESTAMP is in seconds or milliseconds since the epoch.  NOW defaults to
 the current time."
   (when (numberp timestamp)
-    (let* ((seconds (if (> timestamp 1e11) (/ timestamp 1000.0) timestamp))
+    (let* ((seconds (float-time (codex-ide--human-time-normalize timestamp)))
            (age (max 0 (- (or now (float-time)) seconds)))
            (unit (seq-find (lambda (unit) (>= age (cdr unit)))
                            '(("year" . 31536000) ("month" . 2592000)
@@ -923,6 +928,95 @@ the entry's full Codex id instead."
                (truncate-string-to-width
                 (or (codex-ide-session-log--one-line text) text)
                 60 nil nil "...")))))
+
+(defconst codex-ide-session-log--diff-buffer-name "*Codex Log Diff*"
+  "Name of the buffer that shows the changes of a session log entry.")
+
+(defun codex-ide-session-log--file-change-at-point ()
+  "Return the file change node at point, or nil."
+  (when-let* ((node (codex-ide-session-log--node-at-point)))
+    (and (eq (codex-ide-graph-node-type node) 'file-change) node)))
+
+(defun codex-ide-session-log-diff ()
+  "Show the changes of the entry at point in a `diff-mode' buffer.
+On a file change line, show that change; elsewhere in a turn, show every
+change the turn made.  The diff comes from the stored session, so the
+session need not be open, and the diff buffer's commands work as usual:
+\\<diff-mode-shared-map>\\[diff-goto-source] visits the changed line."
+  (interactive)
+  (let* ((turn (or (codex-ide-session-log--turn-at-point)
+                   (user-error "No turn at point")))
+         (change (codex-ide-session-log--file-change-at-point))
+         (text (if change
+                   (codex-ide--file-change-diff-text
+                    (codex-ide-graph-node-raw change))
+                 (codex-ide--combine-diff-texts
+                  (codex-ide--turn-file-change-diff-texts
+                   (codex-ide-graph-turn-to-raw
+                    codex-ide-session-log--graph turn)))))
+         (directory codex-ide-session-log--directory)
+         (buffer (get-buffer-create codex-ide-session-log--diff-buffer-name)))
+    (when (or (null text) (string-empty-p (string-trim text)))
+      (user-error (if change
+                      "This change has no stored diff"
+                    "This turn changed no files")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert text "\n"))
+      (diff-mode)
+      ;; File names in the diff are relative to the session's directory.
+      (setq default-directory directory
+            buffer-read-only t)
+      (set-buffer-modified-p nil)
+      (goto-char (point-min)))
+    (codex-ide-display-buffer
+     buffer codex-ide--display-buffer-other-window-pop-up-action :select t)))
+
+(defun codex-ide-session-log--change-line (change)
+  "Return the first changed line of file CHANGE, from its diff, or nil."
+  (let ((diff (alist-get 'diff change)))
+    (when (and (stringp diff)
+               (string-match "^@@ -[0-9,]+ \\+\\([0-9]+\\)" diff))
+      (string-to-number (match-string 1 diff)))))
+
+(defun codex-ide-session-log-visit-file ()
+  "Open the file that the change at point touched, at its first change.
+When the change touched several files, choose one with the picker that `@'
+mentions use, limited to those files."
+  (interactive)
+  (let* ((node (or (codex-ide-session-log--file-change-at-point)
+                   (user-error "Not on a file change")))
+         (directory codex-ide-session-log--directory)
+         (changes (seq-filter (lambda (change)
+                                (stringp (alist-get 'path change)))
+                              (alist-get 'changes
+                                         (codex-ide-graph-node-raw node))))
+         (path-of (lambda (change)
+                    (expand-file-name (alist-get 'path change) directory)))
+         (change
+          (if (cdr changes)
+              (codex-ide-read-entry
+               "Visit changed file: " changes
+               :name (lambda (change)
+                       (file-relative-name (funcall path-of change) directory))
+               :annotation
+               (lambda (change)
+                 (format "  [%s%s]"
+                         (codex-ide-session-log--change-kind change)
+                         (if (file-exists-p (funcall path-of change))
+                             ""
+                           ", missing"))))
+            (or (car changes) (user-error "This change names no file"))))
+         (path (and change (funcall path-of change))))
+    (unless path
+      (user-error "No file chosen"))
+    (unless (file-exists-p path)
+      (user-error "%s no longer exists" (abbreviate-file-name path)))
+    (pop-to-buffer (find-file-noselect path))
+    (when-let* ((line (codex-ide-session-log--change-line change)))
+      (goto-char (point-min))
+      (forward-line (1- line)))))
 
 (defun codex-ide-session-log--detail-text (node)
   "Return the full text shown for item NODE."

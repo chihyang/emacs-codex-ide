@@ -278,13 +278,13 @@ Later-phase actions on the node at point:
 
 | Key | Action | Based on |
 | --- | --- | --- |
-| `d` | Diff of this turn | existing turn-specific diff view |
+| `d` | Diff of this file change, or of the whole turn (done) | stored diffs in a `diff-mode` buffer, so closed sessions work |
 | `D` or region | Combined diff across a range of turns | existing diff data |
 | `f` | Fork before this turn, with its prompt left to edit (done) | `thread/fork` with `lastTurnId` |
 | `V` | Undo this turn's file changes, with confirmation | reversed turn diff |
-| `w` | Copy the prompt, reply, or command at point | |
+| `w` | Copy the content of the entry at point (done) | |
 | `y` | Reuse this prompt in the current session | |
-| `o` | Visit the file of a file change | |
+| `o` | Visit the file of a file change, at its first change (done) | the `@` picker, limited to the change's files |
 | `!` | Rerun a command after confirmation | |
 | `a` / `k` | Approve or decline a pending approval | existing approval flow |
 | `i` | Full node detail | |

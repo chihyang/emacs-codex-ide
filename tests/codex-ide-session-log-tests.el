@@ -749,6 +749,96 @@
       (should (eq (key-binding (kbd key))
                   #'codex-ide-session-log-toggle-all-turns)))))
 
+(ert-deftest codex-ide-session-log-shows-diffs ()
+  (codex-ide-session-log-test--with-log
+    (let ((directory default-directory))
+      (unwind-protect
+          (cl-flet ((diff-at (text)
+                      (codex-ide-session-log-test--goto text)
+                      (save-window-excursion
+                        (with-current-buffer (window-buffer
+                                              (codex-ide-session-log-diff))
+                          (should (derived-mode-p 'diff-mode))
+                          (should buffer-read-only)
+                          (should (equal default-directory directory))
+                          (buffer-string)))))
+            ;; A file change line shows that change; a turn line shows every
+            ;; change of the turn.
+            (should (string-match-p "^\\+new$" (diff-at "|-+ a.el")))
+            (should (string-match-p "^-old$" (diff-at "> Fix the refresh race")))
+            ;; A turn without file changes has nothing to show.
+            (codex-ide-session-log-test--goto "> Run the full suite")
+            (should-error (codex-ide-session-log-diff) :type 'user-error)
+            (should (eq (key-binding (kbd "d")) #'codex-ide-session-log-diff)))
+        (when-let* ((diff (get-buffer codex-ide-session-log--diff-buffer-name)))
+          (kill-buffer diff))))))
+
+(ert-deftest codex-ide-session-log-visits-changed-files ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-log-files-" t)))
+         (a (expand-file-name "a.el" root))
+         (b (expand-file-name "src/b.el" root))
+         (graph (codex-ide-graph-from-thread-read
+                 `((thread
+                    (id . "t3")
+                    (turns
+                     ((id . "x")
+                      (items
+                       ((id . "u") (type . "userMessage") (text . "edit"))
+                       ((id . "one") (type . "fileChange")
+                        (changes ((path . ,a) (kind (type . "update"))
+                                  (diff . "@@ -3,1 +3,1 @@\n-c\n+C\n"))))
+                       ((id . "two") (type . "fileChange")
+                        (changes ((path . ,a) (kind (type . "update"))
+                                  (diff . "@@ -1 +1 @@\n-a\n+A\n"))
+                                 ((path . ,b) (kind (type . "add"))
+                                  (diff . "@@ -0,0 +1,2 @@\n+x\n+y\n")))))))))))
+         (log nil) visited candidates annotations)
+    (make-directory (file-name-directory b) t)
+    (with-temp-file a (insert "a\nb\nC\nd\n"))
+    (with-temp-file b (insert "x\ny\n"))
+    (unwind-protect
+        (save-window-excursion
+          (setq log (codex-ide-session-log-show-thread "t3" root graph))
+          (with-current-buffer log
+            ;; One file: open it at the first changed line.
+            (codex-ide-session-log-test--goto (concat "|-+ " a))
+            (codex-ide-session-log-visit-file)
+            (setq visited (list buffer-file-name (line-number-at-pos)))
+            (should (equal visited (list a 3)))
+            (kill-buffer (current-buffer))
+            ;; Several files: pick one with the @ picker, limited to them.
+            (with-current-buffer log
+              ;; The line lists both paths, truncated to the window.
+              (codex-ide-session-log-test--goto (concat "`-+ " a))
+              (cl-letf (((symbol-function 'completing-read)
+                         (lambda (_prompt collection &rest _)
+                           (setq candidates collection
+                                 annotations
+                                 (mapcar (plist-get completion-extra-properties
+                                                    :annotation-function)
+                                         collection))
+                           "src/b.el")))
+                (codex-ide-session-log-visit-file))
+              (should (equal candidates '("a.el" "src/b.el")))
+              (should (equal annotations '("  [update]" "  [add]")))
+              (should (equal buffer-file-name b))
+              (should (= (line-number-at-pos) 1))
+              (kill-buffer (current-buffer)))
+            ;; A file that no longer exists is reported, not created.
+            (delete-file a)
+            (with-current-buffer log
+              (codex-ide-session-log-test--goto (concat "|-+ " a))
+              (should-error (codex-ide-session-log-visit-file) :type 'user-error)
+              (should-not (get-file-buffer a))
+              ;; Only file change lines have files to open.
+              (codex-ide-session-log-test--goto "> edit")
+              (should-error (codex-ide-session-log-visit-file) :type 'user-error)
+              (should (eq (key-binding (kbd "o"))
+                          #'codex-ide-session-log-visit-file)))))
+      (when (buffer-live-p log)
+        (kill-buffer log))
+      (delete-directory root t))))
+
 (provide 'codex-ide-session-log-tests)
 
 ;;; codex-ide-session-log-tests.el ends here
