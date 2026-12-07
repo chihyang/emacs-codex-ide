@@ -22,7 +22,7 @@ official Codex documentation as reviewed on 2026-10-22.
 
 | Status | Feature | Missing functionality |
 | --- | --- | --- |
-| COMPLETE | Plugin management | Browse installed and marketplace plugins with `/plugins` in one package-list-style table loaded from Codex's local catalog cache, inspect plugin details, mark and execute install, remove, enable, and disable actions, refresh with `g`, and force a remote catalog refetch with `C-u g`. |
+| COMPLETE | Plugin management | Browse installed and marketplace plugins with `/plugins` in one package-list-style table loaded from Codex's local catalog cache, mark and execute install, remove, enable, and disable actions, refresh with `g`, and force a remote catalog refetch with `C-u g`. Install, uninstall, enable, or disable a single plugin with completion through `M-x codex-ide-plugin-install`, `codex-ide-plugin-uninstall`, `codex-ide-plugin-enable`, and `codex-ide-plugin-disable`. `M-x codex-ide-describe-plugin` and `RET` in the browser open a `describe-package`-style detail view that shows installed, enabled, and available status with buttons for the operations that apply. |
 | TODO | Apps and connectors | Browse available apps, authenticate connections, and insert app mentions into prompts. |
 | TODO | MCP management | List general MCP servers and tools, inspect diagnostics, add or remove servers, and perform MCP OAuth login/logout. Existing MCP tool calls and elicitations are already supported. |
 | TODO | Complete prompt mentions | `$skill` and project-relative `@` file/directory completion are implemented. App and plugin mentions remain. |

@@ -336,16 +336,16 @@ The milestone is complete when:
 ## Later work
 
 - Improve editable file and directory mentions in the active prompt.
-  **Largely complete (committed).** Immediate styling on selection, in-place
+  **Complete (committed).** Immediate styling on selection, in-place
   reselect (`C-c C-e`), read-only tokens with clean removal, and undo safety
-  are implemented. The remaining uncommitted piece is a buffer-recency-ordered
-  picker that opens first when `@` is typed and lets the user press `@` again
-  to switch to native file completion; remote paths are kept opaque throughout.
+  are implemented. A buffer-recency-ordered picker opens first when `@` is
+  typed and lets the user press `@` again to switch to native file
+  completion; remote paths are kept opaque throughout.
   - ~~Apply mention styling as soon as `@file` or `@directory` is selected.~~
   - ~~Keep the prompt ordinary editable Emacs text with clean editing and undo.~~
   - ~~Add an in-place replace/reselect action seeded with the current target.~~
-  - Buffer picker ordered by recency, with `@` escape to file completion and
-    remote-safe candidate collection: **in progress, not yet committed**.
+  - ~~Buffer picker ordered by recency, with `@` escape to file completion and
+    remote-safe candidate collection.~~
 - Prevent prompt submission from reconnecting stale TRAMP locations.
   **Complete (committed).** Submission, context collection, mention encoding,
   and rendering no longer invoke remote file-name handlers for already-selected
