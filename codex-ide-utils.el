@@ -6,7 +6,30 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'subr-x)
+
+(cl-defun codex-ide-read-entry (prompt entries &key name annotation default setup)
+  "Read one of ENTRIES with PROMPT and return it.
+This is the picker behind `@' mentions: NAME returns an entry's candidate
+string and ANNOTATION, when non-nil, its annotation.  Candidates keep the
+order of ENTRIES, and the answer must match one of them.  DEFAULT is the
+entry offered by default, and SETUP, when non-nil, runs in the minibuffer.
+Return nil when the minibuffer is left without a matching answer."
+  (let* ((table (mapcar (lambda (entry) (cons (funcall name entry) entry))
+                        entries))
+         (completion-extra-properties
+          (list :annotation-function
+                (and annotation
+                     (lambda (candidate)
+                       (when-let* ((entry (cdr (assoc candidate table))))
+                         (funcall annotation entry))))
+                :display-sort-function #'identity
+                :cycle-sort-function #'identity))
+         (selected (minibuffer-with-setup-hook (or setup #'ignore)
+                     (completing-read prompt (mapcar #'car table) nil t nil nil
+                                      (and default (funcall name default))))))
+    (cdr (assoc selected table))))
 
 (defun codex-ide-short-turn-id (turn-id)
   "Return a compact display label for TURN-ID.

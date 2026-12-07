@@ -17,6 +17,7 @@
 (require 'subr-x)
 (require 'codex-ide-core)
 (require 'codex-ide-protocol)
+(require 'codex-ide-utils)
 
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
 
@@ -428,41 +429,19 @@ collecting candidates never invokes a file handler."
 When INITIAL-PATH belongs to an entry, use its buffer as the default choice.
 Return `files' when the user presses `@' to switch to file completion."
   (let* ((codex-ide-mention--switch-to-files-p nil)
-         (initial-entry
-          (and initial-path
-               (seq-find (lambda (entry)
-                           (equal initial-path (plist-get entry :path)))
-                         entries)))
-         (candidates (mapcar (lambda (entry)
-                               (buffer-name (plist-get entry :buffer)))
-                             entries))
-         (completion-extra-properties
-          (list
-           :annotation-function
-           (lambda (candidate)
-             (when-let* ((entry (seq-find
-                                 (lambda (item)
-                                   (equal candidate
-                                          (buffer-name
-                                           (plist-get item :buffer))))
-                                 entries)))
-               (codex-ide-mention--buffer-path-annotation entry)))
-           :display-sort-function #'identity
-           :cycle-sort-function #'identity))
-         (selected
-          (minibuffer-with-setup-hook
-              #'codex-ide-mention--buffer-picker-setup
-            (completing-read "Mention buffer (@ for files): "
-                             candidates nil t nil nil
-                             (and initial-entry
-                                  (buffer-name
-                                   (plist-get initial-entry :buffer)))))))
+         (entry (codex-ide-read-entry
+                 "Mention buffer (@ for files): " entries
+                 :name (lambda (entry) (buffer-name (plist-get entry :buffer)))
+                 :annotation #'codex-ide-mention--buffer-path-annotation
+                 :default (and initial-path
+                               (seq-find (lambda (entry)
+                                           (equal initial-path
+                                                  (plist-get entry :path)))
+                                         entries))
+                 :setup #'codex-ide-mention--buffer-picker-setup)))
     (if codex-ide-mention--switch-to-files-p
         'files
-      (seq-find (lambda (entry)
-                  (equal selected
-                         (buffer-name (plist-get entry :buffer))))
-                entries))))
+      entry)))
 
 (defun codex-ide-mention--read-file-path (root &optional initial-path)
   "Read a file or directory rooted at ROOT, seeded by INITIAL-PATH."
