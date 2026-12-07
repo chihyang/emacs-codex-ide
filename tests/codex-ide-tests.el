@@ -8034,6 +8034,72 @@
       (will-retry . nil)
       (turn-id . "turn-1")))))
 
+(ert-deftest codex-ide-transcript-prompt-text-position-skips-prefix ()
+  (with-temp-buffer
+    (insert "reply\n")
+    (let ((turn-start (point))
+          (inhibit-read-only t))
+      (codex-ide-renderer-insert-restored-user-message "Do it")
+      (insert "answer\n")
+      (goto-char (codex-ide--transcript-prompt-text-position turn-start))
+      (should (looking-at "Do it"))
+      ;; Without a prompt right after it, the position is kept.
+      (should (= (codex-ide--transcript-prompt-text-position 1) 1)))))
+
+(ert-deftest codex-ide-restore-thread-read-transcript-tags-items-with-ids ()
+  (let* ((project-dir (codex-ide-test--make-temp-project))
+         (session nil)
+         (thread-read
+          `((thread . ((id . "thread-item-ids")
+                       (turns . (((id . "turn-1")
+                                  (items . (((type . "userMessage")
+                                             (content . (((type . "text")
+                                                          (text . "Look around")))))
+                                            ((type . "commandExecution")
+                                             (id . "item-command")
+                                             (command . "ls")
+                                             (cwd . ,project-dir)
+                                             (aggregatedOutput . "a\n")
+                                             (exitCode . 0)
+                                             (status . "completed"))
+                                            ((type . "mcpToolCall")
+                                             (id . "item-mcp")
+                                             (server . "emacs")
+                                             (tool . "context")
+                                             (status . "completed"))
+                                            ((type . "webSearch")
+                                             (query . "no id here"))
+                                            ((type . "agentMessage")
+                                             (id . "item-reply")
+                                             (text . "All done."))))))))))))
+    (codex-ide-test-with-fixture
+     project-dir
+     (codex-ide-test-with-fake-processes
+      (setq session (codex-ide--create-process-session))
+      (should (codex-ide--restore-thread-read-transcript session thread-read))
+      (let ((buffer (codex-ide-session-buffer session)))
+        (cl-flet ((line-at (item-id)
+                    (when-let* ((pos (codex-ide--transcript-item-position
+                                      buffer item-id)))
+                      (with-current-buffer buffer
+                        (save-excursion
+                          (goto-char pos)
+                          (buffer-substring-no-properties
+                           pos (line-end-position)))))))
+          (should (string-match-p "\\`\\* Ran command" (line-at "item-command")))
+          (should (string-match-p "\\`\\* Called emacs.context"
+                                  (line-at "item-mcp")))
+          ;; Items without ids are tagged with the shared fallback id.
+          (should (string-match-p "no id here"
+                                  (line-at (codex-ide-stored-item-fallback-id
+                                            "turn-1" 3))))
+          (should (string-match-p "All done\\." (line-at "item-reply")))
+          (should-not (line-at "item-missing"))
+          ;; Each item starts after the previous one.
+          (should (< (codex-ide--transcript-item-position buffer "item-command")
+                     (codex-ide--transcript-item-position buffer "item-mcp")
+                     (codex-ide--transcript-item-position buffer "item-reply")))))))))
+
 (ert-deftest codex-ide-restore-thread-read-transcript-restores-command-output-lazily ()
   (let* ((project-dir (codex-ide-test--make-temp-project))
          (session nil)

@@ -393,6 +393,12 @@ The first live session in a workspace uses no suffix."
   (and (codex-ide-session-p session)
        (codex-ide-session-query-only session)))
 
+(defun codex-ide-stored-item-fallback-id (turn-id index)
+  "Return the deterministic id for stored item INDEX of TURN-ID.
+Stored history items without an id of their own use it, so the transcript
+and the session graph name such items the same way."
+  (format "restored-%s-item-%d" (or turn-id "turn") index))
+
 (defun codex-ide--timestamp-now ()
   "Return the current time as a sortable timestamp."
   (float-time))

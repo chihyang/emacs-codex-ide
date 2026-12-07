@@ -478,6 +478,9 @@ window size change."
 (defconst codex-ide-agent-item-type-property 'codex-ide-agent-item-type
   "Text property storing the originating agent item type for transcript text.")
 
+(defconst codex-ide-item-id-property 'codex-ide-item-id
+  "Text property storing the id of the Codex item that transcript text shows.")
+
 (defconst codex-ide-item-result-overlay-property
   'codex-ide-item-result-overlay
   "Text property storing an expandable item-result overlay.")

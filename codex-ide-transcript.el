@@ -40,6 +40,7 @@
 (require 'json)
 (require 'seq)
 (require 'subr-x)
+(require 'text-property-search)
 (require 'codex-ide-approvals-data)
 (require 'codex-ide-context)
 (require 'codex-ide-core)
@@ -110,6 +111,11 @@
 
 (defvar codex-ide--current-agent-item-type nil
   "Item type associated with the agent transcript text being inserted.")
+
+(defvar codex-ide--current-agent-item-id nil
+  "Id of the Codex item whose transcript text is being inserted.
+Text inserted while it is bound is tagged with `codex-ide-item-id-property',
+so other views can find where an item starts in the transcript.")
 
 (defvar codex-ide--current-item-detail-marker nil
   "Marker before the current item section's compact-hideable footer.")
@@ -331,7 +337,37 @@ record the resulting end position with
    (when (markerp codex-ide--current-transcript-log-marker)
      (list codex-ide-log-marker-property codex-ide--current-transcript-log-marker))
    (when (stringp codex-ide--current-agent-item-type)
-     (list codex-ide-agent-item-type-property codex-ide--current-agent-item-type))))
+     (list codex-ide-agent-item-type-property codex-ide--current-agent-item-type))
+   (when (stringp codex-ide--current-agent-item-id)
+     (list codex-ide-item-id-property codex-ide--current-agent-item-id))))
+
+(defun codex-ide--transcript-prompt-text-position (position)
+  "Return where the prompt text starts for a turn beginning at POSITION.
+POSITION is a turn start, which precedes the prompt's padding.  Return the
+position just after the prompt's \"> \" prefix, or POSITION when no prefix
+follows it directly."
+  (save-excursion
+    (goto-char position)
+    (skip-chars-forward "\n")
+    (if (get-text-property (point) codex-ide-prompt-start-property)
+        (or (next-single-property-change (point) codex-ide-prompt-start-property)
+            (point-max))
+      position)))
+
+(defun codex-ide--transcript-item-position (buffer item-id)
+  "Return where ITEM-ID's text starts in transcript BUFFER, or nil.
+Leading newlines of the item's text are skipped."
+  (when (and (buffer-live-p buffer) (stringp item-id))
+    (with-current-buffer buffer
+      (save-excursion
+        (goto-char (point-min))
+        ;; Ids are strings, so match with `equal', which
+        ;; `text-property-any' does not use.
+        (when-let* ((match (text-property-search-forward
+                            codex-ide-item-id-property item-id #'equal)))
+          (goto-char (prop-match-beginning match))
+          (skip-chars-forward "\n" (prop-match-end match))
+          (point))))))
 
 (defun codex-ide--item-detail-text-properties (&optional properties)
   "Return text PROPERTIES with semantic item-detail metadata appended."
@@ -4523,7 +4559,8 @@ When COMPLETION is non-nil, render completion-specific state details."
          (summary (codex-ide--summarize-item-start item))
          (existing-state (copy-sequence
                           (or (codex-ide--item-state session item-id) '()))))
-    (let ((codex-ide--current-agent-item-type item-type))
+    (let ((codex-ide--current-agent-item-type item-type)
+          (codex-ide--current-agent-item-id item-id))
       (when summary
         (unless (codex-ide-session-output-prefix-inserted session)
           (codex-ide--begin-turn-display session))
@@ -4845,7 +4882,10 @@ When COMPLETION is non-nil, render completion-specific state details."
       (codex-ide--clear-pending-output-indicator session)
       (codex-ide--ensure-output-spacing buffer)
       (codex-ide--append-output-separator buffer)
-      (codex-ide--append-agent-text buffer "\n")
+      ;; The prefix newline sits before the message's markdown, which is
+      ;; re-rendered in place, so the item id tag on it stays put.
+      (let ((codex-ide--current-agent-item-id item-id))
+        (codex-ide--append-agent-text buffer "\n"))
       (setf (codex-ide-session-current-message-start-marker session)
             (with-current-buffer buffer
               (copy-marker (codex-ide--agent-message-render-end buffer))))
@@ -5319,7 +5359,8 @@ Each entry is either (:shell COMMAND) or (:detail TEXT)."
                           (or (codex-ide--item-state session item-id) '())))
          anchor-marker)
     (when summary
-      (let ((codex-ide--current-agent-item-type item-type))
+      (let ((codex-ide--current-agent-item-type item-type)
+            (codex-ide--current-agent-item-id item-id))
         (unless (codex-ide-session-output-prefix-inserted session)
           (codex-ide--begin-turn-display session nil t))
         (codex-ide--clear-pending-output-indicator session)
@@ -5381,7 +5422,7 @@ Return non-nil when any transcript content was restored."
                       (setq index (1+ index))))
              (item (codex-ide--stored-item-with-id
                     raw-item
-                    (format "restored-%s-item-%d" turn-id index))))
+                    (codex-ide-stored-item-fallback-id turn-id index))))
         (pcase (codex-ide--thread-read--item-kind item)
           ('user
            (setq restored
