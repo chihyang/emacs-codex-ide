@@ -130,7 +130,7 @@
   "Return the Enabled column label for PLUGIN."
   (if (codex-ide-plugins--installed-p plugin)
       (if (codex-ide-plugins--enabled-p plugin) "Yes" "No")
-    "—"))
+    "N/A"))
 
 (defun codex-ide-plugins--available-label (plugin)
   "Return the Available column label for PLUGIN."
@@ -284,35 +284,43 @@ is shown by `codex-ide-plugins--mode-line-status' instead."
 (defun codex-ide-plugins--print-entry (id cols)
   "Insert the plugin row ID with column strings COLS at point.
 This is a leaner `tabulated-list-printer' for catalogs with tens of thousands
-of rows.  It keeps cell faces, row ids, and column names, but pads with plain
-spaces and omits per-cell help text and display alignment properties."
+of rows.  It keeps cell faces, row ids, and column names, and omits per-cell
+help text.  ASCII cells are padded with plain spaces, whose width is exact.
+Cells with other characters, whose displayed width depends on the font, are
+padded with a display space aligned to the next column, as
+`tabulated-list-print-col' does."
   (if (not (cl-every #'stringp cols))
       (tabulated-list-print-entry id cols)
     (let* ((format tabulated-list-format)
            (last (1- (length format)))
            (beg (point))
+           (x (max tabulated-list-padding 0))
            (inhibit-read-only t))
-      (insert (make-string (max tabulated-list-padding 0) ?\s))
+      (insert (make-string x ?\s))
       (dotimes (n (1+ last))
         (let* ((column (aref format n))
                (width (nth 1 column))
+               (pad-right (or (plist-get (nthcdr 3 column) :pad-right) 1))
                (label (aref cols n))
                (start (point)))
           (if (= n last)
               (insert label)
-            (let ((label-width (if (multibyte-string-p label)
-                                   (string-width label)
-                                 (length label))))
+            (let* ((ascii (= (length label) (string-bytes label)))
+                   (label-width (if ascii
+                                    (length label)
+                                  (string-width label)))
+                   (padding (+ pad-right (max 0 (- width label-width)))))
               (when (> label-width width)
                 ;; Like `tabulated-list-print-col', keep the full text for
                 ;; buffer search and hide the overflow behind an ellipsis.
                 (setq label (truncate-string-to-width label width nil nil t t)
-                      label-width width))
+                      padding pad-right))
+              (setq x (+ x width pad-right))
               (insert label
-                      (make-string
-                       (+ (or (plist-get (nthcdr 3 column) :pad-right) 1)
-                          (max 0 (- width label-width)))
-                       ?\s))))
+                      (if ascii
+                          (make-string padding ?\s)
+                        (propertize (make-string (max 1 padding) ?\s)
+                                    'display `(space :align-to ,x))))))
           (put-text-property start (point)
                              'tabulated-list-column-name (car column))))
       (insert ?\n)

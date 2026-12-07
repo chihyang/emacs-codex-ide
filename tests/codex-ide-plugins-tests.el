@@ -266,6 +266,8 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
   (let ((plain (codex-ide-plugins-test--plugin "plain" "plain@test" nil nil))
         (wide (codex-ide-plugins-test--plugin "wide" "wide@test" nil nil))
         (long (codex-ide-plugins-test--plugin "long" "long@test" t t)))
+    (setf (alist-get 'displayName (alist-get 'interface plain))
+          (string-to-multibyte "Plain"))
     (setf (alist-get 'displayName (alist-get 'interface wide)) "插件名称")
     (setf (alist-get 'displayName (alist-get 'interface long))
           (make-string 40 ?n))
@@ -298,7 +300,23 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (goto-char (point-min))
       (should (search-forward "插件名称" nil t))
       (should (eq (get-text-property (match-beginning 0) 'face)
-                  'codex-ide-session-list-primary-face)))))
+                  'codex-ide-session-list-primary-face))
+      ;; Non-ASCII cells align the next column by display position, so a font
+      ;; whose glyph widths differ from `string-width' cannot shift the row.
+      (should (equal (get-text-property (point) 'display)
+                     '(space :align-to 29)))
+      ;; ASCII cells use plain spaces, even when the string is multibyte as
+      ;; strings returned by `json-parse-string' are.
+      (goto-char (point-min))
+      (while (not (equal (tabulated-list-get-id) "plain@test"))
+        (forward-line 1))
+      (search-forward "Plain")
+      (should-not (get-text-property (point) 'display)))))
+
+(ert-deftest codex-ide-plugins-uninstalled-enabled-column-uses-ascii ()
+  (let ((plugin (codex-ide-plugins-test--plugin
+                 "available" "available@test" nil nil)))
+    (should (equal (codex-ide-plugins--enabled-label plugin) "N/A"))))
 
 (ert-deftest codex-ide-plugins-detail-loads-asynchronously ()
   (let ((plugin (codex-ide-plugins-test--plugin
