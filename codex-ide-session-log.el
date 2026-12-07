@@ -23,9 +23,10 @@
 ;; replay uses.  View state (folding, point) lives only in this buffer.  The
 ;; echo area describes the line at point.
 ;;
-;; Keys: TAB folds a turn, n/p and M-n/M-p move, RET visits the entry in the
-;; transcript, SPC/DEL show it in another window and scroll it, f forks before
-;; the turn to redo it, g refreshes, and q quits.
+;; Keys: TAB folds a turn and S-TAB every turn, n/p and M-n/M-p move, RET
+;; visits the entry in the transcript, SPC/DEL show it in another window and
+;; scroll it, w copies it, f forks before the turn to redo it, g refreshes,
+;; and q quits.
 
 ;;; Code:
 
@@ -43,6 +44,9 @@
 (require 'codex-ide-thread-history)
 (require 'codex-ide-transcript)
 (require 'codex-ide-window)
+
+;; The agents list opens logs, so it is loaded on demand rather than required.
+(autoload 'codex-ide-agents "codex-ide-agents" nil t)
 
 (defgroup codex-ide-session-log nil
   "Magit-log-style overview of one Codex session."
@@ -167,7 +171,12 @@ expands one either way."
 (define-key codex-ide-session-log-mode-map (kbd "M-p") #'codex-ide-session-log-previous-turn)
 (define-key codex-ide-session-log-mode-map (kbd "g") #'codex-ide-session-log-refresh)
 (define-key codex-ide-session-log-mode-map (kbd "f") #'codex-ide-session-log-fork)
+(define-key codex-ide-session-log-mode-map (kbd "w") #'codex-ide-session-log-copy)
 (define-key codex-ide-session-log-mode-map (kbd "TAB") #'codex-ide-session-log-toggle-turn)
+;; S-TAB folds the whole buffer, as in Magit, Org, and outline-mode.
+(define-key codex-ide-session-log-mode-map (kbd "<backtab>") #'codex-ide-session-log-toggle-all-turns)
+(define-key codex-ide-session-log-mode-map (kbd "<S-tab>") #'codex-ide-session-log-toggle-all-turns)
+(define-key codex-ide-session-log-mode-map (kbd "C-c C-a") #'codex-ide-agents)
 
 (define-derived-mode codex-ide-session-log-mode codex-ide-section-mode
   "Codex-Log"
@@ -244,40 +253,46 @@ Prompts lose the Emacs context block that codex-ide sends ahead of them."
         (string-trim (codex-ide--strip-emacs-context-prefix text))
       text)))
 
+(defun codex-ide-session-log--item-text (node)
+  "Return the content of graph NODE as text, or nil when it has none.
+This is what the log line summarizes and what `w' copies: a message's
+text, a command, the changed paths (one per line), a search query, and so
+on."
+  (let ((item (codex-ide-graph-node-raw node)))
+    (pcase (codex-ide-graph-node-type node)
+      ((or 'user-message 'assistant-message 'plan 'hook-prompt)
+       (codex-ide-session-log--message-text node))
+      ('reasoning (codex-ide-session-log--reasoning-text item))
+      ('command (codex-ide-session-log--command-text item))
+      ('file-change
+       (string-join (delq nil (mapcar (lambda (change)
+                                        (alist-get 'path change))
+                                      (alist-get 'changes item)))
+                    "\n"))
+      ('mcp-tool-call
+       (format "%s.%s"
+               (or (alist-get 'server item) "mcp")
+               (or (alist-get 'tool item) "tool")))
+      ((or 'dynamic-tool-call 'collab-tool-call 'function-call-output)
+       (or (alist-get 'tool item) (alist-get 'name item)))
+      ('agent-tool-call
+       (string-join (cons (or (alist-get 'tool item) "agent")
+                          (alist-get 'receiverThreadIds item))
+                    " "))
+      ('web-search (alist-get 'query item))
+      ((or 'image-view 'image-generation)
+       (or (alist-get 'path item) (alist-get 'savedPath item)))
+      (_ nil))))
+
 (defun codex-ide-session-log-item-summary (node)
   "Return a one-line summary of graph NODE.
 The type column already says what kind of entry NODE is, so the summary
 holds only its content."
-  (let ((item (codex-ide-graph-node-raw node)))
-    (or
-     (codex-ide-session-log--one-line
-      (pcase (codex-ide-graph-node-type node)
-        ((or 'user-message 'assistant-message 'plan 'hook-prompt)
-         (codex-ide-session-log--message-text node))
-        ('reasoning (codex-ide-session-log--reasoning-text item))
-        ('command (codex-ide-session-log--command-text item))
-        ('file-change
-         (string-join (delq nil (mapcar (lambda (change)
-                                          (alist-get 'path change))
-                                        (alist-get 'changes item)))
-                      " "))
-        ('mcp-tool-call
-         (format "%s.%s"
-                 (or (alist-get 'server item) "mcp")
-                 (or (alist-get 'tool item) "tool")))
-        ((or 'dynamic-tool-call 'collab-tool-call 'function-call-output)
-         (or (alist-get 'tool item) (alist-get 'name item)))
-        ('agent-tool-call
-         (string-join (cons (or (alist-get 'tool item) "agent")
-                            (alist-get 'receiverThreadIds item))
-                      " "))
-        ('web-search (alist-get 'query item))
-        ((or 'image-view 'image-generation)
-         (or (alist-get 'path item) (alist-get 'savedPath item)))
-        ('compaction "context compacted")
-        (_ nil)))
-     (format "%s" (or (codex-ide-graph-node-property node :raw-type)
-                      (codex-ide-graph-node-type node))))))
+  (or (codex-ide-session-log--one-line (codex-ide-session-log--item-text node))
+      (and (eq (codex-ide-graph-node-type node) 'compaction)
+           "context compacted")
+      (format "%s" (or (codex-ide-graph-node-property node :raw-type)
+                       (codex-ide-graph-node-type node)))))
 
 (defconst codex-ide-session-log-types
   '((user-message ">" codex-ide-session-log-prompt "prompt")
@@ -686,16 +701,29 @@ final reply follows on its own line, visible while the turn is collapsed."
            session codex-ide-session-log--thread-id))
     (codex-ide-session-log--rerender)))
 
+(defun codex-ide-session-log--buffer-for-thread (thread-id)
+  "Return the live session log buffer for THREAD-ID, or nil."
+  (seq-find (lambda (buffer)
+              (and (eq (buffer-local-value 'major-mode buffer)
+                       'codex-ide-session-log-mode)
+                   (equal (buffer-local-value 'codex-ide-session-log--thread-id
+                                              buffer)
+                          thread-id)))
+            (buffer-list)))
+
 (defun codex-ide-session-log-show-thread (thread-id directory &optional graph)
   "Show the session log for THREAD-ID in DIRECTORY and return its buffer.
-GRAPH is the session graph to show; it is read from Codex when nil."
+GRAPH is the session graph to show; it is read from Codex when nil.  The
+thread's log buffer is reused when it exists and re-rendered from GRAPH."
   (let* ((directory (file-name-as-directory (expand-file-name directory)))
          (graph (or graph
                     (codex-ide-session-log--read-graph
                      (codex-ide-session-log--request-session thread-id directory)
                      thread-id)))
-         (buffer (get-buffer-create
-                  (codex-ide-session-log--buffer-name graph thread-id))))
+         ;; Threads can share a title, so buffers are matched by thread id.
+         (buffer (or (codex-ide-session-log--buffer-for-thread thread-id)
+                     (generate-new-buffer
+                      (codex-ide-session-log--buffer-name graph thread-id)))))
     (with-current-buffer buffer
       (unless (derived-mode-p 'codex-ide-session-log-mode)
         (codex-ide-session-log-mode))
@@ -737,10 +765,15 @@ GRAPH is the session graph to show; it is read from Codex when nil."
 (defun codex-ide-session-log ()
   "Show a magit-log-style overview of the Codex session at point.
 In a session buffer, show that session; in the agents list, show the
-session on the current row."
+session on the current row.  A log that is already open is shown as it is,
+without reading the session again; \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-refresh] in the log refreshes it."
   (interactive)
   (let ((target (codex-ide-session-log--target)))
-    (codex-ide-session-log-show-thread (car target) (cdr target))))
+    (if-let* ((buffer (codex-ide-session-log--buffer-for-thread (car target))))
+        (progn
+          (codex-ide-display-buffer buffer nil :select t)
+          buffer)
+      (codex-ide-session-log-show-thread (car target) (cdr target)))))
 
 ;;; Commands
 
@@ -863,6 +896,33 @@ starts instead."
                    "Started a new session for %s; edit the prompt and send it")
                  (codex-ide-session-log-short-id thread-id))
         session))))
+
+(defun codex-ide-session-log-copy (&optional id)
+  "Copy the entry at point to the kill ring, doing what you mean.
+With an active region, copy the region.  On a turn line, copy its prompt;
+on an item line, copy the item's content: a message's text, a command, the
+changed paths, a search query, and so on.  With prefix argument ID, copy
+the entry's full Codex id instead."
+  (interactive "P")
+  (if (use-region-p)
+      (call-interactively #'kill-ring-save)
+    (let* ((node (codex-ide-session-log--node-at-point))
+           (turn (or (codex-ide-session-log--turn-at-point)
+                     (user-error "No entry at point")))
+           (entry (or node (codex-ide-session-log--prompt-node
+                            codex-ide-session-log--graph turn)))
+           (text (cond
+                  (id (if node
+                          (codex-ide-graph-node-property node :item-id)
+                        (codex-ide-graph-turn-id turn)))
+                  (entry (codex-ide-session-log--item-text entry)))))
+      (when (or (null text) (string-empty-p (string-trim text)))
+        (user-error "Nothing to copy here"))
+      (kill-new text)
+      (message "Copied %s"
+               (truncate-string-to-width
+                (or (codex-ide-session-log--one-line text) text)
+                60 nil nil "...")))))
 
 (defun codex-ide-session-log--detail-text (node)
   "Return the full text shown for item NODE."
@@ -1008,6 +1068,21 @@ starts instead."
     (goto-char (codex-ide-section-heading-start section))
     (codex-ide-section-toggle section)))
 
+(defun codex-ide-session-log-toggle-all-turns ()
+  "Collapse every turn, or expand them all when all are collapsed.
+Collapsed turns still show their prompt and final reply.  When the line at
+point gets hidden, point moves to its turn."
+  (interactive)
+  (let ((turns (or (codex-ide-session-log--turn-sections)
+                   (user-error "No turns")))
+        (current (codex-ide-session-log--turn-section-at-point)))
+    (mapc (if (seq-every-p #'codex-ide-section-hidden turns)
+              #'codex-ide-section-show
+            #'codex-ide-section-hide)
+          turns)
+    (when (and current (invisible-p (point)))
+      (goto-char (codex-ide-section-heading-start current)))))
+
 (defun codex-ide-session-log-next-turn ()
   "Move to the next turn, updating the detail window when visible."
   (interactive)
@@ -1048,6 +1123,7 @@ Update the detail window when visible."
                    'codex-ide-session-log-next-turn
                    'codex-ide-session-log-previous-turn
                    'codex-ide-session-log-toggle-turn
+                   'codex-ide-session-log-toggle-all-turns
                    'codex-ide-session-log-refresh)
 
 (provide 'codex-ide-session-log)

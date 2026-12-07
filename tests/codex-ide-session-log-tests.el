@@ -245,6 +245,41 @@
         (with-current-buffer (codex-ide-session-buffer session)
           (should (= (point) (codex-ide--input-end-position session)))))))))
 
+(ert-deftest codex-ide-session-log-copies-entry-at-point ()
+  (let ((kill-ring nil))
+    (codex-ide-session-log-test--with-log
+      (cl-flet ((copy-at (text &optional id)
+                  (codex-ide-session-log-test--goto text)
+                  (codex-ide-session-log-copy id)
+                  (current-kill 0)))
+        ;; A turn line copies its prompt; items copy their content in full.
+        (should (equal (copy-at "> Fix the refresh race") "Fix the refresh race"))
+        (should (equal (copy-at "|-$ make test") "make test"))
+        (should (equal (copy-at "|-+ a.el") "a.el"))
+        (should (equal (copy-at "`-< Fixed the race")
+                       "Fixed the race.\nAdded a test."))
+        ;; A prefix argument copies the full Codex id.
+        (should (equal (copy-at "|-$ make test" '(4)) "c1"))
+        (should (equal (copy-at "> Run the full suite" '(4)) "turn-2"))
+        ;; An active region is copied as is.
+        (let ((transient-mark-mode t))
+          (codex-ide-session-log-test--goto "> Run the full suite")
+          (set-mark (point))
+          (forward-char 7)
+          (activate-mark)
+          (codex-ide-session-log-copy)
+          (should (equal (current-kill 0)
+                         (buffer-substring-no-properties (mark) (point))))
+          (deactivate-mark))
+        ;; Entries without content and the header have nothing to copy.
+        (cl-letf (((symbol-function 'codex-ide-session-log--item-text)
+                   (lambda (_node) nil)))
+          (codex-ide-session-log-test--goto "|-$ make test")
+          (should-error (codex-ide-session-log-copy) :type 'user-error))
+        (goto-char (point-min))
+        (should-error (codex-ide-session-log-copy) :type 'user-error)
+        (should (eq (key-binding (kbd "w")) #'codex-ide-session-log-copy))))))
+
 (ert-deftest codex-ide-session-log-formats-durations ()
   (should (equal (codex-ide-session-log--duration 2300) "2.3s"))
   (should (equal (codex-ide-session-log--duration 77000) "1m 17s"))
@@ -654,11 +689,65 @@
         (codex-ide-session-log))
       (should (equal shown '("t1" "/tmp/project/"))))))
 
+(ert-deftest codex-ide-session-log-command-reuses-open-log ()
+  (codex-ide-session-log-test--with-log
+    (let ((log (current-buffer)))
+      (cl-letf (((symbol-function 'codex-ide-session-log--target)
+                 (lambda () (cons "t1" default-directory)))
+                ((symbol-function 'codex-ide-session-log--read-graph)
+                 (lambda (&rest _) (error "Should not read the session")))
+                ((symbol-function 'codex-ide-session-log--rerender)
+                 (lambda () (error "Should not re-render"))))
+        (with-temp-buffer
+          (should (eq (save-window-excursion (codex-ide-session-log)) log)))))))
+
+(ert-deftest codex-ide-session-log-gives-each-thread-its-buffer ()
+  ;; Two threads with the same title get separate log buffers.
+  (let* ((other (codex-ide-graph-from-thread-read
+                 '((thread (id . "t2") (name . "Fix the refresh race")
+                           (turns ((id . "x") (items)))))))
+         second)
+    (codex-ide-session-log-test--with-log
+      (unwind-protect
+          (progn
+            (setq second (save-window-excursion
+                           (codex-ide-session-log-show-thread
+                            "t2" default-directory other)))
+            (should-not (eq second (current-buffer)))
+            (should (equal codex-ide-session-log--thread-id "t1"))
+            (should (eq (codex-ide-session-log--buffer-for-thread "t2") second)))
+        (when (buffer-live-p second)
+          (kill-buffer second))))))
+
 (ert-deftest codex-ide-session-log-is-bound-in-session-and-agents ()
   (should (eq (lookup-key codex-ide-session-mode-map (kbd "C-c C-l"))
               #'codex-ide-session-log))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "l"))
-              #'codex-ide-session-log)))
+              #'codex-ide-session-log))
+  ;; From the log, the agents list is one key away, as in a session buffer.
+  (should (eq (lookup-key codex-ide-session-log-mode-map (kbd "C-c C-a"))
+              #'codex-ide-agents)))
+
+(ert-deftest codex-ide-session-log-toggles-all-turns ()
+  (codex-ide-session-log-test--with-log
+    ;; The test log starts collapsed, so the first toggle expands every turn.
+    (codex-ide-session-log-test--goto "> Run the full suite")
+    (codex-ide-session-log-toggle-all-turns)
+    (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should (codex-ide-session-log-test--line-visible-p "`-$ make all"))
+    ;; From an item line, it collapses every turn and moves point to the
+    ;; item's turn; final replies stay visible.
+    (codex-ide-session-log-test--goto "|-$ make test")
+    (codex-ide-session-log-toggle-all-turns)
+    (should-not (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should-not (codex-ide-session-log-test--line-visible-p "`-$ make all"))
+    (should (codex-ide-session-log-test--line-visible-p "`-< Fixed the race"))
+    (let ((turn (codex-ide-session-log--turn-section-at-point)))
+      (should (equal (codex-ide-section-value turn) "turn-1"))
+      (should (= (point) (codex-ide-section-heading-start turn))))
+    (dolist (key '("<backtab>" "<S-tab>"))
+      (should (eq (key-binding (kbd key))
+                  #'codex-ide-session-log-toggle-all-turns)))))
 
 (provide 'codex-ide-session-log-tests)
 

@@ -282,7 +282,8 @@ The session log is a read-only, `magit-log`-style map of one session. Open it
 with `C-c C-l` from a session buffer, `l` in the agents list, or
 `M-x codex-ide-session-log`. It reads the complete stored history, not only
 the turns restored into the transcript, and works for sessions that are not
-open.
+open.  If the session's log is already open, the command just shows it,
+without reading the session again; press `g` in the log to refresh it.
 
 Like `magit-log`, every line has fixed-width columns: a short id (the last
 seven characters of the Codex id), a one-character type, the message truncated
@@ -336,6 +337,9 @@ log re-renders when its window is resized.
 Key bindings in `codex-ide-session-log-mode`:
 
 - `TAB` expands or collapses the turn at point, from any of its lines.
+- `S-TAB` collapses every turn, or expands them all when all are collapsed,
+  from any line, as `S-TAB` folds the whole buffer in Magit and Org.
+  Collapsed turns still show their prompt and final reply.
 - `n` and `p` move between visible entries; `M-n` and `M-p` move between turns.
 - `RET` goes to the entry at point in the session transcript: the item itself
   on an item line, or the prompt text (after its `> `) on a turn line.  It
@@ -344,10 +348,15 @@ Key bindings in `codex-ide-session-log-mode`:
   heading) and scrolls it when it is already shown; `DEL` scrolls back.
   While that window is visible, `n` and `p` update it.
 - `g` re-reads the session, keeping expanded turns and point.
+- `w` copies the entry at point: a turn's prompt, or an item's content (a
+  message's text, a command without its shell wrapper, the changed paths, a
+  search query, and so on).  With an active region it copies the region;
+  with `C-u` it copies the entry's full Codex id.
 - `f` forks the session just before the turn at point (from its turn line or
   any of its item lines), to redo that turn: the fork keeps every earlier
   turn, and its prompt holds the turn's prompt, ready to edit and send.  On
   the first turn there is nothing to keep, so a new session starts instead.
+- `C-c C-a` opens the agents list, as in a session buffer.
 - `q` quits the window.
 
 ## Examples
