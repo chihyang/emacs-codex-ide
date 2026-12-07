@@ -760,12 +760,18 @@
                                               (codex-ide-session-log-diff))
                           (should (derived-mode-p 'diff-mode))
                           (should buffer-read-only)
+                          ;; diff-mode's read-only keys are on.
+                          (should (eq (key-binding (kbd "q")) #'quit-window))
                           (should (equal default-directory directory))
                           (buffer-string)))))
             ;; A file change line shows that change; a turn line shows every
             ;; change of the turn.
             (should (string-match-p "^\\+new$" (diff-at "|-+ a.el")))
             (should (string-match-p "^-old$" (diff-at "> Fix the refresh race")))
+            ;; Other item lines have no diff of their own.
+            (dolist (line '("|-$ make test" "`-< Fixed the race"))
+              (codex-ide-session-log-test--goto line)
+              (should-error (codex-ide-session-log-diff) :type 'user-error))
             ;; A turn without file changes has nothing to show.
             (codex-ide-session-log-test--goto "> Run the full suite")
             (should-error (codex-ide-session-log-diff) :type 'user-error)

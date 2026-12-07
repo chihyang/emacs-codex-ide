@@ -939,14 +939,16 @@ the entry's full Codex id instead."
 
 (defun codex-ide-session-log-diff ()
   "Show the changes of the entry at point in a `diff-mode' buffer.
-On a file change line, show that change; elsewhere in a turn, show every
+On a file change line, show that change; on a turn's line, show every
 change the turn made.  The diff comes from the stored session, so the
 session need not be open, and the diff buffer's commands work as usual:
-\\<diff-mode-shared-map>\\[diff-goto-source] visits the changed line."
+\\<diff-mode-shared-map>\\[diff-goto-source] visits the changed line and \\[quit-window] closes it."
   (interactive)
-  (let* ((turn (or (codex-ide-session-log--turn-at-point)
-                   (user-error "No turn at point")))
+  (let* ((turn (codex-ide-session-log--turn-at-point))
          (change (codex-ide-session-log--file-change-at-point))
+         (_ (unless (and turn (or change
+                                  (not (codex-ide-session-log--node-at-point))))
+              (user-error "Not on a turn or a file change")))
          (text (if change
                    (codex-ide--file-change-diff-text
                     (codex-ide-graph-node-raw change))
@@ -964,10 +966,12 @@ session need not be open, and the diff buffer's commands work as usual:
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert text "\n"))
+      ;; Read-only before `diff-mode', which then turns on its read-only
+      ;; keys, such as q to quit and n/p to move between hunks.
+      (setq buffer-read-only t)
       (diff-mode)
       ;; File names in the diff are relative to the session's directory.
-      (setq default-directory directory
-            buffer-read-only t)
+      (setq default-directory directory)
       (set-buffer-modified-p nil)
       (goto-char (point-min)))
     (codex-ide-display-buffer

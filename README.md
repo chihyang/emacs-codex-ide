@@ -353,9 +353,10 @@ Key bindings in `codex-ide-session-log-mode`:
   search query, and so on).  With an active region it copies the region;
   with `C-u` it copies the entry's full Codex id.
 - `d` shows changes in a `diff-mode` buffer: on a file change (`+`) line,
-  that change; anywhere else in a turn, every change the turn made.  The diff
+  that change; on a turn's line, every change the turn made.  The diff
   comes from the stored session, so the session need not be open, and
-  `diff-mode`'s keys work as usual (`RET` on a hunk visits the changed line).
+  `diff-mode`'s keys work as usual (`RET` on a hunk visits the changed line,
+  `q` closes the diff).
 - `o` on a file change opens the changed file at its first changed line.
   When the change touched several files, it asks which, with the same picker
   as `@` mentions, listing only those files.
