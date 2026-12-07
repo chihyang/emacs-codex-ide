@@ -56,6 +56,86 @@
       (when (file-exists-p path)
         (delete-file path)))))
 
+(ert-deftest codex-ide-thread-history-keeps-thread-read-tool-items ()
+  ;; Newer app-servers return tool items from thread/read.  A rollout whose
+  ;; storage format yields only messages must not replace them.
+  (let ((path (make-temp-file "codex-ide-thread-history-" nil ".jsonl")))
+    (unwind-protect
+        (progn
+          (with-temp-file path
+            (dolist (entry
+                     '(((type . "event_msg")
+                        (payload . ((type . "task_started"))))
+                       ((type . "response_item")
+                        (payload . ((type . "message")
+                                    (role . "assistant")
+                                    (content . [((type . "output_text")
+                                                 (text . "done"))]))))
+                       ((type . "event_msg")
+                        (payload . ((type . "task_complete"))))))
+              (insert (json-encode entry) "\n")))
+          (let* ((turn '((id . "turn-1")
+                         (items . [((type . "userMessage") (text . "run it"))
+                                   ((id . "r1") (type . "reasoning"))
+                                   ((id . "c1") (type . "commandExecution")
+                                    (command . "make test"))
+                                   ((id . "a1") (type . "agentMessage")
+                                    (text . "done"))])))
+                 (thread-read `((thread . ((id . "thread-1")
+                                           (path . ,path)
+                                           (turns . [,turn])))))
+                 (normalized
+                  (codex-ide--thread-read-with-rollout-render-items
+                   thread-read)))
+            (should (equal (car (append (codex-ide--thread-read-turns
+                                         normalized)
+                                        nil))
+                           turn))))
+      (when (file-exists-p path)
+        (delete-file path)))))
+
+(ert-deftest codex-ide-thread-history-keeps-full-turns-without-tools ()
+  ;; A turn reported with itemsView "full" is complete even when it has no
+  ;; tool items.  The rollout must not swap in messages from another turn.
+  (let ((path (make-temp-file "codex-ide-thread-history-" nil ".jsonl")))
+    (unwind-protect
+        (progn
+          (with-temp-file path
+            (dolist (entry
+                     '(((type . "event_msg")
+                        (payload . ((type . "task_started"))))
+                       ((type . "response_item")
+                        (payload . ((type . "message")
+                                    (role . "assistant")
+                                    (content . [((type . "output_text")
+                                                 (text . "from another turn"))]))))
+                       ((type . "event_msg")
+                        (payload . ((type . "task_complete"))))))
+              (insert (json-encode entry) "\n")))
+          (let* ((full '((id . "turn-1")
+                         (itemsView . "full")
+                         (items . [((type . "userMessage") (text . "hi"))
+                                   ((id . "a1") (type . "agentMessage")
+                                    (text . "hello"))])))
+                 (summary '((id . "turn-1")
+                            (itemsView . "summary")
+                            (items . [((type . "userMessage") (text . "hi"))
+                                      ((id . "a1") (type . "agentMessage")
+                                       (text . "hello"))]))))
+            (cl-flet ((restore (turn)
+                        (car (append
+                              (codex-ide--thread-read-turns
+                               (codex-ide--thread-read-with-rollout-render-items
+                                `((thread . ((id . "thread-1")
+                                             (path . ,path)
+                                             (turns . [,turn]))))))
+                              nil))))
+              (should (equal (restore full) full))
+              ;; A summary turn is still supplemented from the rollout.
+              (should-not (equal (restore summary) summary)))))
+      (when (file-exists-p path)
+        (delete-file path)))))
+
 (ert-deftest codex-ide-thread-history-preserves-thread-read-without-rollout ()
   (let ((thread-read '((thread . ((id . "thread-1")
                                   (turns . [((id . "turn-1")
@@ -112,6 +192,42 @@
                   turns)
                  '(("recent prompt 1" "recent answer 1")
                    ("recent prompt 2" "recent answer 2"))))))))
+
+(ert-deftest codex-ide-thread-history-keeps-turns-the-rollout-misses ()
+  ;; The rollout parser can recognize fewer turns than thread/read reports.
+  ;; No turn may be dropped, and rollout items pair with the most recent
+  ;; turns instead of shifting onto earlier ones.
+  (let* ((thread-read
+          '((thread . ((id . "thread-1")
+                       (path . "/tmp/thread.jsonl")
+                       (turns . [((id . "turn-1")
+                                  (items . [((type . "userMessage")
+                                             (text . "first"))
+                                            ((type . "agentMessage")
+                                             (text . "first answer"))]))
+                                 ((id . "turn-2")
+                                  (items . [((type . "userMessage")
+                                             (text . "second"))]))
+                                 ((id . "turn-3")
+                                  (items . [((type . "userMessage")
+                                             (text . "third"))]))])))))
+         (rollout-turns
+          '((((type . "agentMessage") (text . "second answer")))
+            (((type . "agentMessage") (text . "third answer"))))))
+    (cl-letf (((symbol-function 'codex-ide-rollout-turn-render-items)
+               (lambda (_path &optional _limit) rollout-turns)))
+      (should (equal
+               (mapcar
+                (lambda (turn)
+                  (mapcar (lambda (item) (alist-get 'text item))
+                          (append (codex-ide--thread-read-items turn) nil)))
+                (append (codex-ide--thread-read-turns
+                         (codex-ide--thread-read-with-rollout-render-items
+                          thread-read 100))
+                        nil))
+               '(("first" "first answer")
+                 ("second" "second answer")
+                 ("third" "third answer")))))))
 
 (ert-deftest codex-ide-thread-history-skips-rollout-when-limit-is-zero ()
   (let ((thread-read '((thread . ((id . "thread-1")
