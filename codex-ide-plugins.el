@@ -261,8 +261,14 @@
   "Return cached entries, or a status row when there are none.
 `tabulated-list' sorts every entry, so a status row shown beside plugin rows
 would be sorted among them.  Once plugin rows exist, loading and error status
-is shown by `codex-ide-plugins--mode-line-status' instead."
-  (or codex-ide-plugins--entries-cache
+is shown by `codex-ide-plugins--mode-line-status' instead.
+
+A copy of the cache is returned because `tabulated-list-print' sorts entries
+in place.  The cache therefore keeps its name order, which a stable sort on
+another column preserves within equal values; on Emacs versions before 30,
+sorting in place could also leave the cache variable pointing into the middle
+of the sorted list."
+  (or (copy-sequence codex-ide-plugins--entries-cache)
       (cond
        (codex-ide-plugins--loading-p
         (list (codex-ide-plugins--status-entry
@@ -270,6 +276,15 @@ is shown by `codex-ide-plugins--mode-line-status' instead."
        (codex-ide-plugins--load-error
         (list (codex-ide-plugins--status-entry
                "Error" codex-ide-plugins--load-error 'error))))))
+
+(defun codex-ide-plugins--sort-cache-by-name ()
+  "Sort cached entries by their Name column.
+Sorting by another column is stable, so rows with equal values in that column,
+such as all installed plugins, stay in name order."
+  (setq codex-ide-plugins--entries-cache
+        (sort codex-ide-plugins--entries-cache
+              (lambda (a b)
+                (string< (aref (cadr a) 0) (aref (cadr b) 0))))))
 
 (defun codex-ide-plugins--mode-line-status ()
   "Return mode-line text describing plugin loading state."
@@ -405,6 +420,7 @@ RESULT and ERROR come from `plugin/list'."
             (codex-ide-plugins--append-results
              (plist-get normalized :plugins)
              (plist-get normalized :errors))
+            (codex-ide-plugins--sort-cache-by-name)
             (setq codex-ide-plugins--loaded-p t)
             (let ((count (codex-ide-plugins--plugin-count)))
               (message "Loaded %d Codex %s" count
@@ -1034,7 +1050,8 @@ is not treated as a request to bypass remote catalog caches."
               ("Description" 48 t)]
              #'codex-ide-plugins--entries
              #'ignore
-             '("Name" . nil)
+             ;; Reversed so "Yes" sorts before "No": installed plugins first.
+             '("Installed" . t)
              (lambda ()
                (setq-local default-directory directory
                            codex-ide-plugins--directory directory

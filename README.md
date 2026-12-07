@@ -169,7 +169,8 @@ Type `/plugins` to open one package-list-style plugin browser for the current
 project; it is also available as `M-x codex-ide-plugins`.  Installed and
 available marketplace plugins appear together with Name,
 Version, Installed, Enabled, Available, Marketplace, and Description
-columns.  `RET` opens details.  `i`, `k`, `e`, and `d` place install, remove,
+columns, sorted with installed plugins first and by name within each group.
+`RET` opens details.  `i`, `k`, `e`, and `d` place install, remove,
 enable, and disable marks for `x` to execute; `m` places a generic `>` mark, and
 capital `I`, `K`, `E`, and `D` act on generic `>` marks, or the current row when
 no generic marks exist.  `u` clears one mark and `U` clears all marks.  `g` asks

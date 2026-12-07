@@ -579,6 +579,43 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (codex-ide-plugins--refresh-states '("a@test")))
       (should reloaded))))
 
+(ert-deftest codex-ide-plugins-default-sort-shows-installed-first-by-name ()
+  (let ((directory (codex-ide--normalize-directory "/tmp/project"))
+        list-callback)
+    (unwind-protect
+        (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+                  ((symbol-function 'codex-ide-plugins--request-session)
+                   (lambda () (make-codex-ide-session :directory directory)))
+                  ((symbol-function 'codex-ide--list-plugins-async)
+                   (lambda (_session _force callback)
+                     (setq list-callback callback))))
+          (codex-ide-plugins (make-codex-ide-session :directory directory))
+          (funcall list-callback
+                   (codex-ide-plugins-test--response
+                    (codex-ide-plugins-test--plugin "delta" "delta@test" nil nil)
+                    (codex-ide-plugins-test--plugin "charlie" "charlie@test" t t)
+                    (codex-ide-plugins-test--plugin "bravo" "bravo@test" nil nil)
+                    (codex-ide-plugins-test--plugin "alpha" "alpha@test" t nil))
+                   nil)
+          (with-current-buffer codex-ide-plugins--buffer-name
+            (should (equal tabulated-list-sort-key '("Installed" . t)))
+            (let (ids)
+              (goto-char (point-min))
+              (while (not (eobp))
+                (push (tabulated-list-get-id) ids)
+                (forward-line 1))
+              (should (equal (nreverse ids)
+                             '("alpha@test" "charlie@test"
+                               "bravo@test" "delta@test"))))
+            ;; Sorting the displayed list does not reorder or truncate the
+            ;; cached entries.
+            (tabulated-list-sort 0)
+            (should (equal (mapcar #'car codex-ide-plugins--entries-cache)
+                           '("alpha@test" "bravo@test"
+                             "charlie@test" "delta@test")))))
+      (when (get-buffer codex-ide-plugins--buffer-name)
+        (kill-buffer codex-ide-plugins--buffer-name)))))
+
 (provide 'codex-ide-plugins-tests)
 
 ;;; codex-ide-plugins-tests.el ends here
