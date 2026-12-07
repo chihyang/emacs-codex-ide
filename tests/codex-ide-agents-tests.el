@@ -279,7 +279,7 @@
                   'codex-ide--ensure-query-session-for-thread-selection)
                  (lambda (&rest _) 'query-session))
                 ((symbol-function 'codex-ide--fork-thread)
-                 (lambda (session thread-id)
+                 (lambda (session thread-id &rest _)
                    (setq forked (list session thread-id))
                    '((thread . ((id . "forked-thread"))))))
                 ((symbol-function 'codex-ide-agents-refresh)

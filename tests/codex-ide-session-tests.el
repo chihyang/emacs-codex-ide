@@ -266,9 +266,10 @@
           (setf (codex-ide-session-thread-id session) "source-thread"
                 (codex-ide-session-status session) "idle")
           (cl-letf (((symbol-function 'codex-ide--fork-thread-id)
-                     (lambda (fork-session thread-id directory)
+                     (lambda (fork-session thread-id &rest keys)
                        (setq fork-arguments
-                             (list fork-session thread-id directory))
+                             (list fork-session thread-id
+                                   (plist-get keys :directory)))
                        "moved-thread"))
                     ((symbol-function 'codex-ide--read-thread)
                      (lambda (_session thread-id include-turns)

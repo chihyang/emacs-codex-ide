@@ -677,7 +677,8 @@ header, and generated buffer name."
                    (abbreviate-file-name directory))
           session)
       (let* ((forked-id
-              (codex-ide--fork-thread-id session source-thread-id directory))
+              (codex-ide--fork-thread-id session source-thread-id
+                                        :directory directory))
              (thread-read (codex-ide--read-thread session forked-id t)))
         (codex-ide--switch-session-working-directory
          session

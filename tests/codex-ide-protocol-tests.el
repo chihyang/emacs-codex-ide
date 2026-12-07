@@ -281,7 +281,7 @@
                  '((thread . ((id . "moved-thread")))))))
       (should
        (equal (codex-ide--fork-thread
-               'query-session "source-thread" "/tmp/destination")
+               'query-session "source-thread" :directory "/tmp/destination")
               '((thread . ((id . "moved-thread"))))))
       (should
        (equal request
@@ -291,18 +291,33 @@
                  (cwd . "/tmp/destination")
                  (excludeTurns . t))))))))
 
+(ert-deftest codex-ide-fork-thread-can-stop-at-a-turn ()
+  (let (request)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (_session method params)
+                 (setq request (list method params))
+                 '((thread . ((id . "forked-thread")))))))
+      (codex-ide--fork-thread 'query-session "source-thread"
+                              :last-turn-id "turn-2")
+      (should (equal request
+                     '("thread/fork"
+                       ((threadId . "source-thread")
+                        (lastTurnId . "turn-2")
+                        (excludeTurns . t))))))))
+
 (ert-deftest codex-ide-fork-thread-rejects-empty-id ()
   (should-error (codex-ide--fork-thread 'query-session "") :type 'error))
 
 (ert-deftest codex-ide-fork-thread-id-extracts-and-validates-result ()
   (cl-letf (((symbol-function 'codex-ide--fork-thread)
-             (lambda (session thread-id &optional directory)
+             (lambda (session thread-id &rest keys)
                (should (eq session 'query-session))
                (should (equal thread-id "source-thread"))
-               (should-not directory)
+               (should-not (plist-get keys :directory))
+               (should (equal (plist-get keys :last-turn-id) "turn-2"))
                '((thread . ((id . "forked-thread")))))))
     (should (equal (codex-ide--fork-thread-id
-                    'query-session "source-thread")
+                    'query-session "source-thread" :last-turn-id "turn-2")
                    "forked-thread")))
   (cl-letf (((symbol-function 'codex-ide--fork-thread)
              (lambda (&rest _) '((thread . ())))))
