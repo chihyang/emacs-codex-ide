@@ -82,6 +82,7 @@ events can still schedule automatic refreshes when polling is disabled."
 
 (set-keymap-parent codex-ide-agents-mode-map codex-ide-session-list-mode-map)
 (define-key codex-ide-agents-mode-map (kbd "i") #'codex-ide-agents-detail)
+(define-key codex-ide-agents-mode-map (kbd "l") #'codex-ide-session-log)
 (define-key codex-ide-agents-mode-map (kbd "c") #'codex-ide-agents-create)
 (define-key codex-ide-agents-mode-map (kbd "f") #'codex-ide-agents-mark-fork)
 (define-key codex-ide-agents-mode-map (kbd "e") #'codex-ide-agents-rename)

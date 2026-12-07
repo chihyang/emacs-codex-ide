@@ -155,7 +155,9 @@
               #'codex-ide-session-list-display-session-at-point-other-window))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "g"))
               #'revert-buffer))
-  (should-not (lookup-key codex-ide-agents-mode-map (kbd "l")))
+  ;; "l" no longer refreshes (that is "g"); it opens the session log.
+  (should (eq (lookup-key codex-ide-agents-mode-map (kbd "l"))
+              #'codex-ide-session-log))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "i"))
               #'codex-ide-agents-detail))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "c"))

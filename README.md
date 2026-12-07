@@ -111,6 +111,7 @@ Key bindings:
 - `C-c C-c` or `C-c C-k` interrupts the current response.
 - `C-c C-a` opens the global agents browser.
 - `C-c C-d` opens the session diff buffer.
+- `C-c C-l` opens the session log.
 - `C-c C-e` reselects the `@file` or `@directory` mention at point.
 - `C-c C-r` removes the `@file` or `@directory` mention at point or in the active region.
 - `C-M-p` and `C-M-n` move between prompt lines.
@@ -204,6 +205,7 @@ The view shows whether the plugin is installed, enabled, and available, with
 that apply, as in `describe-package`, and `g` reloads it;
 after any plugin operation an open view shows the new state.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
+`l` opens its session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
 generic marks, or the current row when none exist. A fork copies the complete
@@ -273,6 +275,80 @@ file section is collapsed, new file sections start collapsed as well. Customize
 The session diff buffer is separate from static turn diff buffers. Use the
 session diff when you want an automatically updating view; use a turn-specific
 diff when you want a snapshot.
+
+### Session log
+
+The session log is a read-only, `magit-log`-style map of one session. Open it
+with `C-c C-l` from a session buffer, `l` in the agents list, or
+`M-x codex-ide-session-log`. It reads the complete stored history, not only
+the turns restored into the transcript, and works for sessions that are not
+open.
+
+Like `magit-log`, every line has fixed-width columns: a short id (the last
+seven characters of the Codex id), a one-character type, the message truncated
+with `...` to fit the window, and how long ago it happened.  Turns are listed
+in the order they happened, and point starts on the newest.  Each turn shows
+its prompt (`>`) and, hanging off it in a tree, every item that followed:
+commands, file changes, tool calls, and Codex's messages, ending with its final
+reply (`<`).  `TAB` on any line of a turn collapses it to its prompt and final
+reply; set `codex-ide-session-log-expand-turns` to nil to start collapsed.
+Commands are shown without their shell wrapper, and reasoning that Codex
+stored without a readable summary gets no line.
+
+```text
+turn1   > Fix the refresh race                     1 hour
+c1      |-$ make test
+f1      |-+ a.el
+a1      `-< Fixed the race. Added a test.
+turn2   > Run the full suite                       2 minutes
+```
+
+Type characters:
+
+| Type | Entry |
+| --- | --- |
+| `>` | Prompt |
+| `<` | Codex message (the last one in a turn is its reply) |
+| `~` / `=` | Reasoning / plan |
+| `$` | Command |
+| `+` | File change |
+| `@` | MCP or other tool call |
+| `&` | Subagent call |
+| `?` | Web search |
+| `#` | Image |
+| `^` | Context compaction |
+| `.` | Anything else |
+
+You don't need to memorize these: the echo area (through `eldoc`) describes
+the line at point, naming the type, the Codex item type behind it, and its
+status, e.g. `$ shell command (commandExecution) · completed · exit 0 · took
+2.3s`.  Hovering an item line with the mouse shows the same text.
+
+Columns are colored like `magit-log`: the id like `magit-hash`, the tree like
+`magit-log-graph`, the time like `magit-log-date`, and the message in the
+default face.  Type characters are colored like magit's ref labels (prompts
+like local branches, replies like remote branches, tools like tags), and in
+the error or warning face for failed or running entries.  Customize the
+`codex-ide-session-log` face group to change them.  The full message stays in
+the buffer, so `isearch` and `occur` find text past the truncation, and the
+log re-renders when its window is resized.
+
+Key bindings in `codex-ide-session-log-mode`:
+
+- `TAB` expands or collapses the turn at point, from any of its lines.
+- `n` and `p` move between visible entries; `M-n` and `M-p` move between turns.
+- `RET` goes to the entry at point in the session transcript: the item itself
+  on an item line, or the prompt text (after its `> `) on a turn line.  It
+  resumes the session first when it is not open.
+- `SPC` shows the entry at point in another window (a whole turn on a turn
+  heading) and scrolls it when it is already shown; `DEL` scrolls back.
+  While that window is visible, `n` and `p` update it.
+- `g` re-reads the session, keeping expanded turns and point.
+- `f` forks the session just before the turn at point (from its turn line or
+  any of its item lines), to redo that turn: the fork keeps every earlier
+  turn, and its prompt holds the turn's prompt, ready to edit and send.  On
+  the first turn there is nothing to keep, so a new session starts instead.
+- `q` quits the window.
 
 ## Examples
 

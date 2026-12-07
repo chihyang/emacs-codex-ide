@@ -75,6 +75,7 @@
 (define-key codex-ide-session-mode-map (kbd "C-c RET") #'codex-ide-submit)
 (define-key codex-ide-session-mode-map (kbd "C-c C-a") #'codex-ide-agents)
 (define-key codex-ide-session-mode-map (kbd "C-c C-d") #'codex-ide-session-diff-open)
+(define-key codex-ide-session-mode-map (kbd "C-c C-l") #'codex-ide-session-log)
 (define-key codex-ide-session-mode-map
             (kbd "C-c C-e")
             #'codex-ide-session-mode-edit-path-mention)

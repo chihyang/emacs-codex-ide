@@ -330,6 +330,8 @@ thread-list limit."
 (require 'codex-ide-thread-history)
 (require 'codex-ide-diff-data)
 (require 'codex-ide-diff-model)
+(require 'codex-ide-session-graph-model)
+(require 'codex-ide-session-log)
 (require 'codex-ide-diff-view)
 (require 'codex-ide-rollout)
 (require 'codex-ide-threads)

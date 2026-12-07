@@ -1,0 +1,197 @@
+{
+  "codexVersion": "codex-cli 0.172.0",
+  "thread": [
+    "agentNickname",
+    "agentRole",
+    "cliVersion",
+    "createdAt",
+    "cwd",
+    "ephemeral",
+    "forkedFromId",
+    "gitInfo",
+    "historyMode",
+    "id",
+    "model",
+    "modelProvider",
+    "name",
+    "originator",
+    "parentThreadId",
+    "path",
+    "preview",
+    "projectId",
+    "reasoningEffort",
+    "recencyAt",
+    "section",
+    "sectionEnteredAt",
+    "sessionId",
+    "source",
+    "status",
+    "threadSource",
+    "turns",
+    "updatedAt"
+  ],
+  "turn": [
+    "completedAt",
+    "durationMs",
+    "error",
+    "id",
+    "items",
+    "itemsView",
+    "rootTurnId",
+    "startedAt",
+    "status"
+  ],
+  "items": {
+    "agentMessage": [
+      "delivery",
+      "id",
+      "memoryCitation",
+      "moderation",
+      "phase",
+      "questions",
+      "text",
+      "type"
+    ],
+    "collabAgentToolCall": [
+      "agentsStates",
+      "id",
+      "model",
+      "prompt",
+      "reasoningEffort",
+      "receiverThreadIds",
+      "senderThreadId",
+      "status",
+      "tool",
+      "type"
+    ],
+    "commandExecution": [
+      "aggregatedOutput",
+      "command",
+      "commandActions",
+      "cwd",
+      "durationMs",
+      "exitCode",
+      "id",
+      "pluginId",
+      "processId",
+      "scriptPath",
+      "source",
+      "status",
+      "type"
+    ],
+    "contextCompaction": [
+      "id",
+      "type"
+    ],
+    "dynamicToolCall": [
+      "arguments",
+      "contentItems",
+      "durationMs",
+      "id",
+      "namespace",
+      "status",
+      "success",
+      "tool",
+      "type"
+    ],
+    "enteredReviewMode": [
+      "id",
+      "review",
+      "type"
+    ],
+    "exitedReviewMode": [
+      "id",
+      "review",
+      "type"
+    ],
+    "fileChange": [
+      "changes",
+      "id",
+      "status",
+      "type"
+    ],
+    "functionCallOutput": [
+      "id",
+      "name",
+      "namespace",
+      "output",
+      "type"
+    ],
+    "hookPrompt": [
+      "fragments",
+      "id",
+      "type"
+    ],
+    "imageGeneration": [
+      "failure",
+      "generationId",
+      "id",
+      "inputImages",
+      "revisedPrompt",
+      "savedPath",
+      "status",
+      "transparentBackground",
+      "type"
+    ],
+    "imageView": [
+      "id",
+      "path",
+      "type"
+    ],
+    "mcpToolCall": [
+      "appContext",
+      "arguments",
+      "durationMs",
+      "environmentId",
+      "error",
+      "id",
+      "mcpAppResourceUri",
+      "mcpAppUi",
+      "pluginId",
+      "readOnlyHint",
+      "result",
+      "server",
+      "status",
+      "tool",
+      "type"
+    ],
+    "plan": [
+      "id",
+      "text",
+      "type"
+    ],
+    "reasoning": [
+      "content",
+      "id",
+      "summary",
+      "type"
+    ],
+    "sleep": [
+      "durationMs",
+      "id",
+      "type"
+    ],
+    "subAgentActivity": [
+      "agentPath",
+      "agentThreadId",
+      "id",
+      "kind",
+      "model",
+      "reasoningEffort",
+      "type"
+    ],
+    "userMessage": [
+      "clientId",
+      "content",
+      "id",
+      "type"
+    ],
+    "webSearch": [
+      "action",
+      "id",
+      "query",
+      "results",
+      "type"
+    ]
+  }
+}
