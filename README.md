@@ -182,8 +182,9 @@ via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
 the current rows visible while it reloads from that cache, with progress in
 the mode line, and `C-u g` asks Codex to refetch the remote catalog and update
 its cache.  Plugin detail
-reads and marked operations run asynchronously, and plugin changes refresh
-`$skill` completion in live sessions.
+reads and marked operations run asynchronously.  After an operation, only the
+changed rows are updated in place from the small `plugin/installed` response,
+and plugin changes refresh `$skill` completion in live sessions.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks

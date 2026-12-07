@@ -397,6 +397,25 @@ CALLBACK is called with RESULT and ERROR."
    (codex-ide--plugin-list-params session force-refetch)
    callback))
 
+(defun codex-ide--installed-plugins-params (session)
+  "Build `plugin/installed' params for SESSION."
+  (let ((directory (and session (codex-ide-session-directory session))))
+    (if directory
+        `((cwds . [,directory]))
+      (make-hash-table))))
+
+(defun codex-ide--installed-plugins-async (session callback)
+  "List installed plugins for SESSION asynchronously via CALLBACK.
+CALLBACK is called with RESULT and ERROR.  The response is small, so this is
+a cheap way to learn installed and enabled state without the full catalog."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (unless session
+    (error "No Codex session available"))
+  (codex-ide--request-async
+   session "plugin/installed"
+   (codex-ide--installed-plugins-params session)
+   callback))
+
 (defun codex-ide--plugin-location-params (plugin marketplace)
   "Build location params for PLUGIN in MARKETPLACE."
   (let ((path (alist-get 'path marketplace))

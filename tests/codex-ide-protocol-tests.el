@@ -129,6 +129,18 @@
                          (forceRefetch . t))))
         (should (eq (nth 3 request) callback))))))
 
+(ert-deftest codex-ide-plugin-installed-request-sends-official-params ()
+  (let ((session (make-codex-ide-session :directory "/tmp/project/"))
+        requests)
+    (cl-letf (((symbol-function 'codex-ide--request-async)
+               (lambda (request-session method params callback)
+                 (push (list request-session method params callback) requests)
+                 (length requests))))
+      (codex-ide--installed-plugins-async session #'ignore)
+      (should (equal (seq-take (car requests) 3)
+                     `(,session "plugin/installed"
+                                ((cwds . ["/tmp/project/"]))))))))
+
 (ert-deftest codex-ide-handle-response-bounds-callback-errors ()
   (let* ((session (make-codex-ide-session
                    :pending-requests (make-hash-table :test 'equal)))

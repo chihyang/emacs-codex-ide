@@ -465,7 +465,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                     "available" "available@test" nil nil))
         (enabled (codex-ide-plugins-test--plugin
                   "enabled" "enabled@test" t t))
-        actions refreshed)
+        actions refreshed-ids reloaded)
     (codex-ide-plugins-test--with-list (list available enabled)
       (codex-ide-plugins-mark-install)
       (codex-ide-plugins-mark-disable)
@@ -481,15 +481,103 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                   'codex-ide-plugins--refresh-completion-caches)
                  #'ignore)
                 ((symbol-function 'codex-ide-plugins--start-load)
-                 (lambda (&rest _) (codex-ide-plugins--refresh-list)))
-                ((symbol-function 'codex-ide-plugins--refresh-list)
-                 (lambda () (setq refreshed t))))
+                 (lambda (&rest _) (setq reloaded t)))
+                ((symbol-function 'codex-ide-plugins--refresh-states)
+                 (lambda (ids) (setq refreshed-ids ids))))
         (codex-ide-plugins-execute-marks))
-      (should refreshed)
+      ;; Only the changed rows are refreshed; the catalog is not reloaded.
+      (should-not reloaded)
+      (should (equal (sort (copy-sequence refreshed-ids) #'string<)
+                     '("available@test" "enabled@test")))
       (should (equal (nreverse actions)
                      '((session install "available@test")
                        (session disable "enabled@test"))))
       (should-not (codex-ide-plugins--marks)))))
+
+(defun codex-ide-plugins-test--row (id)
+  "Return the text of the row for ID in the current plugin list."
+  (save-excursion
+    (goto-char (point-min))
+    (while (and (not (eobp)) (not (equal (tabulated-list-get-id) id)))
+      (forward-line 1))
+    (buffer-substring-no-properties (line-beginning-position)
+                                    (line-end-position))))
+
+(ert-deftest codex-ide-plugins-refresh-states-updates-changed-rows-in-place ()
+  (let ((new (codex-ide-plugins-test--plugin "new" "new@test" nil nil))
+        (gone (codex-ide-plugins-test--plugin "gone" "gone@test" t t))
+        (kept (codex-ide-plugins-test--plugin "kept" "kept@test" t t))
+        (other (codex-ide-plugins-test--plugin "other" "other@test" nil nil))
+        printed)
+    (codex-ide-plugins-test--with-list (list new gone kept other)
+      (setq codex-ide-plugins--entries-cache tabulated-list-entries)
+      ;; A mark on an unrelated row and point on a changed row are kept.
+      (codex-ide-plugins--goto-id "kept@test")
+      (tabulated-list-put-tag ">")
+      (codex-ide-plugins--goto-id "new@test")
+      (forward-char 4)
+      (let ((column (current-column))
+            (lines (count-lines (point-min) (point-max)))
+            (other-row (codex-ide-plugins-test--row "other@test"))
+            (kept-row (codex-ide-plugins-test--row "kept@test"))
+            (printer tabulated-list-printer))
+        (cl-letf (((symbol-function 'codex-ide-plugins--request-session)
+                   (lambda () 'session))
+                  ((symbol-function 'codex-ide--list-plugins-async)
+                   (lambda (&rest _) (error "Full catalog reloaded")))
+                  ((symbol-function 'tabulated-list-print)
+                   (lambda (&rest _) (error "Whole list reprinted")))
+                  ((symbol-function 'codex-ide--installed-plugins-async)
+                   (lambda (_session callback)
+                     (funcall callback
+                              (codex-ide-plugins-test--response
+                               (codex-ide-plugins-test--plugin
+                                "new" "new@test" t t)
+                               (codex-ide-plugins-test--plugin
+                                "kept" "kept@test" t t))
+                              nil))))
+          (setq-local tabulated-list-printer
+                      (lambda (id cols)
+                        (push id printed)
+                        (funcall printer id cols)))
+          (codex-ide-plugins--refresh-states '("new@test" "gone@test")))
+        ;; Only the two changed rows were printed.
+        (should (equal (sort printed #'string<) '("gone@test" "new@test")))
+        (should (= (count-lines (point-min) (point-max)) lines))
+        (should (string-match-p "  Yes +Yes "
+                                (codex-ide-plugins-test--row "new@test")))
+        (should (string-match-p "  No +N/A "
+                                (codex-ide-plugins-test--row "gone@test")))
+        (should (equal (codex-ide-plugins-test--row "other@test") other-row))
+        (should (equal (codex-ide-plugins-test--row "kept@test") kept-row))
+        (should (string-prefix-p ">" kept-row))
+        (should (equal (tabulated-list-get-id) "new@test"))
+        (should (= (current-column) column))
+        ;; The cached entries and item records follow the new state, so a
+        ;; later sort shows the same data.
+        (should (codex-ide-plugins--installed-p
+                 (cdr (gethash "new@test" codex-ide-plugins--items-by-id))))
+        (should-not (codex-ide-plugins--installed-p
+                     (cdr (gethash "gone@test"
+                                   codex-ide-plugins--items-by-id))))
+        (should (equal (aref (cadr (assoc "gone@test"
+                                          codex-ide-plugins--entries-cache))
+                             2)
+                       "No"))))))
+
+(ert-deftest codex-ide-plugins-refresh-states-falls-back-to-full-reload ()
+  (let ((plugin (codex-ide-plugins-test--plugin "a" "a@test" nil nil))
+        reloaded)
+    (codex-ide-plugins-test--with-list (list plugin)
+      (cl-letf (((symbol-function 'codex-ide-plugins--request-session)
+                 (lambda () 'session))
+                ((symbol-function 'codex-ide-plugins--start-load)
+                 (lambda (&rest _) (setq reloaded t)))
+                ((symbol-function 'codex-ide--installed-plugins-async)
+                 (lambda (_session callback)
+                   (funcall callback nil '((message . "failed"))))))
+        (codex-ide-plugins--refresh-states '("a@test")))
+      (should reloaded))))
 
 (provide 'codex-ide-plugins-tests)
 

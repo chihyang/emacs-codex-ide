@@ -801,7 +801,7 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
                  (when succeeded
                    (codex-ide-plugins--clear-marks succeeded)
                    (codex-ide-plugins--refresh-completion-caches)
-                   (codex-ide-plugins--start-load))
+                   (codex-ide-plugins--refresh-states succeeded))
                  (when failures
                    (codex-ide-plugins--show-failures
                     (nreverse failures))))))
@@ -881,6 +881,94 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
             (setq found t)
           (forward-line 1)))
       found)))
+
+;;; Updating rows after plugin operations
+
+(defun codex-ide-plugins--uninstalled-record (plugin)
+  "Return a copy of PLUGIN marked as not installed and not enabled."
+  (let ((record (copy-sequence plugin)))
+    (setf (alist-get 'installed record) :json-false
+          (alist-get 'enabled record) :json-false)
+    record))
+
+(defun codex-ide-plugins--changed-records (changed-ids installed)
+  "Return updated plugin records for rows whose state changed.
+INSTALLED is a list of plugin records from `plugin/installed'.  Rows for
+installed plugins are updated when their installed or enabled state differs.
+Ids in CHANGED-IDS that are absent from INSTALLED are no longer installed."
+  (let ((installed-ids (make-hash-table :test #'equal))
+        records)
+    (dolist (plugin installed)
+      (let* ((id (alist-get 'id plugin))
+             (item (gethash id codex-ide-plugins--items-by-id))
+             (current (and (eq (car item) 'plugin) (cdr item))))
+        (puthash id t installed-ids)
+        (when (and current
+                   (not (and (eq (codex-ide-plugins--installed-p current)
+                                 (codex-ide-plugins--installed-p plugin))
+                             (eq (codex-ide-plugins--enabled-p current)
+                                 (codex-ide-plugins--enabled-p plugin)))))
+          (push plugin records))))
+    (dolist (id changed-ids)
+      (let ((item (gethash id codex-ide-plugins--items-by-id)))
+        (when (and (eq (car item) 'plugin)
+                   (not (gethash id installed-ids))
+                   (codex-ide-plugins--installed-p (cdr item)))
+          (push (codex-ide-plugins--uninstalled-record (cdr item))
+                records))))
+    (nreverse records)))
+
+(defun codex-ide-plugins--replace-row (entry)
+  "Reprint the row for tabulated ENTRY in place, keeping its mark."
+  (when (codex-ide-plugins--goto-id (car entry))
+    (let ((inhibit-read-only t)
+          (tag (char-after (line-beginning-position))))
+      (delete-region (line-beginning-position) (line-beginning-position 2))
+      (funcall tabulated-list-printer (car entry) (cadr entry))
+      (forward-line -1)
+      (unless (memq tag '(nil ?\s))
+        (tabulated-list-put-tag (char-to-string tag))))))
+
+(defun codex-ide-plugins--update-rows (records)
+  "Replace the rows for plugin RECORDS without reprinting the whole list.
+Rows keep their current position, so a list sorted by a changed column is
+re-sorted on the next refresh or sort."
+  (when records
+    (let ((replacements (make-hash-table :test #'equal))
+          (id (tabulated-list-get-id))
+          (column (current-column)))
+      (dolist (record records)
+        (let ((entry (codex-ide-plugins--plugin-entry record 0)))
+          (puthash (car entry) entry replacements)))
+      (setq codex-ide-plugins--entries-cache
+            (mapcar (lambda (entry)
+                      (or (gethash (car entry) replacements) entry))
+                    codex-ide-plugins--entries-cache))
+      (maphash (lambda (_id entry) (codex-ide-plugins--replace-row entry))
+               replacements)
+      (if (codex-ide-plugins--goto-id id)
+          (move-to-column column)
+        (goto-char (point-min))))))
+
+(defun codex-ide-plugins--refresh-states (changed-ids)
+  "Update rows for CHANGED-IDS from the small `plugin/installed' response.
+Plugin operations change only installed and enabled state, so this avoids
+reloading the full catalog.  If the request fails, reload the catalog."
+  (let ((buffer (current-buffer)))
+    (condition-case nil
+        (codex-ide--installed-plugins-async
+         (codex-ide-plugins--request-session)
+         (lambda (result error)
+           (when (buffer-live-p buffer)
+             (with-current-buffer buffer
+               (if error
+                   (codex-ide-plugins--start-load)
+                 (codex-ide-plugins--update-rows
+                  (codex-ide-plugins--changed-records
+                   changed-ids
+                   (plist-get (codex-ide-plugins--normalize-response result)
+                              :plugins))))))))
+      (error (codex-ide-plugins--start-load)))))
 
 (defun codex-ide-plugins--refresh-list ()
   "Refresh plugins while preserving point, sorting, and marks."
