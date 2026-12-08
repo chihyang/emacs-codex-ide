@@ -147,10 +147,10 @@
           ;; The header drops the Emacs context block from the preview.
           (should (looking-at "Plan the work$"))
           ;; Shell wrappers are removed, as in the transcript.
-          (should (search-forward "|-$ rg -n foo" nil t))
+          (should (search-forward "| $ rg -n foo" nil t))
           ;; Reasoning with a summary is listed; empty reasoning is not.
           (should (save-excursion (goto-char (point-min))
-                                  (search-forward "|-~ Checking the tests" nil t)))
+                                  (search-forward "| ~ Checking the tests" nil t)))
           (should-not (text-property-any (point-min) (point-max)
                                          'codex-ide-session-log-node "t/r1"))
           ;; The graph still has it.
@@ -173,14 +173,14 @@
       (should (equal (echo "> Fix the refresh race")
                      "turn: 3 items"))
       ;; With nothing unusual to say, the entry's content is echoed.
-      (should (equal (echo "|-$ make test") "shell command: make test"))
-      (should (equal (echo "|-+ ") "file change: edited a.el"))
+      (should (equal (echo "| $ make test") "shell command: make test"))
+      (should (equal (echo "| + ") "file change: edited a.el"))
       (should (equal (echo "`-< Fixed the race")
                      "final reply: Fixed the race. Added a test."))
       (should (equal (echo "`-$ make all") "shell command: failed · make all"))
       ;; Eldoc gets the type as :thing in the type's face, the short text
       ;; as :echo, and the full details for `eldoc-doc-buffer'.
-      (codex-ide-session-log-test--goto "|-$ make test")
+      (codex-ide-session-log-test--goto "| $ make test")
       (let (reported)
         (should (codex-ide-session-log--eldoc
                  (lambda (doc &rest plist) (setq reported (cons doc plist)))))
@@ -195,9 +195,9 @@
                   (codex-ide-session-log-test--goto text)
                   (funcall (get-text-property (point) 'help-echo)
                            (selected-window) nil (point))))
-        (should (string-match-p "RET: visit in transcript" (hover "|-$ make test")))
-        (should-not (string-match-p "diff" (hover "|-$ make test")))
-        (should (string-match-p "d: diff, o: open file" (hover "|-+ "))))
+        (should (string-match-p "RET: visit in transcript" (hover "| $ make test")))
+        (should-not (string-match-p "diff" (hover "| $ make test")))
+        (should (string-match-p "d: diff, o: open file" (hover "| + "))))
       ;; The header has no description.
       (goto-char (point-min))
       (should-not (codex-ide-session-log-describe-line)))))
@@ -319,7 +319,7 @@
         (save-window-excursion
           (setq log (codex-ide-session-log-show-thread "t4" root graph))
           (with-current-buffer log
-            (codex-ide-session-log-test--goto "|-$ cat a.el")
+            (codex-ide-session-log-test--goto "| $ cat a.el")
             (codex-ide-session-log-show-or-scroll-up))
           (with-current-buffer codex-ide-session-log--detail-buffer-name
             (should (derived-mode-p 'codex-ide-section-mode))
@@ -458,12 +458,12 @@
                   (current-kill 0)))
         ;; A turn line copies its prompt; items copy their content in full.
         (should (equal (copy-at "> Fix the refresh race") "Fix the refresh race"))
-        (should (equal (copy-at "|-$ make test") "make test"))
-        (should (equal (copy-at "|-+ a.el") "a.el"))
+        (should (equal (copy-at "| $ make test") "make test"))
+        (should (equal (copy-at "| + a.el") "a.el"))
         (should (equal (copy-at "`-< Fixed the race")
                        "Fixed the race.\nAdded a test."))
         ;; A prefix argument copies the full Codex id.
-        (should (equal (copy-at "|-$ make test" '(4)) "c1"))
+        (should (equal (copy-at "| $ make test" '(4)) "c1"))
         (should (equal (copy-at "> Run the full suite" '(4)) "turn-2"))
         ;; An active region is copied as is.
         (let ((transient-mark-mode t))
@@ -478,7 +478,7 @@
         ;; Entries without content and the header have nothing to copy.
         (cl-letf (((symbol-function 'codex-ide-session-log--item-text)
                    (lambda (_node) nil)))
-          (codex-ide-session-log-test--goto "|-$ make test")
+          (codex-ide-session-log-test--goto "| $ make test")
           (should-error (codex-ide-session-log-copy) :type 'user-error))
         (goto-char (point-min))
         (should-error (codex-ide-session-log-copy) :type 'user-error)
@@ -540,12 +540,12 @@
                 :id "abc" :type ">" :message "hi" :time "3 days" :width 20))
         (long (codex-ide-session-log-format-line
                :id "0123456789" :type "$" :message (make-string 50 ?x)
-               :time "59 minutes" :branch "|-" :width 20)))
+               :time "59 minutes" :branch "| " :width 20)))
     (should (= (string-width short) (string-width long)))
     (should (= (string-width short) (+ 7 1 1 1 20 1 10)))
     (should (string-prefix-p "abc     > hi" short))
     (should (string-suffix-p "    3 days" short))
-    (should (string-prefix-p "3456789 |-$ xxx" long))
+    (should (string-prefix-p "3456789 | $ xxx" long))
     (should (string-match-p "x\\.\\.\\. 59 minutes\\'" long))))
 
 (ert-deftest codex-ide-session-log-renders-collapsed-turns ()
@@ -585,8 +585,8 @@
                  (point))))
     ;; The items in between are hidden until the turn is expanded, but
     ;; searchable.
-    (should-not (codex-ide-session-log-test--line-visible-p "|-$ make test"))
-    (should-not (codex-ide-session-log-test--line-visible-p "|-+ a.el"))
+    (should-not (codex-ide-session-log-test--line-visible-p "| $ make test"))
+    (should-not (codex-ide-session-log-test--line-visible-p "| + a.el"))
     ;; Each line appears once: the reply is not repeated among the items.
     (goto-char (point-min))
     (should (= (how-many "Fixed the race") 1))))
@@ -616,19 +616,20 @@
     (codex-ide-session-log-test--goto "> Run the full suite")
     (codex-ide-section-toggle-at-point)
     (let ((lines (seq-filter
-                  (lambda (line) (string-match-p "[|`]-" line))
+                  (lambda (line) (string-match-p "\\(| \\|`-\\)[^ ]" line))
                   (split-string (buffer-substring-no-properties
                                  (point-min) (point-max))
                                 "\n"))))
-      ;; Items branch with "|-"; the reply, or the last item of a turn
-      ;; without one, ends the branch with "`-".
+      ;; Items hang off the turn's "|", with no arm, as in git's graph; the
+      ;; reply, or the last item of a turn without one, ends the branch
+      ;; with "`-".
       (should (equal (mapcar (lambda (line)
-                               (and (string-match "\\([|`]-.\\) \\(\\S-+\\)"
+                               (and (string-match "\\(\\(?:| \\|`-\\).\\) \\(\\S-+\\)"
                                                   line)
                                     (concat (match-string 1 line) " "
                                             (match-string 2 line))))
                              lines)
-                     '("|-$ make" "|-+ a.el" "`-< Fixed" "`-$ make"))))))
+                     '("| $ make" "| + a.el" "`-< Fixed" "`-$ make"))))))
 
 (ert-deftest codex-ide-session-log-faces-columns-like-magit-log ()
   (codex-ide-session-log-test--with-log
@@ -647,11 +648,11 @@
       (should-not (face-at "> Fix the refresh race" "Fix the refresh"))
       (should (eq (face-at "> Fix the refresh race" "years")
                   'codex-ide-session-log-time))
-      (should (eq (face-at "|-$ make test" "|-")
+      (should (eq (face-at "| $ make test" "| ")
                   'codex-ide-session-log-branch))
-      (should (eq (face-at "|-$ make test" "$")
+      (should (eq (face-at "| $ make test" "$")
                   'codex-ide-session-log-tool))
-      (should (eq (face-at "|-+ a.el" "+")
+      (should (eq (face-at "| + a.el" "+")
                   'codex-ide-session-log-file-change))
       (should (eq (face-at "`-< Fixed the race" "<")
                   'codex-ide-session-log-reply))
@@ -663,7 +664,7 @@
 
 (ert-deftest codex-ide-session-log-marks-lines-with-ids ()
   (codex-ide-session-log-test--with-log
-    (codex-ide-session-log-test--goto "|-$ make test")
+    (codex-ide-session-log-test--goto "| $ make test")
     (should (equal (get-text-property (point) 'codex-ide-session-log-node)
                    "t1/c1"))
     (should (equal (get-text-property (point) 'codex-ide-session-log-turn)
@@ -688,12 +689,12 @@
                    (codex-ide-session-log-test--graph)))))
     (unwind-protect
         (with-current-buffer buffer
-          (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+          (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
           (should (codex-ide-session-log-test--line-visible-p "`-$ make all"))
           (codex-ide-session-log-test--goto "> Fix the refresh race")
           (codex-ide-session-log-toggle-turn)
           (should-not (codex-ide-session-log-test--line-visible-p
-                       "|-$ make test")))
+                       "| $ make test")))
       (kill-buffer buffer))))
 
 (ert-deftest codex-ide-session-log-starts-on-newest-turn ()
@@ -719,18 +720,18 @@
     ;; TAB on the reply line expands its turn.
     (codex-ide-session-log-toggle-turn)
     (should (looking-at "turn1   > Fix the refresh race"))
-    (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
     ;; Expanded: n visits every item in order, ending at the reply.
     (codex-ide-session-log-next)
-    (should (looking-at " *c1 +|-\\$ make test"))
+    (should (looking-at " *c1 +| \\$ make test"))
     (codex-ide-session-log-next)
-    (should (looking-at " *f1 +|-\\+ a.el"))
+    (should (looking-at " *f1 +| \\+ a.el"))
     (codex-ide-session-log-next)
     (should (looking-at " *a1 +`-< Fixed the race"))
     ;; TAB on an item collapses its turn.
-    (codex-ide-session-log-test--goto "|-$ make test")
+    (codex-ide-session-log-test--goto "| $ make test")
     (codex-ide-session-log-toggle-turn)
-    (should-not (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should-not (codex-ide-session-log-test--line-visible-p "| $ make test"))
     ;; M-n and M-p move between turns from any line of a turn.
     (codex-ide-session-log-test--goto "`-< Fixed the race")
     (codex-ide-session-log-next-turn)
@@ -751,7 +752,7 @@
   (codex-ide-session-log-test--with-log
     (codex-ide-session-log-test--goto "> Fix the refresh race")
     (codex-ide-section-toggle-at-point)
-    (codex-ide-session-log-test--goto "|-$ make test")
+    (codex-ide-session-log-test--goto "| $ make test")
     (codex-ide-session-log-show-or-scroll-up)
     (let ((detail (get-buffer codex-ide-session-log--detail-buffer-name)))
       (should (get-buffer-window detail))
@@ -877,12 +878,12 @@
       (codex-ide-session-log-test--with-log
         (codex-ide-session-log-test--goto "> Fix the refresh race")
         (codex-ide-section-toggle-at-point)
-        (codex-ide-session-log-test--goto "|-$ make test")
+        (codex-ide-session-log-test--goto "| $ make test")
         (codex-ide-session-log-refresh)
         (should (= reads 1))
-        (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+        (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
         (should-not (codex-ide-session-log-test--line-visible-p "`-$ make all"))
-        (should (looking-at " *c1 +|-\\$ make test"))))))
+        (should (looking-at " *c1 +| \\$ make test"))))))
 
 (ert-deftest codex-ide-session-log-renders-empty-thread ()
   (let ((buffer (codex-ide-session-log-show-thread
@@ -956,13 +957,13 @@
     ;; The test log starts collapsed, so the first toggle expands every turn.
     (codex-ide-session-log-test--goto "> Run the full suite")
     (codex-ide-section-toggle-all)
-    (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
     (should (codex-ide-session-log-test--line-visible-p "`-$ make all"))
     ;; From an item line, it collapses every turn and moves point to the
     ;; item's turn; final replies stay visible.
-    (codex-ide-session-log-test--goto "|-$ make test")
+    (codex-ide-session-log-test--goto "| $ make test")
     (codex-ide-section-toggle-all)
-    (should-not (codex-ide-session-log-test--line-visible-p "|-$ make test"))
+    (should-not (codex-ide-session-log-test--line-visible-p "| $ make test"))
     (should-not (codex-ide-session-log-test--line-visible-p "`-$ make all"))
     (should (codex-ide-session-log-test--line-visible-p "`-< Fixed the race"))
     (let ((turn (codex-ide-session-log--turn-section-at-point)))
@@ -989,10 +990,10 @@
                           (buffer-string)))))
             ;; A file change line shows that change; a turn line shows every
             ;; change of the turn.
-            (should (string-match-p "^\\+new$" (diff-at "|-+ a.el")))
+            (should (string-match-p "^\\+new$" (diff-at "| + a.el")))
             (should (string-match-p "^-old$" (diff-at "> Fix the refresh race")))
             ;; Other item lines have no diff of their own.
-            (dolist (line '("|-$ make test" "`-< Fixed the race"))
+            (dolist (line '("| $ make test" "`-< Fixed the race"))
               (codex-ide-session-log-test--goto line)
               (should-error (codex-ide-session-log-diff) :type 'user-error))
             ;; A turn without file changes has nothing to show.
@@ -1030,7 +1031,7 @@
           (setq log (codex-ide-session-log-show-thread "t3" root graph))
           (with-current-buffer log
             ;; One file: open it at the first changed line.
-            (codex-ide-session-log-test--goto (concat "|-+ " a))
+            (codex-ide-session-log-test--goto (concat "| + " a))
             (codex-ide-session-log-visit-file)
             (setq visited (list buffer-file-name (line-number-at-pos)))
             (should (equal visited (list a 3)))
@@ -1056,7 +1057,7 @@
             ;; A file that no longer exists is reported, not created.
             (delete-file a)
             (with-current-buffer log
-              (codex-ide-session-log-test--goto (concat "|-+ " a))
+              (codex-ide-session-log-test--goto (concat "| + " a))
               (should-error (codex-ide-session-log-visit-file) :type 'user-error)
               (should-not (get-file-buffer a))
               ;; Only file change lines have files to open.

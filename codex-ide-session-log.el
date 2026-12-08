@@ -15,7 +15,7 @@
 ;; only the prompt and the reply:
 ;;
 ;;   > prompt
-;;   |-$ command
+;;   | $ command
 ;;   `-< reply
 ;;
 ;; The buffer is rendered from the session graph model built from
@@ -788,7 +788,7 @@ LAST non-nil means NODE ends its turn's branch."
     :type (codex-ide-session-log-type-character node)
     :type-face (codex-ide-session-log-type-face node)
     :message (codex-ide-session-log-item-summary node)
-    :branch (if last "`-" "|-")
+    :branch (if last "`-" "| ")
     :width width)))
 
 (defun codex-ide-session-log--line-properties (turn-id &optional node-id)

@@ -299,8 +299,8 @@ stored without a readable summary gets no line.
 
 ```text
 turn1   > Fix the refresh race                     1 hour
-c1      |-$ make test
-f1      |-+ a.el
+c1      | $ make test
+f1      | + a.el
 a1      `-< Fixed the race. Added a test.
 turn2   > Run the full suite                       2 minutes
 ```
