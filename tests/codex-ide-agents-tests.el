@@ -118,22 +118,59 @@
             (should (codex-ide-agents--goto-thread-id "thread-a"))
             (codex-ide-agents-mark)
             (cl-letf (((symbol-function 'read-regexp)
-                       (lambda (&rest _) "stored")))
+                       (lambda (&rest _) "Other")))
               (codex-ide-agents-filter-by-title))
-            (should (string-match-p "directory:.* session:stored"
-                                    (codex-ide-session-list-mode-line-filters)))
+            ;; A new filter replaces the directory preset and sees every row.
+            (should (equal (shown) '("thread-b")))
+            (should
+             (equal (substring-no-properties
+                     (codex-ide-session-list-mode-line-filters))
+                    " [session:Other]"))
             (codex-ide-session-list-clear-filters)
             (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
             (should-not (codex-ide-session-list-mode-line-filters))
             (should (equal (codex-ide-agents--marks) '(("thread-a" . ?>))))
-            ;; Filters stack: the other directory's sessions, by status.
-            (cl-letf (((symbol-function 'read-directory-name)
-                       (lambda (&rest _) other))
-                      ((symbol-function 'read-regexp)
-                       (lambda (&rest _) "running")))
+            ;; Each new filter replaces the previous one, as in package-menu.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (prompt choices _predicate require-match
+                                &rest _)
+                         (should-not require-match)
+                         (if (string-match-p "directory" (downcase prompt))
+                             (progn
+                               (should
+                                (equal
+                                 choices
+                                 (sort
+                                  (mapcar #'abbreviate-file-name
+                                          (list project link other))
+                                  #'string<)))
+                               (abbreviate-file-name other))
+                           (should (member "Stored" choices))
+                           "Stored"))))
               (codex-ide-agents-filter-by-directory)
+              (should (equal (shown) '("thread-b")))
               (codex-ide-agents-filter-by-status))
-            (should (equal (shown) '("thread-b")))
+            (should (equal (shown) '("thread-a" "thread-l")))
+            (should
+             (equal (substring-no-properties
+                     (codex-ide-session-list-mode-line-filters))
+                    " [status:Stored]"))
+            ;; Directory completion is optional: unmatched input is a regexp.
+            (codex-ide-session-list-clear-filters)
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) "alpha")))
+              (codex-ide-agents-filter-by-directory))
+            (should (equal (shown) '("thread-a" "thread-l")))
+            ;; An existing parent directory is still a regexp, not exact.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) root-dir)))
+              (codex-ide-agents-filter-by-directory))
+            (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) "[")))
+              (should-error (codex-ide-agents-filter-by-directory)
+                            :type 'user-error))
+            (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
             ;; Only marked rows.
             (codex-ide-session-list-clear-filters)
             (codex-ide-session-list-filter-marked)
@@ -141,11 +178,11 @@
             ;; Narrowing and widening reuse the fetched sessions.
             (should (= fetches 2))
             ;; In an empty list filtered by directory, c starts a session
-            ;; in that directory.
+            ;; in that directory.  `codex-ide-sessions' installs this exact
+            ;; preset even when that directory has no sessions to complete.
             (codex-ide-session-list-clear-filters)
-            (cl-letf (((symbol-function 'read-directory-name)
-                       (lambda (&rest _) empty)))
-              (codex-ide-agents-filter-by-directory))
+            (codex-ide-session-list-set-filter
+             (codex-ide-agents--directory-filter empty))
             (should-not (shown))
             (goto-char (point-min))
             (codex-ide-agents-create)

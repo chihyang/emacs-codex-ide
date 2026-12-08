@@ -1182,18 +1182,51 @@ session recorded through a symbolic link still belongs to DIRECTORY."
   (seq-some (lambda (filter) (plist-get filter :directory))
             codex-ide-session-list-filters))
 
-(defun codex-ide-agents--filter-by-column (column)
-  "Read a regexp and show only sessions whose COLUMN matches it."
+(defun codex-ide-agents--directory-filter-choices ()
+  "Return the distinct displayed directories of all fetched sessions."
+  (sort
+   (delete-dups
+    (delq nil
+          (mapcar
+           (lambda (entry)
+             (when-let* ((directory (cdr-safe (car entry))))
+               (abbreviate-file-name directory)))
+           codex-ide-session-list--all-entries)))
+   #'string<))
+
+(defun codex-ide-agents--directory-regexp-filter (regexp)
+  "Return a filter showing sessions whose displayed directory matches REGEXP."
+  (list :label "directory"
+        :value regexp
+        :predicate
+        (lambda (entry)
+          (when-let* ((directory (cdr-safe (car entry))))
+            (let ((case-fold-search t))
+              (string-match-p regexp (abbreviate-file-name directory)))))))
+
+(defun codex-ide-agents--filter-by-column (column &optional complete)
+  "Read a value and show only sessions whose COLUMN matches it.
+With COMPLETE non-nil, offer the column's fetched values for completion."
   (codex-ide-agents--with-interaction
-    (codex-ide-session-list-filter-by-column column)))
+    (codex-ide-session-list-filter-by-column column complete)))
 
 (defun codex-ide-agents-filter-by-directory ()
-  "Show only the sessions of a directory, by default the list's own."
+  "Show sessions in a selected directory or matching a directory regexp.
+Completion offers every directory in the fetched agents list.  Selecting one,
+filters by that exact directory; any other input is a case-insensitive regexp
+matched against the full displayed directory."
   (interactive)
   (codex-ide-agents--with-interaction
-    (codex-ide-session-list-add-filter
-     (codex-ide-agents--directory-filter
-      (read-directory-name "Filter by directory: ")))))
+    (let* ((directories (codex-ide-agents--directory-filter-choices))
+           (input (completing-read "Filter by directory (choose or regexp): "
+                                   directories nil nil nil 'regexp-history))
+           (exact (member input directories)))
+      (unless exact
+        (codex-ide-session-list--validate-regexp input))
+      (codex-ide-session-list-set-filter
+       (if exact
+           (codex-ide-agents--directory-filter input)
+         (codex-ide-agents--directory-regexp-filter input))))))
 
 (defun codex-ide-agents-filter-by-title ()
   "Show only sessions whose full title matches a regexp."
@@ -1201,19 +1234,19 @@ session recorded through a symbolic link still belongs to DIRECTORY."
   (codex-ide-agents--filter-by-column "Session"))
 
 (defun codex-ide-agents-filter-by-status ()
-  "Show only sessions whose displayed status matches a regexp."
+  "Show sessions with a selected status or one matching a regexp."
   (interactive)
-  (codex-ide-agents--filter-by-column "Status"))
+  (codex-ide-agents--filter-by-column "Status" t))
 
 (defun codex-ide-agents-filter-by-running-in ()
-  "Show only sessions whose Running In value matches a regexp."
+  "Show sessions with a selected Running In value or one matching a regexp."
   (interactive)
-  (codex-ide-agents--filter-by-column "Running In"))
+  (codex-ide-agents--filter-by-column "Running In" t))
 
 (defun codex-ide-agents-filter-by-updated ()
-  "Show only sessions whose displayed update time matches a regexp."
+  "Show sessions with a selected update time or one matching a regexp."
   (interactive)
-  (codex-ide-agents--filter-by-column "Updated"))
+  (codex-ide-agents--filter-by-column "Updated" t))
 
 ;;; Command menu
 
