@@ -356,6 +356,25 @@
       (search-forward "Edited"))
     (should (eq (get-text-property (match-beginning 0) 'location) 3))))
 
+(ert-deftest codex-ide-section-empty-sections-get-no-indicator ()
+  ;; As in Magit, only sections with something to fold show whether they
+  ;; are folded, so S-TAB never leaves an empty one looking open.
+  (with-temp-buffer
+    (codex-ide-section-mode)
+    (let ((inhibit-read-only t))
+      (codex-ide-section-insert 'full "full" "Full"
+                                (lambda (_section) (insert "body\n")))
+      (codex-ide-section-insert 'empty "empty" "Empty" #'ignore))
+    (codex-ide-section-toggle-all)
+    (pcase-let ((`(,full ,empty) codex-ide-section--root-sections))
+      (should (codex-ide-section-hidden full))
+      (should (overlay-get (codex-ide-section-indicator-overlay full)
+                           'before-string))
+      (should-not (codex-ide-section-hidden empty))
+      (should (member (overlay-get (codex-ide-section-indicator-overlay empty)
+                                   'before-string)
+                      '(nil "  "))))))
+
 (ert-deftest codex-ide-section-toggle-all-in-read-only-buffer ()
   (with-temp-buffer
     (codex-ide-section-mode)

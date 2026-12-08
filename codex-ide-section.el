@@ -327,18 +327,26 @@ IDENTITY-FN is used to match old and new sections across the rerender."
       (user-error "No previous sibling section"))))
 
 (defun codex-ide-section--indicator-before-string (section)
-  "Return the before-string used to indicate SECTION visibility."
-  (if (display-graphic-p)
-      (propertize
-       " "
-       'display `(left-fringe
-                  ,(if (codex-ide-section-hidden section)
-                       'codex-ide-section-fringe-bitmap-closed
-                     'codex-ide-section-fringe-bitmap-open)
-                  fringe))
+  "Return the before-string used to indicate SECTION visibility.
+As in Magit, a section with nothing to fold gets no indicator: it would
+claim to be open while its folded siblings show they are closed.  In a
+terminal it gets blanks instead, so its heading stays aligned."
+  (cond
+   ((and (codex-ide-section-end section)
+         (not (codex-ide-section--foldable-p section)))
+    (unless (display-graphic-p) "  "))
+   ((display-graphic-p)
+    (propertize
+     " "
+     'display `(left-fringe
+                ,(if (codex-ide-section-hidden section)
+                     'codex-ide-section-fringe-bitmap-closed
+                   'codex-ide-section-fringe-bitmap-open)
+                fringe)))
+   (t
     (propertize
      (if (codex-ide-section-hidden section) "> " "v ")
-     'face 'shadow)))
+     'face 'shadow))))
 
 (defun codex-ide-section--set-heading-properties (section start end)
   "Tag SECTION heading text from START to END."
@@ -585,8 +593,10 @@ goes on in the body."
              (cons section codex-ide-section--section-stack)))
         (funcall body-fn section))
       (setf (codex-ide-section-end section) (point))
-      (when hidden
-        (codex-ide-section-hide section))
+      (if hidden
+          (codex-ide-section-hide section)
+        ;; Now that the body is known, drop the indicator if it is empty.
+        (codex-ide-section--update-indicator section))
       section)))
 
 ;;; Detail pages
