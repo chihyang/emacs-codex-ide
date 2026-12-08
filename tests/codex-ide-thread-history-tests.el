@@ -241,6 +241,23 @@
                    thread-read 0)
                   thread-read)))))
 
+(ert-deftest codex-ide-thread-history-skips-rollout-for-complete-turns ()
+  ;; Complete turns keep their items as read, so the rollout, which takes
+  ;; seconds to parse for a large session, is not read at all.
+  (let ((thread-read '((thread . ((id . "thread-1")
+                                  (path . "/tmp/thread.jsonl")
+                                  (turns . [((id . "turn-1")
+                                             (itemsView . "full")
+                                             (items . []))
+                                            ((id . "turn-2")
+                                             (itemsView . "full")
+                                             (items . []))]))))))
+    (cl-letf (((symbol-function 'codex-ide-rollout-turn-render-items)
+               (lambda (&rest _)
+                 (ert-fail "Rollout should not be parsed for complete turns"))))
+      (should (eq (codex-ide--thread-read-with-rollout-render-items thread-read)
+                  thread-read)))))
+
 (provide 'codex-ide-thread-history-tests)
 
 ;;; codex-ide-thread-history-tests.el ends here

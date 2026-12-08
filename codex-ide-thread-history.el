@@ -99,7 +99,11 @@ already complete (see `codex-ide--turn-items-complete-p')."
   "Return THREAD-READ augmented with renderable rollout storage items.
 When LIMIT is non-nil, request only that many recent rollout turns and keep
 only that many recent turns."
-  (if (and (integerp limit) (<= limit 0))
+  (if (or (and (integerp limit) (<= limit 0))
+          ;; Parsing a large rollout takes seconds, and complete turns keep
+          ;; their items as read, so skip it when every turn is complete.
+          (seq-every-p #'codex-ide--turn-items-complete-p
+                       (codex-ide--thread-read-turns thread-read)))
       thread-read
     (let* ((thread (alist-get 'thread thread-read))
            (path (alist-get 'path thread))
