@@ -28,6 +28,23 @@ turn's prompt in its input to edit and send.  Before the first turn it starts
 a new session instead.  The fork point is not yet stored, and the source log
 does not draw forks.
 
+Describing entries is implemented (2026-12-07).  Through eldoc, the echo
+area gives the line's type in its color and what sets the entry apart,
+such as the base names of the files a change touched; only unusual status
+(a failure, an entry still running) is named, and durations are left out.
+`SPC` shows a detail page laid out like a Magit revision: the type over
+aligned metadata fields (status, exit code, directory, the files a command
+read or searched, start time, duration, id), then the content in foldable
+sections, with full paths as links.  This covers the planned `i` (full node
+detail).  The page's layout helpers live in `codex-ide-section.el`, shared
+with the agent detail page.  `?` lists the log's commands in a transient
+menu, as in every Codex buffer (`codex-ide-help.el`).
+
+The log is drawn in ASCII rather than the sketch under "Visual grammar":
+a turn's prompt starts with `>`, its items hang off `| ` with a type
+character (`| $ make test`), and the last item ends the branch with
+`` `- ``.
+
 The design started in a Codex session on 2026-11-16/17 and was refined on
 2026-12-06.
 
@@ -287,7 +304,7 @@ Later-phase actions on the node at point:
 | `o` | Visit the file of a file change, at its first change (done) | the `@` picker, limited to the change's files |
 | `!` | Rerun a command after confirmation | |
 | `a` / `k` | Approve or decline a pending approval | existing approval flow |
-| `i` | Full node detail | |
+| `i` | Full node detail (done, as the `SPC` page) | the session log's detail page |
 
 ## Phases
 
@@ -311,9 +328,10 @@ Later-phase actions on the node at point:
 
 ## Open questions
 
-- Phase 1: what the one-line reply summary should contain, and which per-turn
-  facts (status, duration, files changed, tokens) belong on the line versus
-  the margin.
+- Phase 1: what the one-line reply summary should contain.  (Settled for
+  per-entry facts: the line shows the content, the echo area what sets the
+  entry apart and any unusual status, and the `SPC` page everything else,
+  including duration; tokens are not shown yet.)
 - Whether `RET` positions can come from existing transcript markers or need
   item-id text properties in the transcript.
 - Where codex-ide stores its own branch records (fork points, edits), since
