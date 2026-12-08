@@ -8,6 +8,7 @@
 
 (require 'codex-ide)
 (require 'hl-line)
+(require 'seq)
 (require 'tabulated-list)
 (require 'codex-ide-help)
 (require 'codex-ide-utils)
@@ -146,6 +147,63 @@ buffer before the first render when non-nil."
       (tabulated-list-init-header)
       (tabulated-list-print t))
     buffer))
+
+;;; Marks and details shared by the lists
+
+(defun codex-ide-session-list-put-mark (applies character)
+  "Mark the row at point with CHARACTER when APPLIES, then advance.
+As in `package-menu-mode', a mark that does not apply to the row, such as
+closing a session that is not running, is skipped silently: point still
+moves to the next row, so marking down a list never stops."
+  (if (and applies (tabulated-list-get-id))
+      (tabulated-list-put-tag (char-to-string character) t)
+    (forward-line 1)))
+
+(defvar-local codex-ide-session-list-detail-function nil
+  "Command that shows the details of the row at point, or nil.
+Lists with details set it; \\[codex-ide-session-list-show-or-scroll-up]
+calls it.")
+
+(defvar-local codex-ide-session-list--detail-source nil
+  "In a details buffer, (LIST-BUFFER . ROW-ID) of the row it shows.")
+
+(defun codex-ide-session-list--shown-window ()
+  "Return the window that shows the details of the row at point, or nil."
+  (let ((source (cons (current-buffer) (tabulated-list-get-id))))
+    (seq-find (lambda (window)
+                (equal (buffer-local-value 'codex-ide-session-list--detail-source
+                                           (window-buffer window))
+                       source))
+              (window-list nil 'no-minibuffer))))
+
+(defun codex-ide-session-list--show-or-scroll (scroll)
+  "Show the details of the row at point, or SCROLL them when shown.
+Point stays in the list, as with \\`SPC' in the session log."
+  (if-let* ((window (codex-ide-session-list--shown-window)))
+      (with-selected-window window
+        (funcall scroll))
+    (unless codex-ide-session-list-detail-function
+      (user-error "This list has no details to show"))
+    (let ((source (cons (current-buffer) (tabulated-list-get-id))))
+      (unless (cdr source)
+        (user-error "Nothing at point"))
+      (save-selected-window
+        (call-interactively codex-ide-session-list-detail-function)
+        ;; The details command selects the window it shows them in.
+        (with-current-buffer (window-buffer (selected-window))
+          (setq-local codex-ide-session-list--detail-source source))))))
+
+(defun codex-ide-session-list-show-or-scroll-up ()
+  "Show the details of the row at point in another window.
+When they are already shown, scroll them up instead, as \\`SPC' does in
+the session log and in Magit."
+  (interactive)
+  (codex-ide-session-list--show-or-scroll #'scroll-up-command))
+
+(defun codex-ide-session-list-show-or-scroll-down ()
+  "Scroll the details of the row at point down, showing them if needed."
+  (interactive)
+  (codex-ide-session-list--show-or-scroll #'scroll-down-command))
 
 ;;; Command menu
 

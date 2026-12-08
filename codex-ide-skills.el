@@ -67,7 +67,12 @@
 
 (set-keymap-parent codex-ide-skills-mode-map codex-ide-session-list-mode-map)
 (define-key codex-ide-skills-mode-map (kbd "RET") #'codex-ide-skills-detail)
-(define-key codex-ide-skills-mode-map (kbd "i") #'codex-ide-skills-detail)
+(define-key codex-ide-skills-mode-map (kbd "SPC")
+            #'codex-ide-session-list-show-or-scroll-up)
+(define-key codex-ide-skills-mode-map (kbd "DEL")
+            #'codex-ide-session-list-show-or-scroll-down)
+;; SPC shows details now, as in the other lists and the session log.
+(define-key codex-ide-skills-mode-map (kbd "i") nil)
 (define-key codex-ide-skills-mode-map (kbd "v")
             #'codex-ide-skills-visit-source)
 (define-key codex-ide-skills-mode-map (kbd "m") #'codex-ide-skills-mark)
@@ -98,6 +103,7 @@
   "Mode for browsing and managing Codex skills."
   (setq-local truncate-string-ellipsis "...")
   (setq-local revert-buffer-function #'codex-ide-skills-refresh)
+  (setq-local codex-ide-session-list-detail-function #'codex-ide-skills-detail)
   (codex-ide-skills--teardown-events)
   (codex-ide-skills--setup-events))
 
@@ -406,10 +412,17 @@
       (user-error "Skill source is not available on this Emacs host"))
     (find-file path)))
 
-(defun codex-ide-skills--mark-with-character (character)
-  "Mark the skill at point with CHARACTER and advance one row."
-  (codex-ide-skills--skill-at-point)
-  (tabulated-list-put-tag (char-to-string character) t))
+(defun codex-ide-skills--mark-with-character (character &optional applies)
+  "Mark the skill at point with CHARACTER and advance one row.
+When APPLIES, called with the skill, returns nil, or the row is not a
+skill, skip the row silently, as `package-menu-mode' does."
+  (let ((item (and codex-ide-skills--items-by-id
+                   (gethash (tabulated-list-get-id)
+                            codex-ide-skills--items-by-id))))
+    (codex-ide-session-list-put-mark
+     (and (eq (car item) 'skill)
+          (or (null applies) (funcall applies (cdr item))))
+     character)))
 
 (defun codex-ide-skills-mark ()
   "Mark the skill at point generically and advance."
@@ -419,22 +432,18 @@
 (defun codex-ide-skills-mark-enable ()
   "Mark the disabled skill at point for enabling and advance."
   (interactive)
-  (when (codex-ide-skills--enabled-p (codex-ide-skills--skill-at-point))
-    (user-error "Skill is already enabled"))
-  (codex-ide-skills--mark-with-character ?E))
+  (codex-ide-skills--mark-with-character
+   ?E (lambda (skill) (not (codex-ide-skills--enabled-p skill)))))
 
 (defun codex-ide-skills-mark-disable ()
   "Mark the enabled skill at point for disabling and advance."
   (interactive)
-  (unless (codex-ide-skills--enabled-p (codex-ide-skills--skill-at-point))
-    (user-error "Skill is already disabled"))
-  (codex-ide-skills--mark-with-character ?D))
+  (codex-ide-skills--mark-with-character ?D #'codex-ide-skills--enabled-p))
 
 (defun codex-ide-skills-unmark ()
   "Remove the mark at point and advance."
   (interactive)
-  (codex-ide-skills--skill-at-point)
-  (tabulated-list-put-tag " " t))
+  (codex-ide-session-list-put-mark t ?\s))
 
 (defun codex-ide-skills--marks ()
   "Return marked row ids and characters in buffer order."
@@ -766,6 +775,8 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
  'codex-ide-skills-mode
  '(("Open"
     (codex-ide-skills-detail "details")
+    (codex-ide-session-list-show-or-scroll-up "show details")
+    (codex-ide-session-list-show-or-scroll-down "scroll details back")
     (codex-ide-skills-visit-source "visit source"))
    ("Mark"
     (codex-ide-skills-mark "mark")

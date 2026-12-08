@@ -92,6 +92,12 @@
 (ert-deftest codex-ide-skills-mode-exposes-package-style-bindings ()
   (should (eq (lookup-key codex-ide-skills-mode-map (kbd "RET"))
               #'codex-ide-skills-detail))
+  ;; Details are on SPC and DEL, as in the other lists; i is not a key.
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "SPC"))
+              #'codex-ide-session-list-show-or-scroll-up))
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "DEL"))
+              #'codex-ide-session-list-show-or-scroll-down))
+  (should-not (lookup-key codex-ide-skills-mode-map (kbd "i")))
   (should (eq (lookup-key codex-ide-skills-mode-map (kbd "v"))
               #'codex-ide-skills-visit-source))
   (should (eq (lookup-key codex-ide-skills-mode-map (kbd "e"))
@@ -221,6 +227,22 @@
 				      (should (equal (mapcar #'cdr (codex-ide-skills--marks)) '(?D ?E)))
 				      (codex-ide-skills-unmark-all)
 				      (should-not (codex-ide-skills--marks)))))
+
+(ert-deftest codex-ide-skills-marks-skip-skills-they-cannot-apply-to ()
+  (let ((enabled (codex-ide-skills-test--skill
+                  "enabled" "/tmp/enabled/SKILL.md" t))
+        (disabled (codex-ide-skills-test--skill
+                   "disabled" "/tmp/disabled/SKILL.md" nil)))
+    (codex-ide-skills-test--with-list (list enabled disabled)
+      ;; As in package-menu: enabling an enabled skill is skipped
+      ;; silently, and point moves on to the next row.
+      (let ((first (point)))
+        (codex-ide-skills-mark-enable)
+        (should (> (point) first))
+        (should-not (codex-ide-skills--marks))
+        ;; The disabled skill below is marked.
+        (codex-ide-skills-mark-enable)
+        (should (equal (mapcar #'cdr (codex-ide-skills--marks)) '(?E)))))))
 
 (ert-deftest codex-ide-skills-column-marking-uses-full-values ()
   (let ((alpha (codex-ide-skills-test--skill

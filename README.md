@@ -174,12 +174,15 @@ Default mode.  When Plan mode asks a `request_user_input` question, the choices
 and any permitted free-form answer are shown inline in the session buffer.
 Type `/skills` to open the skills browser for the current project; it is also
 available as `M-x codex-ide-skills`.  The browser lists discovered skills with
-their availability, scope, description, and location.  `RET` or `i`
-opens details, including metadata, dependencies, discovery errors, and locally
+their availability, scope, description, and location.  `RET` opens
+details, and `SPC` shows them in another window (`DEL` scrolls back),
+including metadata, dependencies, discovery errors, and locally
 available `SKILL.md` instructions; `v` visits the local source.  `e` and `d`
 place enable and disable marks for `x` to execute; capital `E` and `D` act on
 generic `>` marks, or the current row when no generic marks exist.  `u` clears
 one mark, `U` clears all marks, and `g` forces app-server to rescan skills.
+Mark keys always move to the next line and only mark skills the operation
+applies to, as in `package-menu-mode`.
 `% n`, `% a`,
 `% c`, `% d`, and `% l` generically mark rows by Name, Availability, Scope,
 Description, and Location respectively.  Skill changes automatically refresh
@@ -189,7 +192,8 @@ project; it is also available as `M-x codex-ide-plugins`.  Installed and
 available marketplace plugins appear together with Name,
 Version, Installed, Enabled, Available, Marketplace, and Description
 columns, sorted with installed plugins first and by name within each group.
-`RET` opens details.  `i`, `k`, `e`, and `d` place install, remove,
+`RET` opens details, and `SPC` shows them in another window (`DEL` scrolls
+back).  `i`, `k`, `e`, and `d` place install, remove,
 enable, and disable marks for `x` to execute; `m` places a generic `>` mark, and
 capital `I`, `K`, `E`, and `D` act on generic `>` marks, or the current row when
 no generic marks exist.  `u` clears one mark and `U` clears all marks.  `g` asks
@@ -222,15 +226,20 @@ The view shows whether the plugin is installed, enabled, and available, with
 `Install`, `Uninstall`, `Enable`, and `Disable` buttons for the operations
 that apply, as in `describe-package`, and `g` reloads it;
 after any plugin operation an open view shows the new state.
-In the agents list, `RET` opens or resumes a session, `i` opens its detail view
-(foldable Overview, Relationships, and Preview sections, with parent and
-subagents as links; `o` there opens the session and `l` its log, as do the
-buttons at the top), `l` opens its session log,
+In the agents list, `RET` opens or resumes a session, and `SPC` shows its
+detail view in another window, scrolling it when already shown (`DEL`
+scrolls back).  The view has foldable Overview, Relationships, and Preview
+sections, with parent and subagents as links; `o` there opens the session
+and `l` its log, as do the buttons at the top.  `l` opens the session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
 generic marks, or the current row when none exist. A fork copies the complete
 stored conversation, stays in the same directory, and opens as a normal Codex
-session. While the agents buffer is visible, local
+session.  As in the plugin and skill lists, mark keys always move to the next
+line and only mark sessions the action applies to: `k` marks only sessions
+running in this Emacs, `a` only unarchived ones, `r` only archived ones, and
+`f` only sessions whose directory exists.  Capital keys say why when they
+cannot act. While the agents buffer is visible, local
 session events and a five-second fallback timer update it automatically;
 `g` remains available for an immediate manual refresh. Customize
 `codex-ide-agents-auto-refresh-interval` to change or disable timer polling,

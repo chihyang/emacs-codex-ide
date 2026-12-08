@@ -67,6 +67,10 @@
 
 (set-keymap-parent codex-ide-plugins-mode-map codex-ide-session-list-mode-map)
 (define-key codex-ide-plugins-mode-map (kbd "RET") #'codex-ide-plugins-detail)
+(define-key codex-ide-plugins-mode-map (kbd "SPC")
+            #'codex-ide-session-list-show-or-scroll-up)
+(define-key codex-ide-plugins-mode-map (kbd "DEL")
+            #'codex-ide-session-list-show-or-scroll-down)
 (define-key codex-ide-plugins-mode-map (kbd "m") #'codex-ide-plugins-mark)
 (define-key codex-ide-plugins-mode-map (kbd "i")
             #'codex-ide-plugins-mark-install)
@@ -94,6 +98,7 @@
   (setq-local truncate-string-ellipsis "...")
   (setq-local revert-buffer-function #'codex-ide-plugins--revert-buffer)
   (setq-local tabulated-list-printer #'codex-ide-plugins--print-entry)
+  (setq-local codex-ide-session-list-detail-function #'codex-ide-plugins-detail)
   (setq-local mode-line-process
               '(:eval (codex-ide-plugins--mode-line-status))))
 
@@ -750,9 +755,8 @@ not the row was marked.  Rows that are not plugins are never marked."
                     (gethash (tabulated-list-get-id)
                              codex-ide-plugins--items-by-id)))
          (plugin (and (eq (car item) 'plugin) (cdr item))))
-    (if (and plugin (funcall predicate plugin))
-        (tabulated-list-put-tag (char-to-string character) t)
-      (forward-line 1))))
+    (codex-ide-session-list-put-mark
+     (and plugin (funcall predicate plugin)) character)))
 
 (defun codex-ide-plugins-mark ()
   "Mark the plugin at point generically and advance."
@@ -790,9 +794,7 @@ Only advances when the plugin is not installed or not enabled."
 (defun codex-ide-plugins-unmark ()
   "Remove the mark at point and advance."
   (interactive)
-  (if (tabulated-list-get-id)
-      (tabulated-list-put-tag " " t)
-    (forward-line 1)))
+  (codex-ide-session-list-put-mark t ?\s))
 
 (defun codex-ide-plugins--marks ()
   "Return marked row ids and characters in buffer order."
@@ -1497,7 +1499,9 @@ name.  SESSION defaults as for `codex-ide-plugin-install'."
 (codex-ide-help-define
  'codex-ide-plugins-mode
  '(("Open"
-    (codex-ide-plugins-detail "details"))
+    (codex-ide-plugins-detail "details")
+    (codex-ide-session-list-show-or-scroll-up "show details")
+    (codex-ide-session-list-show-or-scroll-down "scroll details back"))
    ("Mark"
     (codex-ide-plugins-mark "mark")
     (codex-ide-plugins-mark-install "mark to install")

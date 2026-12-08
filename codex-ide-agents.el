@@ -82,7 +82,12 @@ events can still schedule automatic refreshes when polling is disabled."
             #'codex-ide-agents-mark-by-directory)
 
 (set-keymap-parent codex-ide-agents-mode-map codex-ide-session-list-mode-map)
-(define-key codex-ide-agents-mode-map (kbd "i") #'codex-ide-agents-detail)
+(define-key codex-ide-agents-mode-map (kbd "SPC")
+            #'codex-ide-session-list-show-or-scroll-up)
+(define-key codex-ide-agents-mode-map (kbd "DEL")
+            #'codex-ide-session-list-show-or-scroll-down)
+;; SPC shows details now, as in the other lists and the session log.
+(define-key codex-ide-agents-mode-map (kbd "i") nil)
 (define-key codex-ide-agents-mode-map (kbd "l") #'codex-ide-session-log)
 (define-key codex-ide-agents-mode-map (kbd "c") #'codex-ide-agents-create)
 (define-key codex-ide-agents-mode-map (kbd "f") #'codex-ide-agents-mark-fork)
@@ -113,6 +118,7 @@ events can still schedule automatic refreshes when polling is disabled."
   ;; font's pixel width, shifting columns after a truncated session title.
   (setq-local truncate-string-ellipsis "...")
   (setq-local revert-buffer-function #'codex-ide-agents-refresh)
+  (setq-local codex-ide-session-list-detail-function #'codex-ide-agents-detail)
   (setq-local mode-line-process
               '(:eval (codex-ide-agents--mode-line-refresh-status)))
   (codex-ide-agents--teardown-auto-refresh)
@@ -529,41 +535,66 @@ OPERATION is a user-facing verb used in error messages."
   (interactive)
   (codex-ide-agents--mark-with-character ?>))
 
-(defun codex-ide-agents--mark-with-character (character)
-  "Mark the session at point with CHARACTER and advance one row."
-  (codex-ide-agents--thread-at-point)
-  (tabulated-list-put-tag (char-to-string character) t))
+(defun codex-ide-agents--thread-at-point-or-nil ()
+  "Return the agent thread at point, or nil."
+  (when-let* ((thread-id (car-safe (tabulated-list-get-id))))
+    (gethash thread-id codex-ide-agents--threads-by-id)))
+
+(defun codex-ide-agents--action-problem (kind thread)
+  "Return why action KIND cannot apply to THREAD, or nil when it can.
+KIND is `close', `delete', `archive', `unarchive', or `fork'.  Marks and
+the act-now commands share these rules, so a mark that would fail is never
+placed."
+  (pcase kind
+    ('close (unless (codex-ide-agents--thread-session thread)
+              "This Codex session is not running in this Emacs"))
+    ('archive (when (alist-get 'archived thread)
+                "Session is already archived"))
+    ('unarchive (unless (alist-get 'archived thread)
+                  "Session is not archived"))
+    ('fork (condition-case err
+               (progn (codex-ide-agents--thread-directory thread "fork") nil)
+             (user-error (error-message-string err))))))
+
+(defun codex-ide-agents--mark-with-character (character &optional kind)
+  "Mark the session at point with CHARACTER and advance one row.
+When KIND, an action, does not apply to the session, skip the row
+silently, as `package-menu-mode' does."
+  (let ((thread (codex-ide-agents--thread-at-point-or-nil)))
+    (codex-ide-session-list-put-mark
+     (and thread (not (and kind (codex-ide-agents--action-problem
+                                 kind thread))))
+     character)))
 
 (defun codex-ide-agents-mark-delete ()
   "Mark the Codex session at point with `D' and advance one row."
   (interactive)
-  (codex-ide-agents--mark-with-character ?D))
+  (codex-ide-agents--mark-with-character ?D 'delete))
 
 (defun codex-ide-agents-mark-close ()
   "Mark the Codex session at point with `K' and advance one row."
   (interactive)
-  (codex-ide-agents--mark-with-character ?K))
+  (codex-ide-agents--mark-with-character ?K 'close))
 
 (defun codex-ide-agents-mark-archive ()
   "Mark the Codex session at point with `A' and advance one row."
   (interactive)
-  (codex-ide-agents--mark-with-character ?A))
+  (codex-ide-agents--mark-with-character ?A 'archive))
 
 (defun codex-ide-agents-mark-unarchive ()
   "Mark the Codex session at point with `R' and advance one row."
   (interactive)
-  (codex-ide-agents--mark-with-character ?R))
+  (codex-ide-agents--mark-with-character ?R 'unarchive))
 
 (defun codex-ide-agents-mark-fork ()
   "Mark the Codex session at point with `F' and advance one row."
   (interactive)
-  (codex-ide-agents--mark-with-character ?F))
+  (codex-ide-agents--mark-with-character ?F 'fork))
 
 (defun codex-ide-agents-unmark ()
   "Remove the operation mark from the Codex session at point and advance."
   (interactive)
-  (codex-ide-agents--thread-at-point)
-  (tabulated-list-put-tag " " t))
+  (codex-ide-session-list-put-mark t ?\s))
 
 (defun codex-ide-agents--clear-marks ()
   "Clear all marks in the current agents list and return their count."
@@ -994,9 +1025,30 @@ LABEL is the user-facing column name."
 Mnemonic marks are not selected by this command."
   (let ((actions (codex-ide-agents--marked-actions
                   (codex-ide-agents--marks) kind)))
-    (codex-ide-agents--execute-actions
-     (or actions
-         (list (cons kind (codex-ide-agents--thread-at-point)))))))
+    (if actions
+        ;; Generic marks on sessions the action cannot apply to are left
+        ;; alone, as their marks would have been.
+        (setq actions
+              (or (seq-remove (lambda (action)
+                                (codex-ide-agents--action-problem
+                                 kind (cdr action)))
+                              actions)
+                  (user-error "No marked Codex session can be %s"
+                              (codex-ide-agents--action-participle kind))))
+      (let ((thread (codex-ide-agents--thread-at-point)))
+        (when-let* ((problem (codex-ide-agents--action-problem kind thread)))
+          (user-error "%s" problem))
+        (setq actions (list (cons kind thread)))))
+    (codex-ide-agents--execute-actions actions)))
+
+(defun codex-ide-agents--action-participle (kind)
+  "Return the past participle of action KIND, such as \"closed\"."
+  (pcase kind
+    ('close "closed")
+    ('delete "deleted")
+    ('archive "archived")
+    ('unarchive "unarchived")
+    ('fork "forked")))
 
 (defun codex-ide-agents-execute-marks ()
   "Execute every special mark, ignoring generic `>' marks."
@@ -1069,7 +1121,8 @@ Mnemonic marks are not selected by this command."
 (codex-ide-help-define
  'codex-ide-agents-mode
  '(("Open"
-    (codex-ide-agents-detail "details")
+    (codex-ide-session-list-show-or-scroll-up "show details")
+    (codex-ide-session-list-show-or-scroll-down "scroll details back")
     (codex-ide-session-log "session log")
     (codex-ide-agents-create "new session")
     (codex-ide-agents-toggle-auto-refresh "auto refresh"))

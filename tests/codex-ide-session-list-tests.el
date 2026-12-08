@@ -40,6 +40,61 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(ert-deftest codex-ide-session-list-space-shows-then-scrolls-details ()
+  (let ((details (get-buffer-create " *codex-ide-test-details*"))
+        shown scrolled)
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (with-temp-buffer
+            (codex-ide-session-list-mode)
+            (setq tabulated-list-format [("Name" 10 t)]
+                  tabulated-list-entries
+                  (list (list 'one (vector "one")) (list 'two (vector "two"))))
+            (tabulated-list-init-header)
+            (tabulated-list-print)
+            (goto-char (point-min))
+            (setq-local codex-ide-session-list-detail-function
+                        (lambda ()
+                          (interactive)
+                          (push (tabulated-list-get-id) shown)
+                          (pop-to-buffer details)))
+            (let ((list-window (selected-window)))
+              (cl-letf (((symbol-function 'scroll-up-command)
+                         (lambda (&rest _) (push (current-buffer) scrolled))))
+                ;; SPC shows the row's details and keeps point in the list ...
+                (codex-ide-session-list-show-or-scroll-up)
+                (should (equal shown '(one)))
+                (should (eq (selected-window) list-window))
+                (should (get-buffer-window details))
+                ;; ... then scrolls them while they show that row.
+                (codex-ide-session-list-show-or-scroll-up)
+                (should (equal shown '(one)))
+                (should (equal scrolled (list details)))
+                ;; On another row it shows that row instead.
+                (forward-line 1)
+                (codex-ide-session-list-show-or-scroll-up)
+                (should (equal shown '(two one)))))))
+      (kill-buffer details))))
+
+(ert-deftest codex-ide-session-list-put-mark-skips-rows-silently ()
+  (with-temp-buffer
+    (codex-ide-session-list-mode)
+    (setq tabulated-list-format [("Name" 10 t)]
+          tabulated-list-padding 2
+          tabulated-list-entries
+          (list (list 'one (vector "one")) (list 'two (vector "two"))))
+    (tabulated-list-init-header)
+    (tabulated-list-print)
+    (goto-char (point-min))
+    (codex-ide-session-list-put-mark nil ?K)
+    (should (equal (tabulated-list-get-id) 'two))
+    (goto-char (point-min))
+    (should (eq (char-after) ?\s))
+    (codex-ide-session-list-put-mark t ?K)
+    (goto-char (point-min))
+    (should (eq (char-after) ?K))))
+
 (ert-deftest codex-ide-session-list-modes-turn-off-global-line-numbers ()
   (require 'codex-ide-plugins)
   (require 'codex-ide-skills)

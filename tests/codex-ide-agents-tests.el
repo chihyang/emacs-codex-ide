@@ -158,8 +158,12 @@
   ;; "l" no longer refreshes (that is "g"); it opens the session log.
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "l"))
               #'codex-ide-session-log))
-  (should (eq (lookup-key codex-ide-agents-mode-map (kbd "i"))
-              #'codex-ide-agents-detail))
+  ;; Details are on SPC and DEL, as in the other lists and the session log.
+  (should (eq (lookup-key codex-ide-agents-mode-map (kbd "SPC"))
+              #'codex-ide-session-list-show-or-scroll-up))
+  (should (eq (lookup-key codex-ide-agents-mode-map (kbd "DEL"))
+              #'codex-ide-session-list-show-or-scroll-down))
+  (should-not (lookup-key codex-ide-agents-mode-map (kbd "i")))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "c"))
               #'codex-ide-agents-create))
   (should (eq (lookup-key codex-ide-agents-mode-map (kbd "f"))
@@ -432,6 +436,7 @@
 
 (ert-deftest codex-ide-agents-action-keys-use-distinct-mark-characters ()
   (codex-ide-agents-test--with-selected-row
+   (cl-letf (((symbol-function 'codex-ide-agents--action-problem) #'ignore))
     (dolist (case '((codex-ide-agents-mark-delete . ?D)
                     (codex-ide-agents-mark-close . ?K)
                     (codex-ide-agents-mark-archive . ?A)
@@ -439,7 +444,7 @@
                     (codex-ide-agents-mark-fork . ?F)))
       (funcall (car case))
       (forward-line -1)
-      (should (eq (char-after (line-beginning-position)) (cdr case)))))
+      (should (eq (char-after (line-beginning-position)) (cdr case))))))
   (should (equal (mapcar #'codex-ide-agents--action-for-mark
                          '(?> ?D ?K ?A ?R ?F))
                  '(nil delete close archive unarchive fork))))
@@ -459,14 +464,39 @@
       (should (eq (char-after (line-beginning-position)) ?>)))
     (should-not confirmed)))
 
-(ert-deftest codex-ide-agents-close-rejects-marked-nonlocal-session ()
-  (codex-ide-agents-test--with-selected-row
-    (codex-ide-agents-mark-close)
-    (forward-line -1)
-    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
-              ((symbol-function 'display-buffer) #'ignore))
-      (codex-ide-agents-close))
-    (should (eq (char-after (line-beginning-position)) ?K))))
+(ert-deftest codex-ide-agents-marks-skip-sessions-they-cannot-apply-to ()
+  ;; As in package-menu: a mark that would fail is not placed, and point
+  ;; still moves on.  The test session is stored, not archived.
+  (let (confirmed)
+    (cl-letf (((symbol-function 'yes-or-no-p)
+               (lambda (&rest _) (setq confirmed t))))
+      (codex-ide-agents-test--with-selected-row
+        (let ((row (point)))
+          (dolist (mark '(codex-ide-agents-mark-close
+                          codex-ide-agents-mark-unarchive))
+            (goto-char row)
+            (funcall mark)
+            (should (> (point) row))
+            (goto-char row)
+            (should (eq (char-after) ?\s)))
+          ;; Marks that apply are placed.
+          (codex-ide-agents-mark-archive)
+          (goto-char row)
+          (should (eq (char-after) ?A))
+          (codex-ide-agents-unmark-all)
+          ;; Acting now on the row says why it cannot be done ...
+          (let ((err (should-error (codex-ide-agents-close) :type 'user-error)))
+            (should (string-match-p "not running in this Emacs"
+                                    (error-message-string err))))
+          ;; ... and generic marks on such rows are left alone.
+          (codex-ide-agents-mark)
+          (goto-char row)
+          (let ((err (should-error (codex-ide-agents-unarchive)
+                                   :type 'user-error)))
+            (should (string-match-p "No marked Codex session can be unarchived"
+                                    (error-message-string err))))
+          (should (eq (char-after) ?>)))))
+    (should-not confirmed)))
 
 (ert-deftest codex-ide-agents-generic-mark-applies-to-active-and-archived-rows ()
   (codex-ide-agents-test--with-selected-row
