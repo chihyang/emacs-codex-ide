@@ -796,6 +796,13 @@ name.  SESSION defaults as for `codex-ide-plugin-install'.
 
 ;;; End of scraped data
 
+;;; Generated autoloads from codex-ide-session-log.el
+
+(autoload 'codex-ide-session-log "codex-ide-session-log"
+  "Show a magit-log-style overview of the Codex session at point." t)
+(register-definition-prefixes "codex-ide-session-log" '("codex-ide-session-log-"))
+
+
 ;;; Generated autoloads from codex-ide-help.el
 
 (autoload 'codex-ide-help "codex-ide-help"
