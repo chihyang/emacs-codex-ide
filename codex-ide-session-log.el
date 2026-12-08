@@ -19,8 +19,8 @@
 ;;   | `-< reply
 ;;
 ;; The buffer is rendered from the session graph model built from
-;; `thread/read' plus the rollout supplement, the same data that transcript
-;; replay uses.  View state (folding, point) lives only in this buffer.  The
+;; `thread/read', the same data that transcript replay uses; the rollout
+;; supplement is parsed only when the app server leaves items out of a turn.  View state (folding, point) lives only in this buffer.  The
 ;; echo area describes the line at point.
 ;;
 ;; Keys: TAB folds a turn and S-TAB every turn, n/p and M-n/M-p move, RET
@@ -28,7 +28,10 @@
 ;; scroll it, w copies it, d shows its changes as a diff, o opens a changed
 ;; file, f forks before the turn to redo it, g refreshes, and q quits.
 ;; `l a' draws the session's whole fork family as lanes, as `magit-log-all'
-;; draws branches, and `l l' goes back to this session alone.
+;; draws branches, and `l l' goes back to this session alone.  On the SPC
+;; page, j visits the entry in the transcript, s shows the session's detail
+;; page, and `l l'/`l a' return to the log, reusing it when it already shows
+;; that view.
 
 ;;; Code:
 

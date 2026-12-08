@@ -25,8 +25,8 @@ combines the planned `b` and `e`: on a turn it forks just before that turn
 (`thread/fork` with `lastTurnId` set to the previous turn, via
 `codex-ide--fork-thread` `:last-turn-id`), opens the fork, and leaves the
 turn's prompt in its input to edit and send.  Before the first turn it starts
-a new session instead.  Fork points need not be stored (see "Fork graph"
-below), and the log does not draw forks yet.
+a new session instead.  Fork points need not be stored, and the log draws
+forks as lanes (see "Fork graph" below).
 
 Describing entries is implemented (2026-12-07).  Through eldoc, the echo
 area gives the line's type in its color and what sets the entry apart,
@@ -348,12 +348,20 @@ repository's network graph.
   full read (0.8 s) and rendering 4700 lines; loading turns as summaries
   and fetching a turn's items when it is expanded is the next step if that
   is too slow.
-- **Keys:** `l l` (current) and `l a` (all), as in Magit.
+- **Keys:** `l l` (current) and `l a` (all), as in Magit.  They also work
+  on an entry's `SPC` page and the session detail page; when the log
+  already shows the asked-for view it is only displayed, not reloaded.
+- **Around the log (2026-12-08):** the session detail page lists Forked
+  From and Forks next to Parent and Subagents, as links to their detail
+  pages (a fork's directory is shown when `/cd` moved it).  An entry's
+  `SPC` page has `j` to visit the entry in the transcript and `s` for the
+  session's detail page, also as buttons at its top.
 - **Code:** `codex-ide-session-graph-lanes.el` lays out the lanes as rows,
   purely; `codex-ide-session-log.el` renders the rows and loads the family.
 - **Still open:** archived forks are not listed, so they show only when a
   listed fork's source chain passes through them; subagents (`spawn`
-  edges) are not drawn; the log's own session and the family's root are
+  edges) are not drawn; a session whose working directory no longer exists
+  cannot start the app server the log reads through; the log's own session and the family's root are
   still read with `thread/read`, whose full hydration is deprecated for
   paginated-history threads (`historyMode` "paginated") in favor of
   `thread/turns/list`.
