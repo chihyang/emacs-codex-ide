@@ -82,11 +82,35 @@
   "Return TEXT propertized with FACE for a tabulated list cell."
   (propertize (or text "") 'face face))
 
+(defvar-local codex-ide-session-list-filters nil
+  "Filters applied to the list, in the order they were added.
+Each is a plist with `:label' and `:value', shown in the mode line, and
+`:predicate', called with a `tabulated-list-entries' element (ID COLS).  A
+row is shown when every predicate returns non-nil.")
+
+(defvar-local codex-ide-session-list--all-entries nil
+  "Every entry the entries function last returned, whether shown or not.")
+
+(defvar-local codex-ide-session-list--hidden-marks nil
+  "Marks of rows that filters hide, as (ROW-ID . CHARACTER) pairs.
+They come back when a filter change shows their rows again.")
+
+(defvar codex-ide-session-list--reuse-entries nil
+  "Non-nil while re-filtering the last entries without fetching them again.")
+
 (defun codex-ide-session-list--tabulated-entries ()
-  "Return tabulated list entries for the current buffer."
+  "Return the entries the current filters show.
+Call the entries function first, unless `codex-ide-session-list--reuse-entries'
+asks to re-filter the entries it last returned.  The result is a fresh list,
+since `tabulated-list-print' sorts it in place."
   (unless (functionp codex-ide-session-list--entries-function)
     (error "No Codex session list entries function configured"))
-  (funcall codex-ide-session-list--entries-function))
+  (unless (and codex-ide-session-list--reuse-entries
+               codex-ide-session-list--all-entries)
+    (setq codex-ide-session-list--all-entries
+          (funcall codex-ide-session-list--entries-function)))
+  (seq-filter #'codex-ide-session-list-shown-p
+              codex-ide-session-list--all-entries))
 
 (defun codex-ide-session-list-display-session-at-point ()
   "Display the session for the row at point in another window when possible."
@@ -233,6 +257,143 @@ the session log and in Magit."
   "Scroll the details of the row at point down, showing them if needed."
   (interactive)
   (codex-ide-session-list--show-or-scroll #'scroll-down-command))
+
+;;; Filters shared by the lists
+
+(defvar codex-ide-session-list-filter-map
+  (make-sparse-keymap)
+  "Filter keys every filterable list shares, as `/' in `package-menu-mode'.
+A list's own `/' map inherits from this one and adds its columns.")
+
+(define-key codex-ide-session-list-filter-map (kbd "m")
+            #'codex-ide-session-list-filter-marked)
+(define-key codex-ide-session-list-filter-map (kbd "/")
+            #'codex-ide-session-list-clear-filters)
+
+(defun codex-ide-session-list-shown-p (entry)
+  "Return non-nil when every active filter shows ENTRY."
+  (seq-every-p (lambda (filter) (funcall (plist-get filter :predicate) entry))
+               codex-ide-session-list-filters))
+
+(defun codex-ide-session-list-mode-line-filters ()
+  "Return the active filters for the mode line, as ibuffer shows its own."
+  (when codex-ide-session-list-filters
+    (propertize
+     (format " [%s]"
+             (mapconcat (lambda (filter)
+                          (format "%s:%s"
+                                  (plist-get filter :label)
+                                  (plist-get filter :value)))
+                        codex-ide-session-list-filters
+                        " "))
+     'face 'warning
+     'help-echo "Filtered list; / / shows every row")))
+
+(defun codex-ide-session-list--row-marks ()
+  "Return the marks of the shown rows, as (ROW-ID . CHARACTER) pairs."
+  (let (marks)
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let* ((id (tabulated-list-get-id))
+                    (mark (char-after (line-beginning-position)))
+                    ((not (eq mark ?\s))))
+          (push (cons id mark) marks))
+        (forward-line 1)))
+    (nreverse marks)))
+
+(defun codex-ide-session-list-capture-marks ()
+  "Return every mark of the list, on shown rows and on rows filters hide.
+Pass the result to `codex-ide-session-list-restore-marks' after reprinting."
+  (append (codex-ide-session-list--row-marks)
+          codex-ide-session-list--hidden-marks))
+
+(defun codex-ide-session-list-restore-marks (marks)
+  "Put MARKS back on the rows shown, and keep the rest for later.
+MARKS are (ROW-ID . CHARACTER) pairs, as from
+`codex-ide-session-list-capture-marks'.  Marks of rows that filters hide
+are kept until a filter change shows the rows; marks of rows that no
+longer exist are dropped."
+  (let ((pending (copy-sequence marks)))
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let* ((id (tabulated-list-get-id))
+                    (mark (assoc id pending)))
+          (tabulated-list-put-tag (char-to-string (cdr mark)))
+          (setq pending (delq mark pending)))
+        (forward-line 1)))
+    (setq codex-ide-session-list--hidden-marks
+          (seq-filter (lambda (mark)
+                        (assoc (car mark) codex-ide-session-list--all-entries))
+                      pending))))
+
+(defun codex-ide-session-list-forget-hidden-marks ()
+  "Drop the marks of rows that filters hide, and return how many there were."
+  (prog1 (length codex-ide-session-list--hidden-marks)
+    (setq codex-ide-session-list--hidden-marks nil)))
+
+(defun codex-ide-session-list--refilter ()
+  "Show the last fetched entries that the current filters allow."
+  (let ((marks (codex-ide-session-list-capture-marks)))
+    (let ((codex-ide-session-list--reuse-entries t))
+      (tabulated-list-print t))
+    (codex-ide-session-list-restore-marks marks))
+  (force-mode-line-update)
+  (message "Showing %d of %d rows"
+           (seq-count #'codex-ide-session-list-shown-p
+                      codex-ide-session-list--all-entries)
+           (length codex-ide-session-list--all-entries)))
+
+(defun codex-ide-session-list-add-filter (filter)
+  "Narrow the list with FILTER, on top of the filters already active.
+FILTER is a plist as described in `codex-ide-session-list-filters'."
+  (setq codex-ide-session-list-filters
+        (append codex-ide-session-list-filters (list filter)))
+  (codex-ide-session-list--refilter))
+
+(defun codex-ide-session-list--column-index (column)
+  "Return the index of the column named COLUMN in `tabulated-list-format'."
+  (or (seq-position tabulated-list-format column
+                    (lambda (format name) (equal (car format) name)))
+      (error "No column named %s" column)))
+
+(defun codex-ide-session-list--cell-text (entry index)
+  "Return the text ENTRY shows in the column at INDEX."
+  (let ((cell (aref (cadr entry) index)))
+    (or (if (consp cell) (car cell) cell) "")))
+
+(defun codex-ide-session-list-filter-by-column (column)
+  "Read a regexp and show only rows whose COLUMN matches it.
+COLUMN is a column name of `tabulated-list-format'.  Matching ignores case
+and sees a cell's full text, not the truncated text the list displays."
+  (let ((index (codex-ide-session-list--column-index column))
+        (regexp (read-regexp (format "Filter by %s regexp: " column))))
+    (codex-ide-session-list-add-filter
+     (list :label (downcase column)
+           :value regexp
+           :predicate
+           (lambda (entry)
+             (let ((case-fold-search t))
+               (string-match-p
+                regexp (codex-ide-session-list--cell-text entry index))))))))
+
+(defun codex-ide-session-list-filter-marked ()
+  "Show only the marked rows."
+  (interactive)
+  (let ((ids (mapcar #'car (codex-ide-session-list--row-marks))))
+    (unless ids
+      (user-error "No marked rows"))
+    (codex-ide-session-list-add-filter
+     (list :label "marked"
+           :value (number-to-string (length ids))
+           :predicate (lambda (entry) (member (car entry) ids))))))
+
+(defun codex-ide-session-list-clear-filters ()
+  "Show every row again."
+  (interactive)
+  (setq codex-ide-session-list-filters nil)
+  (codex-ide-session-list--refilter))
 
 ;;; Command menu
 

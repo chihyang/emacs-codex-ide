@@ -65,6 +65,22 @@
 (define-key codex-ide-skills-mark-by-map (kbd "l")
             #'codex-ide-skills-mark-by-location)
 
+(defvar codex-ide-skills-filter-map (make-sparse-keymap)
+  "Prefix map for filtering skills, as `/' in `package-menu-mode'.")
+
+(set-keymap-parent codex-ide-skills-filter-map
+                   codex-ide-session-list-filter-map)
+(define-key codex-ide-skills-filter-map (kbd "n")
+            #'codex-ide-skills-filter-by-name)
+(define-key codex-ide-skills-filter-map (kbd "a")
+            #'codex-ide-skills-filter-by-availability)
+(define-key codex-ide-skills-filter-map (kbd "c")
+            #'codex-ide-skills-filter-by-scope)
+(define-key codex-ide-skills-filter-map (kbd "d")
+            #'codex-ide-skills-filter-by-description)
+(define-key codex-ide-skills-filter-map (kbd "l")
+            #'codex-ide-skills-filter-by-location)
+
 (set-keymap-parent codex-ide-skills-mode-map codex-ide-session-list-mode-map)
 (define-key codex-ide-skills-mode-map (kbd "RET") #'codex-ide-skills-detail)
 (define-key codex-ide-skills-mode-map (kbd "SPC")
@@ -86,6 +102,7 @@
 (define-key codex-ide-skills-mode-map (kbd "E") #'codex-ide-skills-enable)
 (define-key codex-ide-skills-mode-map (kbd "D") #'codex-ide-skills-disable)
 (define-key codex-ide-skills-mode-map (kbd "%") codex-ide-skills-mark-by-map)
+(define-key codex-ide-skills-mode-map (kbd "/") codex-ide-skills-filter-map)
 
 (defvar codex-ide-skills-detail-mode-map
   (let ((map (make-sparse-keymap)))
@@ -98,8 +115,12 @@
 
 (define-derived-mode codex-ide-skills-mode codex-ide-session-list-mode
   "Codex-Skills"
-  "Mode for browsing and managing Codex skills."
+  "Mode for browsing and managing Codex skills.
+\\<codex-ide-skills-mode-map>\\[codex-ide-skills-filter-by-name] and the other `/' keys filter the list;
+\\[codex-ide-session-list-clear-filters] shows every skill again."
   (setq-local truncate-string-ellipsis "...")
+  (setq-local mode-line-process
+              '(:eval (codex-ide-session-list-mode-line-filters)))
   (setq-local revert-buffer-function #'codex-ide-skills-refresh)
   (setq-local codex-ide-session-list-detail-function #'codex-ide-skills-detail)
   (codex-ide-skills--teardown-events)
@@ -457,16 +478,6 @@ skill, skip the row silently, as `package-menu-mode' does."
         (forward-line 1)))
     (nreverse marks)))
 
-(defun codex-ide-skills--restore-marks (marks)
-  "Restore MARKS after refreshing the list."
-  (save-excursion
-    (goto-char (point-min))
-    (while (not (eobp))
-      (when-let* ((id (tabulated-list-get-id))
-                  (mark (alist-get id marks nil nil #'equal)))
-        (tabulated-list-put-tag (char-to-string mark)))
-      (forward-line 1))))
-
 (defun codex-ide-skills--clear-marks (&optional ids)
   "Clear all marks, or only marks whose row ids occur in IDS."
   (let ((count 0))
@@ -484,7 +495,8 @@ skill, skip the row silently, as `package-menu-mode' does."
 (defun codex-ide-skills-unmark-all ()
   "Remove every mark from the skills list."
   (interactive)
-  (let ((count (codex-ide-skills--clear-marks)))
+  (let ((count (+ (codex-ide-skills--clear-marks)
+                  (codex-ide-session-list-forget-hidden-marks))))
     (message "Cleared %d skill %s" count (if (= count 1) "mark" "marks"))))
 
 (defun codex-ide-skills--column-value (skill column)
@@ -545,6 +557,35 @@ skill, skip the row silently, as `package-menu-mode' does."
   "Mark skills whose full location matches a regexp."
   (interactive)
   (codex-ide-skills--read-and-mark-column 'location "Location"))
+
+;;; Filters
+
+(defun codex-ide-skills-filter-by-name ()
+  "Show only skills whose full name matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Name"))
+
+(defun codex-ide-skills-filter-by-availability ()
+  "Show only skills whose availability matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Availability"))
+
+(defun codex-ide-skills-filter-by-scope ()
+  "Show only skills whose scope matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Scope"))
+
+(defun codex-ide-skills-filter-by-description ()
+  "Show only skills whose description matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Description"))
+
+(defun codex-ide-skills-filter-by-location ()
+  "Show only skills whose full location matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Location"))
+
+;;; Operations
 
 (defun codex-ide-skills--actions (marks &optional generic-action)
   "Return operations represented by MARKS.
@@ -675,7 +716,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
   (let* ((id (tabulated-list-get-id))
          (line (line-number-at-pos))
          (column (current-column))
-         (marks (codex-ide-skills--marks))
+         (marks (codex-ide-session-list-capture-marks))
          (entries (funcall tabulated-list-entries)))
     (let ((tabulated-list-entries entries))
       (tabulated-list-print t))
@@ -683,7 +724,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
       (goto-char (point-min))
       (forward-line (1- (max 1 line))))
     (move-to-column column)
-    (codex-ide-skills--restore-marks marks)))
+    (codex-ide-session-list-restore-marks marks)))
 
 (defun codex-ide-skills-refresh (&optional _ignore-auto _noconfirm)
   "Force app-server to rescan skills and refresh the browser."
@@ -786,6 +827,14 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
    ("Act now"
     (codex-ide-skills-enable "enable")
     (codex-ide-skills-disable "disable"))
+   ("Filter"
+    (codex-ide-skills-filter-by-name "name")
+    (codex-ide-skills-filter-by-scope "scope")
+    (codex-ide-skills-filter-by-availability "availability")
+    (codex-ide-skills-filter-by-location "location")
+    (codex-ide-skills-filter-by-description "description")
+    (codex-ide-session-list-filter-marked "marked")
+    (codex-ide-session-list-clear-filters "show all"))
    ("Mark by"
     (codex-ide-skills-mark-by-name "name")
     (codex-ide-skills-mark-by-scope "scope")

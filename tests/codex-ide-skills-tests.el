@@ -315,6 +315,50 @@
            'skills-changed session nil)))
       (should (= scheduled 1)))))
 
+;; Filters
+
+(defun codex-ide-skills-test--filterable ()
+  "Serve the current list's rows through its filters, and reprint it."
+  (let ((entries tabulated-list-entries))
+    (setq-local codex-ide-session-list--entries-function (lambda () entries))
+    (setq tabulated-list-entries #'codex-ide-session-list--tabulated-entries)
+    (tabulated-list-print)
+    (goto-char (point-min))))
+
+(defun codex-ide-skills-test--shown-names ()
+  "Return the names of the skills the list shows."
+  (mapcar (lambda (entry)
+            (substring-no-properties (aref (cadr entry) 1)))
+          (funcall tabulated-list-entries)))
+
+(ert-deftest codex-ide-skills-filter-keys-share-the-list-filters ()
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "/ n"))
+              #'codex-ide-skills-filter-by-name))
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "/ c"))
+              #'codex-ide-skills-filter-by-scope))
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "/ m"))
+              #'codex-ide-session-list-filter-marked))
+  (should (eq (lookup-key codex-ide-skills-mode-map (kbd "/ /"))
+              #'codex-ide-session-list-clear-filters)))
+
+(ert-deftest codex-ide-skills-filter-by-scope-keeps-hidden-marks ()
+  (let ((alpha (codex-ide-skills-test--skill
+                "alpha" "/tmp/alpha/SKILL.md" nil "project"))
+        (beta (codex-ide-skills-test--skill
+               "beta" "/tmp/beta/SKILL.md" t "user")))
+    (codex-ide-skills-test--with-list (list alpha beta)
+      (codex-ide-skills-test--filterable)
+      (codex-ide-skills-mark-enable)
+      (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "user")))
+        (codex-ide-skills-filter-by-scope))
+      (should (equal (codex-ide-skills-test--shown-names) '("beta")))
+      (should (string-match-p "scope:user"
+                              (codex-ide-session-list-mode-line-filters)))
+      ;; Unmarking everything includes the marks filters hide.
+      (codex-ide-skills-unmark-all)
+      (codex-ide-session-list-clear-filters)
+      (should-not (codex-ide-skills--marks)))))
+
 (provide 'codex-ide-skills-tests)
 
 ;;; codex-ide-skills-tests.el ends here

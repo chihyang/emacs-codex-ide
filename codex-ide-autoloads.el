@@ -665,7 +665,7 @@ events can still schedule automatic refreshes when polling is disabled.")
 Show the Codex sessions of the current directory.
 This is the list of `codex-ide-agents', filtered to the directory of the
 current session or buffer.  There,
-\\<codex-ide-agents-mode-map>\\[codex-ide-agents-clear-filters] shows every session.
+\\<codex-ide-agents-mode-map>\\[codex-ide-session-list-clear-filters] shows every session.
 
 \(fn)" t)
 (define-obsolete-function-alias 'codex-ide-status #'codex-ide-sessions "2026-12-08")

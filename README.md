@@ -187,8 +187,10 @@ Mark keys always move to the next line and only mark skills the operation
 applies to, as in `package-menu-mode`.
 `% n`, `% a`,
 `% c`, `% d`, and `% l` generically mark rows by Name, Availability, Scope,
-Description, and Location respectively.  Skill changes automatically refresh
-`$skill` completion.
+Description, and Location respectively.  As in the agents list, `/`
+filters by the same columns (`/ n`, `/ a`, `/ c`, `/ d`, `/ l`), `/ m`
+shows the marked rows, and `/ /` shows every skill again.  Skill changes
+automatically refresh `$skill` completion.
 Type `/plugins` to open one package-list-style plugin browser for the current
 project; it is also available as `M-x codex-ide-plugins`.  Installed and
 available marketplace plugins appear together with Name,
@@ -204,6 +206,10 @@ then forces remote catalog refetching.  `% i`, `% e`, `% a`, `% n`, `% m`,
 `% v`, and `% d` generically mark rows by Installed, Enabled, Available, Name,
 Marketplace, Version, and Description.  Like `package-menu-mode`, mark keys
 always move to the next line and only mark rows the operation applies to.
+`/ i`, `/ e`, `/ a`, `/ n`, `/ M`, `/ v`, and `/ d` filter by the same
+columns (Marketplace is on `/ M`, since `/ m` shows the marked rows in every
+list), and `/ /` shows every plugin again.  Filters stack, show in the mode
+line, and reuse the loaded catalog.
 Opening the browser loads the full catalog from Codex's local catalog cache
 via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
 the current rows visible while it reloads from that cache, with progress in

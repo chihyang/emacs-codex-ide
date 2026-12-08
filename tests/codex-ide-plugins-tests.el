@@ -945,6 +945,42 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (should (string-match-p "^Installed: No" (buffer-string))))
       (kill-buffer detail-buffer))))
 
+;; Filters
+
+(ert-deftest codex-ide-plugins-filter-keys-share-the-list-filters ()
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "/ i"))
+              #'codex-ide-plugins-filter-by-installed))
+  ;; `/ m' is the shared marked filter, so the marketplace is on `/ M'.
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "/ M"))
+              #'codex-ide-plugins-filter-by-marketplace))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "/ m"))
+              #'codex-ide-session-list-filter-marked))
+  (should (eq (lookup-key codex-ide-plugins-mode-map (kbd "/ /"))
+              #'codex-ide-session-list-clear-filters)))
+
+(ert-deftest codex-ide-plugins-filter-by-installed-and-update-rows ()
+  (let ((alpha (codex-ide-plugins-test--plugin "alpha" "alpha@test" t t))
+        (beta (codex-ide-plugins-test--plugin "beta" "beta@test" nil nil)))
+    (codex-ide-plugins-test--with-list (list alpha beta)
+      (let ((entries tabulated-list-entries))
+        (setq-local codex-ide-plugins--entries-cache entries
+                    codex-ide-session-list--entries-function
+                    #'codex-ide-plugins--entries)
+        (setq tabulated-list-entries
+              #'codex-ide-session-list--tabulated-entries))
+      (tabulated-list-print)
+      (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "no")))
+        (codex-ide-plugins-filter-by-installed))
+      (should (equal (mapcar #'car (funcall tabulated-list-entries))
+                     '("beta@test")))
+      ;; Installing beta in place updates the rows filters re-filter.
+      (setf (alist-get 'installed beta) t)
+      (codex-ide-plugins--update-rows (list beta))
+      (codex-ide-session-list-clear-filters)
+      (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "no")))
+        (codex-ide-plugins-filter-by-installed))
+      (should-not (funcall tabulated-list-entries)))))
+
 (provide 'codex-ide-plugins-tests)
 
 ;;; codex-ide-plugins-tests.el ends here

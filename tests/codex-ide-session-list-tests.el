@@ -121,6 +121,107 @@
               (should-not display-line-numbers-mode))))
       (global-display-line-numbers-mode (if was-on 1 -1)))))
 
+(defmacro codex-ide-session-list-test--with-filterable-list (&rest body)
+  "Run BODY in a list of three fruit rows, counting fetches in `fetches'."
+  (declare (indent 0) (debug t))
+  `(let ((fetches 0)
+         buffer)
+     (unwind-protect
+         (progn
+           (setq buffer
+                 (codex-ide-session-list--setup
+                  " *codex-ide-session-list-filter-test*"
+                  #'codex-ide-session-list-mode
+                  [("Name" 10 t) ("Kind" 10 t)]
+                  (lambda ()
+                    (setq fetches (1+ fetches))
+                    (list (list "apple" (vector "Apple" "fruit"))
+                          (list "banana" (vector "Banana" "fruit"))
+                          (list "carrot" (vector "Carrot" "vegetable"))))
+                  #'ignore
+                  '("Name" . nil)))
+           (with-current-buffer buffer
+             (goto-char (point-min))
+             ,@body))
+       (when (buffer-live-p buffer)
+         (kill-buffer buffer)))))
+
+(defun codex-ide-session-list-test--shown ()
+  "Return the ids of the rows the current list shows."
+  (let (ids)
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let* ((id (tabulated-list-get-id)))
+          (push id ids))
+        (forward-line 1)))
+    (nreverse ids)))
+
+(ert-deftest codex-ide-session-list-filters-stack-and-reuse-entries ()
+  (codex-ide-session-list-test--with-filterable-list
+    (should (= fetches 1))
+    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "FRUIT")))
+      (codex-ide-session-list-filter-by-column "Kind"))
+    ;; Matching ignores case.
+    (should (equal (codex-ide-session-list-test--shown) '("apple" "banana")))
+    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "^b")))
+      (codex-ide-session-list-filter-by-column "Name"))
+    (should (equal (codex-ide-session-list-test--shown) '("banana")))
+    (should (equal (substring-no-properties
+                    (codex-ide-session-list-mode-line-filters))
+                   " [kind:FRUIT name:^b]"))
+    (codex-ide-session-list-clear-filters)
+    (should (equal (codex-ide-session-list-test--shown)
+                   '("apple" "banana" "carrot")))
+    (should-not (codex-ide-session-list-mode-line-filters))
+    ;; Filtering never asks for the rows again; a refresh does.
+    (should (= fetches 1))
+    (tabulated-list-print t)
+    (should (= fetches 2))))
+
+(ert-deftest codex-ide-session-list-hidden-marks-come-back-with-their-rows ()
+  (codex-ide-session-list-test--with-filterable-list
+    (tabulated-list-put-tag "D" t)      ; apple
+    (forward-line 1)
+    (tabulated-list-put-tag ">")        ; carrot
+    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "vegetable")))
+      (codex-ide-session-list-filter-by-column "Kind"))
+    (should (equal (codex-ide-session-list-test--shown) '("carrot")))
+    (should (equal (codex-ide-session-list-capture-marks)
+                   '(("carrot" . ?>) ("apple" . ?D))))
+    ;; A refresh keeps the marks of rows a filter hides.
+    (let ((marks (codex-ide-session-list-capture-marks)))
+      (tabulated-list-print t)
+      (codex-ide-session-list-restore-marks marks))
+    (codex-ide-session-list-clear-filters)
+    (should (equal (codex-ide-session-list--row-marks)
+                   '(("apple" . ?D) ("carrot" . ?>))))
+    ;; Only the marked rows.
+    (codex-ide-session-list-filter-marked)
+    (should (equal (codex-ide-session-list-test--shown) '("apple" "carrot")))
+    (should (equal (substring-no-properties
+                    (codex-ide-session-list-mode-line-filters))
+                   " [marked:2]"))))
+
+(ert-deftest codex-ide-session-list-filter-marked-needs-marks ()
+  (codex-ide-session-list-test--with-filterable-list
+    (should-error (codex-ide-session-list-filter-marked) :type 'user-error)))
+
+(ert-deftest codex-ide-session-list-forgets-hidden-marks-of-gone-rows ()
+  (codex-ide-session-list-test--with-filterable-list
+    (tabulated-list-put-tag "D")
+    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "carrot")))
+      (codex-ide-session-list-filter-by-column "Name"))
+    (should (equal codex-ide-session-list--hidden-marks '(("apple" . ?D))))
+    ;; The row no longer exists after a refresh, so neither does its mark.
+    (setq codex-ide-session-list--all-entries
+          (seq-remove (lambda (entry) (equal (car entry) "apple"))
+                      codex-ide-session-list--all-entries))
+    (codex-ide-session-list-restore-marks
+     (codex-ide-session-list-capture-marks))
+    (should-not codex-ide-session-list--hidden-marks)
+    (should (= (codex-ide-session-list-forget-hidden-marks) 0))))
+
 (provide 'codex-ide-session-list-tests)
 
 ;;; codex-ide-session-list-tests.el ends here

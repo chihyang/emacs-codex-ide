@@ -106,13 +106,13 @@
           (codex-ide-sessions))
         (with-current-buffer "*Codex Agents*"
           (cl-flet ((shown ()
-                      (let ((codex-ide-agents--reuse-threads t))
+                      (let ((codex-ide-session-list--reuse-entries t))
                         (sort (mapcar (lambda (entry) (car (car entry)))
                                       (funcall tabulated-list-entries))
                               #'string<))))
             (should (equal (shown) '("thread-a" "thread-l")))
             (should (string-match-p "directory:"
-                                    (codex-ide-agents--mode-line-filters)))
+                                    (codex-ide-session-list-mode-line-filters)))
             (should (= fetches 2))
             ;; A mark on a row a filter hides comes back with the row.
             (should (codex-ide-agents--goto-thread-id "thread-a"))
@@ -120,11 +120,11 @@
             (cl-letf (((symbol-function 'read-regexp)
                        (lambda (&rest _) "stored")))
               (codex-ide-agents-filter-by-title))
-            (should (string-match-p "directory:.* title:stored"
-                                    (codex-ide-agents--mode-line-filters)))
-            (codex-ide-agents-clear-filters)
+            (should (string-match-p "directory:.* session:stored"
+                                    (codex-ide-session-list-mode-line-filters)))
+            (codex-ide-session-list-clear-filters)
             (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
-            (should-not (codex-ide-agents--mode-line-filters))
+            (should-not (codex-ide-session-list-mode-line-filters))
             (should (equal (codex-ide-agents--marks) '(("thread-a" . ?>))))
             ;; Filters stack: the other directory's sessions, by status.
             (cl-letf (((symbol-function 'read-directory-name)
@@ -135,14 +135,14 @@
               (codex-ide-agents-filter-by-status))
             (should (equal (shown) '("thread-b")))
             ;; Only marked rows.
-            (codex-ide-agents-clear-filters)
-            (codex-ide-agents-filter-marked)
+            (codex-ide-session-list-clear-filters)
+            (codex-ide-session-list-filter-marked)
             (should (equal (shown) '("thread-a")))
             ;; Narrowing and widening reuse the fetched sessions.
             (should (= fetches 2))
             ;; In an empty list filtered by directory, c starts a session
             ;; in that directory.
-            (codex-ide-agents-clear-filters)
+            (codex-ide-session-list-clear-filters)
             (cl-letf (((symbol-function 'read-directory-name)
                        (lambda (&rest _) empty)))
               (codex-ide-agents-filter-by-directory))

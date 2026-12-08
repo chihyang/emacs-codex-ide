@@ -65,6 +65,27 @@
 (define-key codex-ide-plugins-mark-by-map (kbd "d")
             #'codex-ide-plugins-mark-by-description)
 
+(defvar codex-ide-plugins-filter-map (make-sparse-keymap)
+  "Prefix map for filtering plugins, as `/' in `package-menu-mode'.")
+
+(set-keymap-parent codex-ide-plugins-filter-map
+                   codex-ide-session-list-filter-map)
+(define-key codex-ide-plugins-filter-map (kbd "n")
+            #'codex-ide-plugins-filter-by-name)
+(define-key codex-ide-plugins-filter-map (kbd "i")
+            #'codex-ide-plugins-filter-by-installed)
+(define-key codex-ide-plugins-filter-map (kbd "e")
+            #'codex-ide-plugins-filter-by-enabled)
+(define-key codex-ide-plugins-filter-map (kbd "a")
+            #'codex-ide-plugins-filter-by-available)
+;; `/ m' shows the marked rows in every list, so the marketplace takes `M'.
+(define-key codex-ide-plugins-filter-map (kbd "M")
+            #'codex-ide-plugins-filter-by-marketplace)
+(define-key codex-ide-plugins-filter-map (kbd "v")
+            #'codex-ide-plugins-filter-by-version)
+(define-key codex-ide-plugins-filter-map (kbd "d")
+            #'codex-ide-plugins-filter-by-description)
+
 (set-keymap-parent codex-ide-plugins-mode-map codex-ide-session-list-mode-map)
 (define-key codex-ide-plugins-mode-map (kbd "RET") #'codex-ide-plugins-detail)
 (define-key codex-ide-plugins-mode-map (kbd "SPC")
@@ -91,16 +112,20 @@
             #'codex-ide-plugins-execute-marks)
 (define-key codex-ide-plugins-mode-map (kbd "g") #'codex-ide-plugins-refresh)
 (define-key codex-ide-plugins-mode-map (kbd "%") codex-ide-plugins-mark-by-map)
+(define-key codex-ide-plugins-mode-map (kbd "/") codex-ide-plugins-filter-map)
 
 (define-derived-mode codex-ide-plugins-mode codex-ide-session-list-mode
   "Codex-Plugins"
-  "Mode for browsing and managing Codex plugins."
+  "Mode for browsing and managing Codex plugins.
+\\<codex-ide-plugins-mode-map>\\[codex-ide-plugins-filter-by-name] and the other `/' keys filter the list;
+\\[codex-ide-session-list-clear-filters] shows every plugin again."
   (setq-local truncate-string-ellipsis "...")
   (setq-local revert-buffer-function #'codex-ide-plugins--revert-buffer)
   (setq-local tabulated-list-printer #'codex-ide-plugins--print-entry)
   (setq-local codex-ide-session-list-detail-function #'codex-ide-plugins-detail)
   (setq-local mode-line-process
-              '(:eval (codex-ide-plugins--mode-line-status))))
+              '((:eval (codex-ide-session-list-mode-line-filters))
+                (:eval (codex-ide-plugins--mode-line-status)))))
 
 (define-derived-mode codex-ide-plugins-detail-mode special-mode
   "Codex-Plugin-Detail"
@@ -828,7 +853,8 @@ Only advances when the plugin is not installed or not enabled."
 (defun codex-ide-plugins-unmark-all ()
   "Remove every mark from the plugin list."
   (interactive)
-  (let ((count (codex-ide-plugins--clear-marks)))
+  (let ((count (+ (codex-ide-plugins--clear-marks)
+                  (codex-ide-session-list-forget-hidden-marks))))
     (message "Cleared %d plugin %s" count (if (= count 1) "mark" "marks"))))
 
 (defun codex-ide-plugins--column-value (plugin column)
@@ -889,6 +915,45 @@ Only advances when the plugin is not installed or not enabled."
   "Mark plugins whose description matches a regexp."
   (interactive)
   (codex-ide-plugins--read-and-mark-column 'description "Description"))
+
+;;; Filters
+
+(defun codex-ide-plugins-filter-by-name ()
+  "Show only plugins whose name matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Name"))
+
+(defun codex-ide-plugins-filter-by-installed ()
+  "Show only plugins whose installed status matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Installed"))
+
+(defun codex-ide-plugins-filter-by-enabled ()
+  "Show only plugins whose enabled status matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Enabled"))
+
+(defun codex-ide-plugins-filter-by-available ()
+  "Show only plugins whose availability matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Available"))
+
+(defun codex-ide-plugins-filter-by-marketplace ()
+  "Show only plugins whose marketplace matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Marketplace"))
+
+(defun codex-ide-plugins-filter-by-version ()
+  "Show only plugins whose version matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Version"))
+
+(defun codex-ide-plugins-filter-by-description ()
+  "Show only plugins whose description matches a regexp."
+  (interactive)
+  (codex-ide-session-list-filter-by-column "Description"))
+
+;;; Operations
 
 (defun codex-ide-plugins--actions (marks &optional generic-action)
   "Return operations represented by MARKS.
@@ -1071,16 +1136,6 @@ view of one of them is updated as well.  HINT ends the failure report."
   "Disable generically marked plugins, or the plugin at point."
   (interactive) (codex-ide-plugins--execute-current-action 'disable))
 
-(defun codex-ide-plugins--restore-marks (marks)
-  "Restore MARKS after refreshing the list."
-  (save-excursion
-    (goto-char (point-min))
-    (while (not (eobp))
-      (when-let* ((id (tabulated-list-get-id))
-                  (mark (alist-get id marks nil nil #'equal)))
-        (tabulated-list-put-tag (char-to-string mark)))
-      (forward-line 1))))
-
 (defun codex-ide-plugins--goto-id (id)
   "Move to the row identified by ID and return non-nil on success."
   (when id
@@ -1150,10 +1205,15 @@ re-sorted on the next refresh or sort."
       (dolist (record records)
         (let ((entry (codex-ide-plugins--plugin-entry record 0)))
           (puthash (car entry) entry replacements)))
-      (setq codex-ide-plugins--entries-cache
-            (mapcar (lambda (entry)
-                      (or (gethash (car entry) replacements) entry))
-                    codex-ide-plugins--entries-cache))
+      (cl-flet ((replace-rows (entries)
+                  (mapcar (lambda (entry)
+                            (or (gethash (car entry) replacements) entry))
+                          entries)))
+        (setq codex-ide-plugins--entries-cache
+              (replace-rows codex-ide-plugins--entries-cache)
+              ;; Filters re-filter these without asking for the entries.
+              codex-ide-session-list--all-entries
+              (replace-rows codex-ide-session-list--all-entries)))
       (maphash (lambda (_id entry) (codex-ide-plugins--replace-row entry))
                replacements)
       (if (codex-ide-plugins--goto-id id)
@@ -1177,7 +1237,7 @@ re-sorted on the next refresh or sort."
   (let* ((id (tabulated-list-get-id))
          (line (line-number-at-pos))
          (column (current-column))
-         (marks (codex-ide-plugins--marks))
+         (marks (codex-ide-session-list-capture-marks))
          (entries (funcall tabulated-list-entries)))
     (let ((tabulated-list-entries entries))
       (tabulated-list-print t))
@@ -1185,7 +1245,7 @@ re-sorted on the next refresh or sort."
       (goto-char (point-min))
       (forward-line (1- (max 1 line))))
     (move-to-column column)
-    (codex-ide-plugins--restore-marks marks)
+    (codex-ide-session-list-restore-marks marks)
     (force-mode-line-update)))
 
 (defun codex-ide-plugins-refresh (&optional force-refetch noconfirm)
@@ -1517,6 +1577,16 @@ name.  SESSION defaults as for `codex-ide-plugin-install'."
     (codex-ide-plugins-disable "disable")
     (codex-ide-plugins-remove "remove")
     (codex-ide-plugins-refresh "refresh"))
+   ("Filter"
+    (codex-ide-plugins-filter-by-name "name")
+    (codex-ide-plugins-filter-by-installed "installed")
+    (codex-ide-plugins-filter-by-enabled "enabled")
+    (codex-ide-plugins-filter-by-available "available")
+    (codex-ide-plugins-filter-by-marketplace "marketplace")
+    (codex-ide-plugins-filter-by-version "version")
+    (codex-ide-plugins-filter-by-description "description")
+    (codex-ide-session-list-filter-marked "marked")
+    (codex-ide-session-list-clear-filters "show all"))
    ("Mark by"
     (codex-ide-plugins-mark-by-name "name")
     (codex-ide-plugins-mark-by-installed "installed")
