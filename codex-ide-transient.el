@@ -39,6 +39,10 @@
   "Show a tabulated list of live Codex session buffers." t)
 (autoload 'codex-ide-agents "codex-ide-agents"
   "Show Codex sessions across all working directories." t)
+(autoload 'codex-ide-plugins "codex-ide-plugins"
+  "Browse plugins available to SESSION or the current project." t)
+(autoload 'codex-ide-skills "codex-ide-skills"
+  "Browse skills available to SESSION or the current project." t)
 (autoload 'codex-ide-status "codex-ide-status-mode"
   "Show the Codex status buffer for the current project." t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view"
@@ -467,6 +471,9 @@
 			    :if codex-ide--in-session-buffer-p)]
 			  ["Manage"
 			   ("a" "Browse all agents" codex-ide-agents)
+			   ("P" "Browse plugins" codex-ide-plugins)
+			   ;; `$' as in a prompt's $skill mentions.
+			   ("$" "Browse skills" codex-ide-skills)
 			   ("m" "Manage sessions" codex-ide-status)
 			   ("l" "Live session buffers" codex-ide-session-buffer-list)
 			   ("D" "Session diff (live/transcript/pinned)" codex-ide-session-diff-open)]

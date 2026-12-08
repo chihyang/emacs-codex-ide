@@ -42,6 +42,8 @@
   "codex-ide-diff-view" nil t)
 (autoload 'codex-ide-apply-config-preset
   "codex-ide-transient" nil t)
+(autoload 'codex-ide-menu
+  "codex-ide-transient" nil t)
 (autoload 'codex-ide-agents
   "codex-ide-agents" nil t)
 
@@ -75,6 +77,8 @@
 (define-key codex-ide-session-mode-map (kbd "C-c C-c") #'codex-ide-interrupt)
 (define-key codex-ide-session-mode-map (kbd "C-c RET") #'codex-ide-submit)
 (define-key codex-ide-session-mode-map (kbd "C-c C-a") #'codex-ide-agents)
+;; The main menu, which also opens the plugin and skill browsers.
+(define-key codex-ide-session-mode-map (kbd "C-c C-o") #'codex-ide-menu)
 (define-key codex-ide-session-mode-map (kbd "C-c C-d") #'codex-ide-session-diff-open)
 (define-key codex-ide-session-mode-map (kbd "C-c C-l") #'codex-ide-session-log)
 (define-key codex-ide-session-mode-map
@@ -798,6 +802,7 @@ adds these bindings:
     (codex-ide-next-prompt-line "next prompt")
     (codex-ide-previous-prompt-line "previous prompt"))
    ("Session"
+    (codex-ide-menu "main menu: agents, plugins, skills, ...")
     (codex-ide-session-log "session log")
     (codex-ide-session-diff-open "turn diff")
     (codex-ide-agents "agents list")

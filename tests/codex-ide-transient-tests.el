@@ -69,6 +69,13 @@
   (should (transient-get-suffix 'codex-ide-menu "I"))
   (should (transient-get-suffix 'codex-ide-menu "a"))
   (should (transient-get-suffix 'codex-ide-menu "l"))
+  ;; Plugins and skills sit beside agents; $ as in $skill mentions.
+  (should (eq (codex-ide-test--transient-suffix-prop
+               (transient-get-suffix 'codex-ide-menu "P") :command)
+              #'codex-ide-plugins))
+  (should (eq (codex-ide-test--transient-suffix-prop
+               (transient-get-suffix 'codex-ide-menu "$") :command)
+              #'codex-ide-skills))
   (should (equal (codex-ide-test--transient-suffix-prop
                   (transient-get-suffix 'codex-ide-menu "D")
                   :description)

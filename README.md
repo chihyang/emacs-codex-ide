@@ -97,7 +97,9 @@ a different working directory.
 
 ### `codex-ide-menu`
 
-Use `M-x codex-ide-menu` as the main entry point. It opens a transient menu for starting a new session, continuing the most recent session, sending a prompt from the minibuffer, switching to existing buffers, opening buffer lists, and adjusting configuration.
+Use `M-x codex-ide-menu` as the main entry point. It opens a transient menu for starting a new session, continuing the most recent session, sending a prompt from the minibuffer, switching to existing buffers, opening buffer lists and the agent, plugin
+(`P`), and skill (`$`) browsers, and adjusting configuration.  In a session
+buffer, `C-c C-o` opens it.
 
 ![The main menu is the recommended starting point for everyday Codex IDE commands.](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/codex-ide-menu.png)
 
@@ -128,6 +130,8 @@ Key bindings:
 - `C-c RET` submits the active prompt.
 - `C-c C-c` or `C-c C-k` interrupts the current response.
 - `C-c C-a` opens the global agents browser.
+- `C-c C-o` opens the main menu (`codex-ide-menu`), whose `P` and `$` open
+  the plugin and skill browsers.
 - `C-c C-d` opens the session diff buffer.
 - `C-c C-l` opens the session log.
 - `C-c C-e` reselects the `@file` or `@directory` mention at point.

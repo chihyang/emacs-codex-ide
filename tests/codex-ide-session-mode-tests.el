@@ -47,7 +47,10 @@
   (with-temp-buffer
     (codex-ide-session-mode)
     (should (eq (key-binding (kbd "C-c C-a"))
-                #'codex-ide-agents))))
+                #'codex-ide-agents))
+    ;; The main menu, with plugins and skills, is a chord away too.
+    (should (eq (key-binding (kbd "C-c C-o"))
+                #'codex-ide-menu))))
 
 (ert-deftest codex-ide-session-mode-binds-apply-config-preset ()
   (with-temp-buffer
