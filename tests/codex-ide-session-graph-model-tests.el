@@ -364,6 +364,26 @@ It has two turns.  Together they hold one item of every ThreadItem type."
                           "a"))))
     (codex-ide-session-graph-model-test--assert-consistent graph)))
 
+(ert-deftest codex-ide-session-graph-model-appends-items-to-last-turn ()
+  (let ((graph (codex-ide-graph-create)))
+    (codex-ide-graph-add-thread
+     graph
+     `((id . "t")
+       (turns . [,(codex-ide-session-graph-model-test--simple-turn "a")
+                 ((id . "b") (items . []))])))
+    ;; The first item after an empty turn follows the last earlier node.
+    (codex-ide-graph-append-item graph "t" "b" '((id . "x") (type . "plan")))
+    (codex-ide-graph-append-item graph "t" "b" '((id . "y") (type . "plan")))
+    (should (codex-ide-graph-edge-between graph "t/a-a" "t/x"))
+    (should (codex-ide-graph-edge-between graph "t/x" "t/y"))
+    (should (equal (codex-ide-graph-thread-last-node-id graph "t") "t/y"))
+    (should-error (codex-ide-graph-append-item
+                   graph "t" "a" '((id . "z") (type . "plan"))))
+    (should-error (codex-ide-graph-append-item
+                   graph "t" "nope" '((id . "z") (type . "plan"))))
+    (should-not (codex-ide-graph-node graph "t/z"))
+    (codex-ide-session-graph-model-test--assert-consistent graph)))
+
 (ert-deftest codex-ide-session-graph-model-infers-fork-point ()
   (let ((graph (codex-ide-graph-create)))
     (codex-ide-graph-add-thread

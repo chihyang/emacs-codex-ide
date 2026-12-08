@@ -236,7 +236,14 @@ When ALIST has no KEY entry, VALUE is added at the end."
 
 (defun codex-ide-graph-thread-last-node-id (graph thread-id)
   "Return the last node id owned by THREAD-ID in GRAPH, or nil."
-  (car (last (codex-ide-graph-thread-node-ids graph thread-id))))
+  ;; Called for every appended item, so it copies nothing: copying every
+  ;; node id made building a large session's graph quadratic.
+  (when-let* ((thread (codex-ide-graph-thread graph thread-id)))
+    (let ((ids nil))
+      (dolist (turn (codex-ide-graph-thread-turns thread))
+        (when (codex-ide-graph-turn-nodes turn)
+          (setq ids (codex-ide-graph-turn-nodes turn))))
+      (car (last ids)))))
 
 (defun codex-ide-graph-turn-last-node-id (graph thread-id turn-id)
   "Return the last node id of turn TURN-ID in THREAD-ID's history in GRAPH.
@@ -416,13 +423,18 @@ is missing or already used in the thread."
   "Append raw ITEM to turn TURN-ID of THREAD-ID in GRAPH.
 The turn must be the last turn of the thread.  Return the new node."
   (let* ((thread (codex-ide-graph--require-thread graph thread-id))
-         (turn (or (codex-ide-graph-turn graph thread-id turn-id)
-                   (error "Unknown session graph turn: %s" turn-id)))
-         (_ (unless (eq turn (car (last (codex-ide-graph-thread-turns
-                                         thread))))
-              (error
-               "Session graph items can only be appended to the last turn")))
-         (attachment (codex-ide-graph--attachment-node-id graph thread))
+         ;; Only the last turn takes items, so look there first: a large
+         ;; session appends thousands of items, and searching every turn
+         ;; for each made building its graph quadratic.
+         (turn (car (last (codex-ide-graph-thread-turns thread))))
+         (_ (unless (and turn (equal (codex-ide-graph-turn-id turn) turn-id))
+              (if (codex-ide-graph-turn graph thread-id turn-id)
+                  (error
+                   "Session graph items can only be appended to the last turn")
+                (error "Unknown session graph turn: %s" turn-id))))
+         (attachment (if-let* ((ids (codex-ide-graph-turn-nodes turn)))
+                         (cons (car (last ids)) 'next)
+                       (codex-ide-graph--attachment-node-id graph thread)))
          (node (codex-ide-graph-add-node
                 graph
                 (codex-ide-graph--make-item-node
