@@ -7,6 +7,8 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
 
 (cl-defstruct (codex-ide-section
                (:constructor codex-ide-section--create))
@@ -81,6 +83,11 @@
 ;; Binding "(" for consistency with direds binding for toggling expanded directory detail.
 (define-key codex-ide-section-mode-map (kbd "(") #'codex-ide-section-toggle-siblings-at-point)
 (define-key codex-ide-section-mode-map (kbd "TAB") #'codex-ide-section-toggle-at-point)
+;; Modes with something to visit bind RET themselves.
+(define-key codex-ide-section-mode-map (kbd "RET") #'codex-ide-section-visit-or-toggle)
+;; S-TAB folds the whole buffer, as in Magit, Org, and outline-mode.
+(define-key codex-ide-section-mode-map (kbd "<backtab>") #'codex-ide-section-toggle-all)
+(define-key codex-ide-section-mode-map (kbd "<S-tab>") #'codex-ide-section-toggle-all)
 (define-key codex-ide-section-mode-map (kbd "^") #'codex-ide-section-up)
 (define-key codex-ide-section-mode-map (kbd "p") #'codex-ide-section-backward)
 (define-key codex-ide-section-mode-map (kbd "n") #'codex-ide-section-forward)
@@ -335,14 +342,17 @@ IDENTITY-FN is used to match old and new sections across the rerender."
                    (make-composed-keymap
                     (list section-map codex-ide-section-heading-map))
                  codex-ide-section-heading-map)))
-      (add-text-properties
-       start end
-       `(codex-ide-section ,section
-                           keymap ,map
-                           rear-nonsticky (codex-ide-section
-                                           keymap
-                                           help-echo)
-                           help-echo "t: toggle section")))))
+      ;; Folding retags headings in read-only buffers, and tagging is not
+      ;; an edit.
+      (with-silent-modifications
+        (add-text-properties
+         start end
+         `(codex-ide-section ,section
+                             keymap ,map
+                             rear-nonsticky (codex-ide-section
+                                             keymap
+                                             help-echo)
+                             help-echo "t: toggle section"))))))
 
 (defun codex-ide-section--update-indicator (section)
   "Refresh SECTION's visible indicator."
@@ -456,6 +466,50 @@ If every sibling is collapsed, expand them all.  Otherwise, collapse them all."
       (user-error "No section at point"))
     (mapc action siblings)))
 
+(defun codex-ide-section-toggle-heading-at-point ()
+  "Fold or unfold the section whose heading point is on.
+Return the section, or nil when point is not on a heading."
+  (when-let* ((section (codex-ide-section-heading-at-point)))
+    (codex-ide-section-toggle section)))
+
+(defun codex-ide-section-visit-or-toggle ()
+  "Follow the button at point, or fold the section whose heading point is on.
+This is what \\`RET' does on an ibuffer filter group heading.  In Magit,
+\\`RET' only visits, and only \\`TAB' folds."
+  (interactive)
+  (cond
+   ((button-at (point)) (push-button))
+   ((codex-ide-section-toggle-heading-at-point))
+   (t (user-error "Nothing to visit here"))))
+
+(defun codex-ide-section--foldable-p (section)
+  "Return non-nil when SECTION has a body to fold."
+  (< (codex-ide-section-body-start section) (codex-ide-section-end section)))
+
+(defun codex-ide-section--top (section)
+  "Return the top-level section that contains SECTION."
+  (while (codex-ide-section-parent section)
+    (setq section (codex-ide-section-parent section)))
+  section)
+
+(defun codex-ide-section-toggle-all ()
+  "Collapse every top-level section, or expand them all when all are collapsed.
+Works from any line.  When the line at point gets hidden, point moves to
+the heading of its top-level section."
+  (interactive)
+  (let ((sections (or (seq-filter #'codex-ide-section--foldable-p
+                                  codex-ide-section--root-sections)
+                      (user-error "No sections to fold")))
+        (current (when-let* ((section (codex-ide-section-at-point
+                                       (line-beginning-position))))
+                   (codex-ide-section--top section))))
+    (mapc (if (seq-every-p #'codex-ide-section-hidden sections)
+              #'codex-ide-section-show
+            #'codex-ide-section-hide)
+          sections)
+    (when (and current (invisible-p (point)))
+      (goto-char (codex-ide-section-heading-start current)))))
+
 (defun codex-ide-section-mouse-toggle-section (event)
   "Toggle the section clicked in EVENT."
   (interactive "e")
@@ -508,6 +562,83 @@ PROPERTIES is a plist of section options.  Supported keys:
       (when hidden
         (codex-ide-section-hide section))
       section)))
+
+;;; Detail pages
+
+;; Pages that describe one thing, such as a session log entry or an agent,
+;; are laid out like a Magit revision buffer: a heading over aligned
+;; "Label: value" fields, then a foldable section for each part.
+
+(defface codex-ide-section-heading
+  '((t :inherit (bold font-lock-type-face)))
+  "Face for the titles of sections, such as \"Output\", on detail pages."
+  :group 'codex-ide)
+
+(defface codex-ide-section-field-label
+  '((t :inherit font-lock-keyword-face))
+  "Face for field labels, such as \"Status:\", on detail pages."
+  :group 'codex-ide)
+
+(defun codex-ide-section-fields-text (fields &optional label-face)
+  "Return FIELDS as aligned \"Label: value\" lines.
+FIELDS is a list of (LABEL . VALUE), where VALUE is a string of one or more
+lines, possibly with buttons and faces, or nil.  Fields without a value are
+left out, and the later lines of a value are indented under its first.
+LABEL-FACE, when non-nil, is the face of the labels."
+  (let* ((fields (seq-filter (lambda (field)
+                               (and (stringp (cdr field))
+                                    (not (string-empty-p (cdr field)))))
+                             fields))
+         (width (+ 2 (apply #'max 0 (mapcar (lambda (field)
+                                              (length (car field)))
+                                            fields))))
+         (indent (concat "\n" (make-string width ?\s))))
+    (mapconcat (lambda (field)
+                 (concat (let ((label (string-pad (concat (car field) ":") width)))
+                           (if label-face
+                               (propertize label 'face label-face)
+                             label))
+                         (string-replace "\n" indent (cdr field))))
+               fields "\n")))
+
+(defun codex-ide-section-title (title)
+  "Return TITLE with its first letter upcased, keeping its text properties.
+Section titles on detail pages all start with a capital, as in Magit:
+\"Shell command\", \"Edited ~/src/a.el\", \"Output\"."
+  (let ((title (copy-sequence title)))
+    ;; Change the character in place: `upcase' on a substring would drop
+    ;; its text properties.
+    (unless (string-empty-p title)
+      (aset title 0 (upcase (aref title 0))))
+    title))
+
+(defun codex-ide-section-insert-page-section (type title body-fn)
+  "Insert a foldable detail page section of TYPE headed TITLE.
+TITLE starts with a capital, as `codex-ide-section-title' makes it.
+BODY-FN inserts the body; a blank line then separates it from the next
+section."
+  (codex-ide-section-insert
+   type title (propertize (codex-ide-section-title title)
+                          'face 'codex-ide-section-heading)
+   (lambda (section)
+     (funcall body-fn section)
+     (insert "\n"))))
+
+(defun codex-ide-section-insert-fields (title fields)
+  "Insert FIELDS as a foldable section headed TITLE, unless all are empty.
+FIELDS is as for `codex-ide-section-fields-text'."
+  (let ((text (codex-ide-section-fields-text
+               fields 'codex-ide-section-field-label)))
+    (unless (string-empty-p text)
+      (codex-ide-section-insert-page-section
+       'fields title (lambda (_section) (insert text "\n"))))))
+
+(defun codex-ide-section-insert-text (title text)
+  "Insert TEXT as a foldable section headed TITLE, unless TEXT is empty."
+  (when (and (stringp text) (not (string-empty-p (string-trim text))))
+    (codex-ide-section-insert-page-section
+     'content title
+     (lambda (_section) (insert (string-trim-right text) "\n")))))
 
 (provide 'codex-ide-section)
 

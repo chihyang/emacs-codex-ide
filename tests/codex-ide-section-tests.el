@@ -340,6 +340,48 @@
     (should-not (codex-ide-section-test--highlight-overlay))
     (should-not codex-ide-section--highlighted-section)))
 
+(ert-deftest codex-ide-section-page-titles-start-with-a-capital ()
+  (with-temp-buffer
+    (codex-ide-section-mode)
+    (let ((inhibit-read-only t))
+      (codex-ide-section-insert-text "output" "ok")
+      (codex-ide-section-insert-page-section
+       ;; A multibyte title, where `upcase' would drop the properties.
+       'file (propertize "edited ~/文档/a.el" 'location 3) #'ignore))
+    (should (equal (buffer-substring-no-properties (point-min) (point-max))
+                   "Output\nok\n\nEdited ~/文档/a.el\n\n"))
+    ;; The capital keeps the title's own properties.
+    (goto-char (point-min))
+    (let ((case-fold-search nil))
+      (search-forward "Edited"))
+    (should (eq (get-text-property (match-beginning 0) 'location) 3))))
+
+(ert-deftest codex-ide-section-toggle-all-in-read-only-buffer ()
+  (with-temp-buffer
+    (codex-ide-section-mode)
+    (let ((inhibit-read-only t))
+      (dolist (title '("One" "Two"))
+        (codex-ide-section-insert
+         'part title title
+         (lambda (_section) (insert "body\n"))
+         nil (make-sparse-keymap))))
+    (codex-ide-section-insert 'empty nil "Empty" #'ignore)
+    (setq buffer-read-only t)
+    (set-buffer-modified-p nil)
+    (goto-char (point-min))
+    (forward-line 1)
+    ;; From a body line: folds every section that has a body, and point
+    ;; moves to the heading of its section.
+    (codex-ide-section-toggle-all)
+    (should (equal (mapcar #'codex-ide-section-hidden
+                           codex-ide-section--root-sections)
+                   '(t t nil)))
+    (should (bobp))
+    (should-not (buffer-modified-p))
+    (codex-ide-section-toggle-all)
+    (should-not (seq-some #'codex-ide-section-hidden
+                          codex-ide-section--root-sections))))
+
 (provide 'codex-ide-section-tests)
 
 ;;; codex-ide-section-tests.el ends here
