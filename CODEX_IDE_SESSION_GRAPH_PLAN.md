@@ -25,8 +25,8 @@ combines the planned `b` and `e`: on a turn it forks just before that turn
 (`thread/fork` with `lastTurnId` set to the previous turn, via
 `codex-ide--fork-thread` `:last-turn-id`), opens the fork, and leaves the
 turn's prompt in its input to edit and send.  Before the first turn it starts
-a new session instead.  The fork point is not yet stored, and the source log
-does not draw forks.
+a new session instead.  Fork points need not be stored (see "Fork graph"
+below), and the log does not draw forks yet.
 
 Describing entries is implemented (2026-12-07).  Through eldoc, the echo
 area gives the line's type in its color and what sets the entry apart,
@@ -88,10 +88,14 @@ items: `userMessage`, `agentMessage`, `reasoning`, `plan`,
   restore path supplements it with rollout details for tools and patches.
 - `thread/turns/list` and `thread/items/list` page through turns and items,
   which allows magit-log-style incremental loading with `+`.
-- Forks record only `forkedFromId` (which thread), not the turn or item where
-  they branched. `thread/fork` accepts `lastTurnId`, so a fork point is known
-  exactly when codex-ide creates the fork itself; otherwise it can be inferred
-  from the longest common prefix of turn ids.
+- The protocol gives a fork only `forkedFromId` (which thread), not the turn
+  where it branched.  The fork point is still exact: `thread/read` on a fork
+  returns the shared turns with the source's own turn ids, so the longest
+  common prefix of turn ids is the fork point, also for a fork with no new
+  turns yet (checked 2026-12-08 on four real forks, Codex 0.174).  Rollouts
+  record it too, as `forked_from_ordinal_exclusive` in the fork's
+  `session_meta`, a position in the source's rollout, but the protocol does
+  not expose it and nothing needs it.
 - Subagents link through `parentThreadId`.
 - `thread/revert` replaces history with the prefix before a turn; it does not
   revert files.
@@ -273,6 +277,87 @@ A vertical chronological spine, like Magit's graph column:
 - Summaries are truncated for display but keep their full text, so buffer
   search still finds it.
 
+## Fork graph (decided and built 2026-12-08)
+
+The log can show a session's whole fork family as branches, like a
+repository's network graph.
+
+- **Direction:** time runs downward, oldest turn at the top, unlike Magit's
+  newest-first log.  `git log --graph --reverse` is rejected by git, so there
+  is no precedent to copy; the graph is git's drawn in mirror image.
+- **Characters:** Magit's ASCII graph alphabet without `/`: `*` for a turn,
+  `|` for a lane, `\` for lanes opening.  No Unicode.  Where git
+  shows a branch point newest-first as `|/`, the downward log opens it as
+  `|\`:
+
+  ```text
+  4c1e2a9  * > Fix the refresh race in agents list          2 hours
+  7d03b1e  * > Keep point on the renamed row                2 hours
+           |\
+  9a2f0c4  | * > Use a timer instead                        1 hour
+  b81e7d2  * | > Run the full suite                         1 hour
+  e5c93a0  | * > (timer-approach) Add a timer test          40 minutes
+  f02b6d8  * > (fix-refresh-race) Update README             10 minutes
+  ```
+
+- **Line layout** stays the log's current one, which is Magit's: the short
+  turn id, the graph where the turn connector is now, the type character,
+  the session name where Magit puts refs, the message, and the age
+  right-aligned, as in Magit's margin.
+
+- **Two views,** as `magit-log-current` and `magit-log-all`:
+  - *Current* (the default): this session's own history, including the turns
+    it shares with the session it was forked from, as one straight line,
+    with no branches and no session names, but still drawn as a lane
+    (`*` and `|`), so both views read alike.
+  - *All*: the session's whole fork family (its source, the source's forks,
+    their forks, recursively), with each fork drawn as a lane that opens at
+    its fork point and ends at its last turn.  Only this view draws branches
+    and names sessions.
+- **Session names:** in the all view, each session's short name appears in
+  parentheses on its last turn only, at the bottom of its lane, where Magit
+  puts refs on the newest commit at the top.
+- **Short names** are branch-style, made from the session title: its first
+  words, lowercased and joined with `-`, up to about 20 characters; Codex's
+  own thread name when one is set; a few id characters are appended only
+  when two names collide.  Thread ids are unsuitable: they are time-ordered
+  (UUIDv7), so sessions forked minutes apart share their first characters.
+- **Forks without turns of their own** get no lane; like two git branches
+  on one commit, their names join the fork point's, as `(a, b)`.
+- **Lane order:** a fork's lane opens right of its source's, taking the
+  free column there or else pushing lanes right (`\`) up to the nearest
+  free one; forks of one turn open earliest-first, left to right.  A lane
+  that ends just stops and leaves its column free: lanes never shift left,
+  because read downward a `/` looks like a merge, and sessions never merge.
+  When a session's last turn is a fork point, its lane passes to the first
+  fork, as git continues a branch in a straight line.
+- **Loading:** `thread/list` sends `forkedFromId` as null even for forks
+  (checked on Codex 0.174), so every listed thread is read once without
+  turns, about 1.5 ms each, to find its source; the answer is cached for
+  the Emacs session, since it never changes.  The family is the root found
+  by following sources up, then every fork below it.  The root is read
+  with `thread/read`; each fork pages its turns newest first with
+  `thread/turns/list` and stops at the first turn its source already has,
+  which is the fork point, so shared turns are read once.  Sessions that
+  cannot be read are left out.
+- **Performance (2026-12-08):** the Evince family (4 sessions) loads in
+  0.9 s, down from 2.7 s.  A 53 MB, 834-turn session's log opens in
+  5.6 s, down from about 37 s: the rollout parse (22.8 s) is skipped when
+  every turn is `itemsView` "full", and two per-item scans over all turns
+  made building the graph quadratic (9.4 s, now 1.2 s).  The rest is the
+  full read (0.8 s) and rendering 4700 lines; loading turns as summaries
+  and fetching a turn's items when it is expanded is the next step if that
+  is too slow.
+- **Keys:** `l l` (current) and `l a` (all), as in Magit.
+- **Code:** `codex-ide-session-graph-lanes.el` lays out the lanes as rows,
+  purely; `codex-ide-session-log.el` renders the rows and loads the family.
+- **Still open:** archived forks are not listed, so they show only when a
+  listed fork's source chain passes through them; subagents (`spawn`
+  edges) are not drawn; the log's own session and the family's root are
+  still read with `thread/read`, whose full hydration is deprecated for
+  paginated-history threads (`historyMode` "paginated") in favor of
+  `thread/turns/list`.
+
 ## Interaction overview
 
 | Key | Action |
@@ -334,8 +419,8 @@ Later-phase actions on the node at point:
   including duration; tokens are not shown yet.)
 - Whether `RET` positions can come from existing transcript markers or need
   item-id text properties in the transcript.
-- Where codex-ide stores its own branch records (fork points, edits), since
-  Codex keeps neither.
+- Where codex-ide stores its own branch records for edits, since Codex keeps
+  none.  (Fork points need no storage: they are inferred exactly.)
 - Phase 5, to settle with a small experiment on throwaway threads: which item
   types `thread/inject_items` accepts, whether injected items appear in
   `thread/read`, and what starts the model again after an injected tool

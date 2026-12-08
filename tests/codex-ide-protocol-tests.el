@@ -370,6 +370,92 @@ list_turns is not supported yet")
     (should-error (codex-ide--set-thread-archived 'query-session "" t)
                   :type 'error)))
 
+(defun codex-ide-protocol-test--list-turns (turn-ids &rest args)
+  "List the turns of a thread with TURN-IDS, oldest first, passing ARGS.
+The fake server pages them newest first.  Return (TURN-IDS . LIMITS), the
+ids returned and the page sizes requested."
+  (let (limits)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (_session method params)
+                 (should (equal method "thread/turns/list"))
+                 (should (equal (alist-get 'sortDirection params) "desc"))
+                 (should (equal (alist-get 'itemsView params) "full"))
+                 (let* ((limit (alist-get 'limit params))
+                        (start (string-to-number
+                                (or (alist-get 'cursor params) "0")))
+                        (newest-first (reverse turn-ids))
+                        (page (seq-take (nthcdr start newest-first) limit))
+                        (next (+ start limit)))
+                   (push limit limits)
+                   `((data . ,(vconcat (mapcar (lambda (id) `((id . ,id)))
+                                               page)))
+                     (nextCursor . ,(and (< next (length turn-ids))
+                                         (number-to-string next))))))))
+      (cons (mapcar (lambda (turn) (alist-get 'id turn))
+                    (apply #'codex-ide--list-thread-turns
+                           'session "thread-1" args))
+            (nreverse limits)))))
+
+(ert-deftest codex-ide-list-thread-turns-pages-newest-first ()
+  (let ((ids (mapcar #'number-to-string (number-sequence 1 10))))
+    ;; Every turn, oldest first, in growing pages.
+    (should (equal (codex-ide-protocol-test--list-turns ids)
+                   (cons ids '(4 8))))
+    ;; Reading stops at the first turn UNTIL accepts, which is returned.
+    (should (equal (codex-ide-protocol-test--list-turns
+                    ids :until (lambda (turn)
+                                 (equal (alist-get 'id turn) "5")))
+                   '(("5" "6" "7" "8" "9" "10") 4 8)))
+    (should (equal (codex-ide-protocol-test--list-turns
+                    ids :until (lambda (turn)
+                                 (equal (alist-get 'id turn) "9")))
+                   '(("9" "10") 4)))))
+
+(ert-deftest codex-ide-list-fork-sources-reads-each-thread-once ()
+  ;; `thread/list' sends forkedFromId as null, so each thread is read once.
+  (let ((codex-ide--fork-source-cache
+         (make-hash-table :test #'equal))
+        (reads nil)
+        (fail nil))
+    (cl-letf (((symbol-function 'codex-ide--list-threads-across-directories)
+               (lambda (&rest _)
+                 '(((id . "t1") (forkedFromId))
+                   ((id . "t2") (forkedFromId))
+                   ((id . "t3") (forkedFromId)))))
+              ((symbol-function 'codex-ide--read-thread)
+               (lambda (_session thread-id &optional _include-turns)
+                 (push thread-id reads)
+                 (when (and fail (equal thread-id "t3"))
+                   (error "Unreadable"))
+                 `((thread (id . ,thread-id)
+                           (forkedFromId . ,(and (equal thread-id "t2")
+                                                 "t1")))))))
+      (setq fail t)
+      (should (equal (codex-ide--list-fork-sources 'session)
+                     '(("t2" . "t1"))))
+      (setq fail nil
+            reads nil)
+      (should (equal (codex-ide--list-fork-sources 'session)
+                     '(("t2" . "t1"))))
+      ;; Only the thread that failed is read again.
+      (should (equal reads '("t3"))))))
+
+(ert-deftest codex-ide-list-fork-threads-lists-direct-forks ()
+  (let ((codex-ide--fork-source-cache (make-hash-table :test #'equal)))
+    (puthash "t2" "t1" codex-ide--fork-source-cache)
+    (puthash "t3" "t2" codex-ide--fork-source-cache)
+    (puthash "t4" "t1" codex-ide--fork-source-cache)
+    (puthash "t1" 'none codex-ide--fork-source-cache)
+    (cl-letf (((symbol-function 'codex-ide--list-threads-across-directories)
+               (lambda (&rest _)
+                 '(((id . "t1")) ((id . "t2")) ((id . "t3")) ((id . "t4")))))
+              ((symbol-function 'codex-ide--read-thread)
+               (lambda (&rest _) (error "Should use the cache"))))
+      (should (equal (mapcar (lambda (thread) (alist-get 'id thread))
+                             (codex-ide--list-fork-threads 'session "t1"))
+                     '("t2" "t4")))
+      (should-not (codex-ide--list-fork-threads 'session "t4")))))
+
 (ert-deftest codex-ide-list-threads-across-directories-omits-cwd-and-paginates ()
   (let ((project-dir (codex-ide-test--make-temp-project))
         (requests nil))

@@ -239,7 +239,9 @@ detail view in another window, scrolling it when already shown (`DEL`
 scrolls back); while it is visible, `n` and `p` update it, as in the
 session log, and the plugin and skill lists do the same.  The view has
 foldable Overview, Relationships, and Preview
-sections, with parent and subagents as links; `o` there opens the session
+sections.  Relationships links the parent and subagents, and the session it
+was forked from and its forks, with a fork's directory when `/cd` moved it
+elsewhere; a link shows that session's detail in place.  `o` there opens the session
 and `l` its log, as do the buttons at the top.  `l` opens the session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
@@ -332,7 +334,8 @@ open.  If the session's log is already open, the command just shows it,
 without reading the session again; press `g` in the log to refresh it.
 
 Like `magit-log`, every line has fixed-width columns: a short id (the last
-seven characters of the Codex id), a one-character type, the message truncated
+seven characters of the Codex id), the graph (`*` on a turn, `|` along the
+session's lane), a one-character type, the message truncated
 with `...` to fit the window, and how long ago it happened.  Turns are listed
 in the order they happened, and point starts on the newest.  Each turn shows
 its prompt (`>`) and, hanging off it in a tree, every item that followed:
@@ -343,11 +346,11 @@ Commands are shown without their shell wrapper, and reasoning that Codex
 stored without a readable summary gets no line.
 
 ```text
-turn1   > Fix the refresh race                     1 hour
-c1      | $ make test
-f1      | + a.el
-a1      `-< Fixed the race. Added a test.
-turn2   > Run the full suite                       2 minutes
+turn1   * > Fix the refresh race                   1 hour
+c1      | | $ make test
+f1      | | + a.el
+a1      | `-< Fixed the race. Added a test.
+turn2   * > Run the full suite                     2 minutes
 ```
 
 Type characters:
@@ -423,8 +426,40 @@ Key bindings in `codex-ide-session-log-mode`:
   any of its item lines), to redo that turn: the fork keeps every earlier
   turn, and its prompt holds the turn's prompt, ready to edit and send.  On
   the first turn there is nothing to keep, so a new session starts instead.
+  In the fork graph, it forks the session that owns the turn.
+- `l a` shows the session's whole fork family as a graph, like
+  `magit-log-all`; `l l` goes back to this session alone, like
+  `magit-log-current`.  The family is read the first time it is shown;
+  switching back and forth after that reads nothing, and `g` reads it
+  again.  See below.
 - `C-c C-a` opens the agents list, as in a session buffer.
 - `q` quits the window.
+
+#### Fork graph
+
+`l a` draws the session, the session it was forked from, and all their forks,
+recursively, as lanes, the way `magit-log --graph` draws branches, with the
+same ASCII characters.  Time runs downward, as in the rest of the log, so a
+fork's lane opens (`|\`) just below the turn it was forked at and ends at
+its last turn, which shows the session's short name in parentheses, where
+Magit shows refs.  A fork that has nothing of its own yet shows its name on
+the turn it was forked at.
+
+```text
+4c1e2a9 * > Fix the refresh race in agents list           2 hours
+7d03b1e * > Keep point on the renamed row                 2 hours
+        |\
+9a2f0c4 | * > Use a timer instead                         1 hour
+b81e7d2 * | > Run the full suite                          1 hour
+e5c93a0 | * > (use-a-timer-instead) Add a timer test      40 minutes
+f02b6d8 * > (fix-the-refresh-race) Update README          10 minutes
+```
+
+Short names are the title's first words, lowercased and joined with `-`.
+Sessions that share a title get the last characters of their ids.  On any
+line, `RET`, `SPC`, `w`, `d`, `o`, and `f` act on the session that owns the
+turn.  Finding the family reads every listed session, which takes a moment
+with many sessions; `g` reads it again.
 
 ## Examples
 

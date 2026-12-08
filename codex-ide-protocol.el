@@ -765,6 +765,84 @@ When ARCHIVED is non-nil, list archived threads instead of active threads."
       cursor)
     threads))
 
+(cl-defun codex-ide--list-thread-turns (session thread-id &key until limit)
+  "Return THREAD-ID's turns with their full items, oldest first, using SESSION.
+Turns are read newest first with `thread/turns/list'.  When UNTIL is
+non-nil, reading stops at the first turn, counting back from the newest,
+for which UNTIL returns non-nil; that turn is the oldest one returned.
+The first page has LIMIT turns, 4 by default, and each next page twice as
+many, up to 64: a fork read until its fork point usually stops early."
+  (let ((limit (or limit 4))
+        (cursor nil)
+        (turns nil)
+        (seen-cursors (make-hash-table :test #'equal))
+        (done nil))
+    (while (not done)
+      (let* ((page (codex-ide--request-sync
+                    session "thread/turns/list"
+                    (delq nil
+                          `((threadId . ,thread-id)
+                            (sortDirection . "desc")
+                            (itemsView . "full")
+                            (limit . ,limit)
+                            ,(when cursor `(cursor . ,cursor))))))
+             (data (append (alist-get 'data page) nil)))
+        (while (and data (not done))
+          (let ((turn (pop data)))
+            (push turn turns)
+            (when (and until (funcall until turn))
+              (setq done t))))
+        (setq cursor (alist-get 'nextCursor page)
+              limit (min 64 (* 2 limit)))
+        (cond
+         ((or done (null cursor)) (setq done t))
+         ((gethash cursor seen-cursors)
+          (error "Codex turn listing returned a repeated pagination cursor"))
+         (t (puthash cursor t seen-cursors)))))
+    turns))
+
+(defvar codex-ide--fork-source-cache (make-hash-table :test #'equal)
+  "Hash table of thread ids to the id they were forked from, or `none'.
+A thread's source never changes, so it is read once per Emacs session.")
+
+(defun codex-ide--thread-fork-source (session thread)
+  "Return the id listed THREAD was forked from, read through SESSION, or nil.
+`thread/list' sends `forkedFromId' as null even for forks, so a thread is
+read without its turns, once: the answer is cached."
+  (let* ((thread-id (alist-get 'id thread))
+         (cached (gethash thread-id codex-ide--fork-source-cache)))
+    (cond
+     (cached (and (stringp cached) cached))
+     ((alist-get 'forkedFromId thread))
+     (t
+      (when-let* ((read (ignore-errors
+                          (codex-ide--thread-read-response-thread
+                           (codex-ide--read-thread session thread-id nil)))))
+        ;; A failed read is not cached, so it is tried again next time.
+        (let ((source (alist-get 'forkedFromId read)))
+          (puthash thread-id (or source 'none) codex-ide--fork-source-cache)
+          source))))))
+
+(defun codex-ide--list-fork-sources (session &optional threads)
+  "Return (THREAD-ID . SOURCE-ID) for every fork among THREADS.
+THREADS defaults to every thread SESSION lists, in every directory: a
+fork can run in another directory than its source."
+  (delq nil
+        (mapcar (lambda (thread)
+                  (when-let* ((source (codex-ide--thread-fork-source
+                                       session thread)))
+                    (cons (alist-get 'id thread) source)))
+                (or threads
+                    (codex-ide--list-threads-across-directories session)))))
+
+(defun codex-ide--list-fork-threads (session thread-id)
+  "Return the listed threads forked directly from THREAD-ID, using SESSION."
+  (let ((threads (codex-ide--list-threads-across-directories session)))
+    (seq-filter (lambda (thread)
+                  (equal (codex-ide--thread-fork-source session thread)
+                         thread-id))
+                threads)))
+
 (cl-defun codex-ide--list-child-threads
     (&optional session parent-thread-id &key limit sort-key)
   "List every direct child of PARENT-THREAD-ID using SESSION.

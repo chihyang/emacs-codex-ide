@@ -7,16 +7,16 @@
 ;;; Commentary:
 
 ;; A read-only, magit-log-style map of one Codex session.  Every line has
-;; fixed-width columns: a short id, a one-character type (">" prompt, "<"
-;; reply, "$" command, ...), the message truncated to fit the window, and how
-;; long ago it happened.  Turns are listed in the order they happened, and
+;; fixed-width columns: a short id, the graph, a one-character type (">"
+;; prompt, "<" reply, "$" command, ...), the message truncated to fit the
+;; window, and how long ago it happened.  Turns are listed in the order they happened, and
 ;; point starts on the newest.  Each turn shows its prompt and, hanging off
 ;; it in a tree, its items, ending with its final reply; collapsing it keeps
 ;; only the prompt and the reply:
 ;;
-;;   > prompt
-;;   | $ command
-;;   `-< reply
+;;   * > prompt
+;;   | | $ command
+;;   | `-< reply
 ;;
 ;; The buffer is rendered from the session graph model built from
 ;; `thread/read' plus the rollout supplement, the same data that transcript
@@ -27,6 +27,8 @@
 ;; visits the entry in the transcript, SPC/DEL show it in another window and
 ;; scroll it, w copies it, d shows its changes as a diff, o opens a changed
 ;; file, f forks before the turn to redo it, g refreshes, and q quits.
+;; `l a' draws the session's whole fork family as lanes, as `magit-log-all'
+;; draws branches, and `l l' goes back to this session alone.
 
 ;;; Code:
 
@@ -42,6 +44,7 @@
 (require 'codex-ide-protocol)
 (require 'codex-ide-section)
 (require 'codex-ide-session)
+(require 'codex-ide-session-graph-lanes)
 (require 'codex-ide-session-graph-model)
 (require 'codex-ide-thread-history)
 (require 'codex-ide-transcript)
@@ -127,6 +130,13 @@
   "Face for the type column of running entries in the session log."
   :group 'codex-ide-session-log)
 
+(defface codex-ide-session-log-session
+  '((((class color) (background light)) :foreground "SkyBlue4" :weight bold)
+    (((class color) (background  dark)) :foreground "LightSkyBlue1" :weight bold)
+    (t :weight bold))
+  "Face for session names in the session log, like `magit-branch-local'."
+  :group 'codex-ide-session-log)
+
 (defcustom codex-ide-session-log-expand-turns t
   "Whether session log turns start expanded, listing every item.
 When nil, turns start collapsed to their prompt and final reply; `TAB'
@@ -148,6 +158,16 @@ expands one either way."
 
 (defvar-local codex-ide-session-log--graph nil
   "Session graph rendered in the current session log buffer.")
+
+(defvar-local codex-ide-session-log--all nil
+  "Non-nil when the current log shows the session's whole fork family.")
+
+(defvar-local codex-ide-session-log--family-loaded nil
+  "Non-nil when the current log's graph holds the session's fork family.
+The all view then switches back without reading again; `g' re-reads.")
+
+(defvar-local codex-ide-session-log--thread-ids nil
+  "Thread ids the current log draws as lanes when it shows them all.")
 
 (defvar-local codex-ide-session-log--rendered-width nil
   "Message column width the current session log was rendered with.")
@@ -181,6 +201,13 @@ expands one either way."
 (define-key codex-ide-session-log-mode-map (kbd "o") #'codex-ide-session-log-visit-file)
 (define-key codex-ide-session-log-mode-map (kbd "TAB") #'codex-ide-session-log-toggle-turn)
 (define-key codex-ide-session-log-mode-map (kbd "C-c C-a") #'codex-ide-agents)
+
+(defvar codex-ide-session-log-view-map (make-sparse-keymap)
+  "Keymap of the session log's views, under `l' as in Magit.")
+
+(define-key codex-ide-session-log-view-map (kbd "l") #'codex-ide-session-log-current)
+(define-key codex-ide-session-log-view-map (kbd "a") #'codex-ide-session-log-all)
+(define-key codex-ide-session-log-mode-map (kbd "l") codex-ide-session-log-view-map)
 
 (define-derived-mode codex-ide-session-log-mode codex-ide-section-mode
   "Codex-Log"
@@ -762,26 +789,42 @@ and message together take WIDTH.  TIME is right-aligned."
                              nil t)
                  'face 'codex-ide-session-log-time))))
 
-(defun codex-ide-session-log--turn-line (graph turn width)
-  "Return the heading line for TURN in GRAPH with message WIDTH."
-  (let ((raw (codex-ide-graph-turn-raw turn))
-        (prompt (codex-ide-session-log--prompt-node graph turn)))
+(defun codex-ide-session-log--turn-line (graph row width)
+  "Return the heading line for the turn of ROW in GRAPH with message WIDTH.
+ROW is a lane row, as `codex-ide-graph-lane-rows' returns; its `:lanes'
+are drawn before the type, and its `:names', the sessions that end at the
+turn, before the prompt."
+  (let* ((turn (plist-get row :turn))
+         (raw (codex-ide-graph-turn-raw turn))
+         (prompt (codex-ide-session-log--prompt-node graph turn))
+         (names (plist-get row :names)))
     (codex-ide-session-log-format-line
      :id (codex-ide-graph-turn-id turn)
      :type ">"
      :type-face (or (codex-ide-session-log--status-face
                      (codex-ide-graph-turn-status turn))
                     'codex-ide-session-log-prompt)
-     :message (if prompt
-                  (codex-ide-session-log-item-summary prompt)
-                "(no prompt)")
+     :branch (or (plist-get row :lanes) "")
+     :message (concat
+               (when names
+                 (concat "("
+                         (mapconcat
+                          (lambda (name)
+                            (propertize name
+                                        'face 'codex-ide-session-log-session))
+                          names ", ")
+                         ") "))
+               (if prompt
+                   (codex-ide-session-log-item-summary prompt)
+                 "(no prompt)"))
      :time (codex-ide-session-log-age (or (alist-get 'startedAt raw)
                                           (alist-get 'completedAt raw)))
      :width width)))
 
-(defun codex-ide-session-log--item-line (node width last)
-  "Return the line for item NODE with message WIDTH.
-LAST non-nil means NODE ends its turn's branch."
+(defun codex-ide-session-log--item-line (node row width last)
+  "Return the line for item NODE of the turn of ROW with message WIDTH.
+LAST non-nil means NODE ends its turn's branch.  The lanes of ROW pass
+by on the left."
   (concat
    (make-string (codex-ide-session-log--indicator-width) ?\s)
    (codex-ide-session-log-format-line
@@ -789,13 +832,23 @@ LAST non-nil means NODE ends its turn's branch."
     :type (codex-ide-session-log-type-character node)
     :type-face (codex-ide-session-log-type-face node)
     :message (codex-ide-session-log-item-summary node)
-    :branch (if last "`-" "| ")
+    :branch (concat (plist-get row :body) (if last "`-" "| "))
     :width width)))
 
-(defun codex-ide-session-log--line-properties (turn-id &optional node-id)
-  "Return text properties marking a line of TURN-ID and NODE-ID."
+(defun codex-ide-session-log--graph-line (text)
+  "Return a line that only draws lanes with TEXT, under the graph column."
+  (concat (make-string (+ (codex-ide-session-log--indicator-width)
+                          codex-ide-session-log--id-width 1)
+                       ?\s)
+          (propertize text 'face 'codex-ide-session-log-branch)
+          "\n"))
+
+(defun codex-ide-session-log--line-properties (row &optional node-id)
+  "Return text properties marking a line of the turn of ROW and NODE-ID."
   (append
-   (list 'codex-ide-session-log-turn turn-id
+   (list 'codex-ide-session-log-turn
+         (codex-ide-graph-turn-id (plist-get row :turn))
+         'codex-ide-session-log-thread (plist-get row :thread)
          'codex-ide-session-log-node node-id)
    ;; Turn headings keep the section's own `help-echo'; eldoc still
    ;; describes them in the echo area.
@@ -810,13 +863,13 @@ in the graph and in the turn's detail view but get no log line."
        (not (codex-ide-session-log--reasoning-text
              (codex-ide-graph-node-raw node)))))
 
-(defun codex-ide-session-log--insert-item (node turn-id width last)
-  "Insert item NODE of TURN-ID as a line with message WIDTH.
+(defun codex-ide-session-log--insert-item (node row width last)
+  "Insert item NODE of the turn of ROW as a line with message WIDTH.
 LAST non-nil means NODE ends its turn's branch."
   (let* ((line-start (point))
          (item (codex-ide-section-insert
                 'item (codex-ide-graph-node-id node)
-                (codex-ide-session-log--item-line node width last)
+                (codex-ide-session-log--item-line node row width last)
                 #'ignore nil nil '(:interactive-heading nil))))
     ;; Items have no body to fold, so they get no fold indicator; tagging
     ;; the line still lets section navigation find them.
@@ -825,19 +878,20 @@ LAST non-nil means NODE ends its turn's branch."
      `(codex-ide-section ,item
                          rear-nonsticky (codex-ide-section)
                          ,@(codex-ide-session-log--line-properties
-                            turn-id (codex-ide-graph-node-id node))))))
+                            row (codex-ide-graph-node-id node))))))
 
-(defun codex-ide-session-log--insert-turn (graph turn width)
-  "Insert TURN of GRAPH with message WIDTH.
+(defun codex-ide-session-log--insert-turn (graph row width)
+  "Insert the turn of lane ROW in GRAPH with message WIDTH.
 The turn line shows the prompt and folds the turn's intermediate items; the
 final reply follows on its own line, visible while the turn is collapsed."
-  (let* ((turn-id (codex-ide-graph-turn-id turn))
+  (let* ((turn (plist-get row :turn))
+         (turn-id (codex-ide-graph-turn-id turn))
          (prompt (codex-ide-session-log--prompt-node graph turn))
          (reply (codex-ide-session-log--reply-node graph turn))
          (start (point)))
     (codex-ide-section-insert
      'turn turn-id
-     (codex-ide-session-log--turn-line graph turn width)
+     (codex-ide-session-log--turn-line graph row width)
      (lambda (_section)
        (let ((items (seq-remove (lambda (node)
                                   (or (memq node (list prompt reply))
@@ -846,11 +900,11 @@ final reply follows on its own line, visible while the turn is collapsed."
          (while items
            ;; Without a reply, the last item ends the branch.
            (codex-ide-session-log--insert-item
-            (car items) turn-id width (and (null (cdr items)) (null reply)))
+            (car items) row width (and (null (cdr items)) (null reply)))
            (setq items (cdr items)))))
      (not codex-ide-session-log-expand-turns))
     (when reply
-      (codex-ide-session-log--insert-item reply turn-id width t))
+      (codex-ide-session-log--insert-item reply row width t))
     ;; Item lines already carry their node; mark the turn line.
     (let ((pos start))
       (while (< pos (point))
@@ -858,7 +912,7 @@ final reply follows on its own line, visible while the turn is collapsed."
                      pos 'codex-ide-session-log-turn nil (point))))
           (unless (get-text-property pos 'codex-ide-session-log-turn)
             (add-text-properties
-             pos next (codex-ide-session-log--line-properties turn-id)))
+             pos next (codex-ide-session-log--line-properties row)))
           (setq pos next))))))
 
 (defun codex-ide-session-log--thread-title (graph thread-id)
@@ -871,13 +925,88 @@ final reply follows on its own line, visible while the turn is collapsed."
            (codex-ide--strip-emacs-context-prefix preview)))
         thread-id)))
 
+(defun codex-ide-session-log-short-name (title &optional max-width)
+  "Return a branch-style short name for a session titled TITLE.
+The name is TITLE's first words, lowercased and joined with \"-\", as many
+as fit in MAX-WIDTH, 20 by default.  A first word longer than that is cut."
+  (let* ((max-width (or max-width 20))
+         (words (split-string (downcase title) "[^[:alnum:]]+" t))
+         (name (car words)))
+    (dolist (word (cdr words))
+      (when (and name
+                 (<= (+ (string-width name) 1 (string-width word)) max-width))
+        (setq name (concat name "-" word))))
+    (truncate-string-to-width (or name "") max-width)))
+
+(defun codex-ide-session-log--short-names (graph thread-ids)
+  "Return a hash table of short names for THREAD-IDS in GRAPH.
+Names that two sessions share get a few characters of their ids, which
+are random at the end."
+  (let ((names (make-hash-table :test #'equal))
+        (counts (make-hash-table :test #'equal)))
+    (dolist (thread-id thread-ids)
+      (let* ((title (codex-ide-session-log--thread-title graph thread-id))
+             (name (codex-ide-session-log-short-name title)))
+        (when (or (equal title thread-id) (string-empty-p name))
+          (setq name (codex-ide-session-log-short-id thread-id)))
+        (puthash thread-id name names)
+        (puthash name (1+ (gethash name counts 0)) counts)))
+    (dolist (thread-id thread-ids)
+      (let ((name (gethash thread-id names)))
+        (when (> (gethash name counts) 1)
+          (puthash thread-id
+                   (format "%s-%s" name (substring thread-id
+                                                   (max 0 (- (length thread-id)
+                                                             4))))
+                   names))))
+    names))
+
+(defun codex-ide-session-log--rows ()
+  "Return the lane rows the current log draws, as `codex-ide-graph-lane-rows'.
+The current view draws its thread's history as one lane."
+  (let ((graph codex-ide-session-log--graph)
+        (thread-id codex-ide-session-log--thread-id))
+    (if (not codex-ide-session-log--all)
+        (let ((turns (codex-ide-graph-thread-history graph thread-id)))
+          (mapcar (lambda (turn)
+                    (list :turn turn :thread thread-id :lanes "* "
+                          ;; The lane ends at the last turn's `*'.
+                          :body (if (eq turn (car (last turns))) "  " "| ")))
+                  turns))
+      (let* ((names (codex-ide-session-log--short-names
+                     graph codex-ide-session-log--thread-ids))
+             (rows (codex-ide-graph-lane-rows
+                    graph codex-ide-session-log--thread-ids)))
+        (mapcar (lambda (row)
+                  (append
+                   (when-let* ((ends (plist-get row :ends)))
+                     (list :names (mapcar (lambda (thread-id)
+                                            (gethash thread-id names))
+                                          ends)))
+                   row))
+                rows)))))
+
+(defun codex-ide-session-log--summary-line (graph thread-id rows)
+  "Return the line under the title, for THREAD-ID in GRAPH drawn as ROWS."
+  (let ((turns (seq-count (lambda (row) (plist-get row :turn)) rows))
+        (sessions (length codex-ide-session-log--thread-ids)))
+    (concat
+     (format "%d turn%s · " turns (if (= turns 1) "" "s"))
+     (if codex-ide-session-log--all
+         (format "%d session%s · " sessions (if (= sessions 1) "" "s"))
+       "")
+     thread-id
+     (if-let* ((source (codex-ide-graph-thread-forked-from
+                        (codex-ide-graph-thread graph thread-id))))
+         (format " · forked from %s" source)
+       ""))))
+
 (defun codex-ide-session-log--render ()
   "Render the current session log buffer from its graph."
   (let* ((inhibit-read-only t)
          (graph codex-ide-session-log--graph)
          (thread-id codex-ide-session-log--thread-id)
-         (thread (codex-ide-graph-thread graph thread-id))
-         (turns (codex-ide-graph-thread-history graph thread-id))
+         (rows (codex-ide-session-log--rows))
          (width (codex-ide-session-log--message-width)))
     (erase-buffer)
     (codex-ide-section-reset)
@@ -885,20 +1014,16 @@ final reply follows on its own line, visible while the turn is collapsed."
     (insert (propertize (codex-ide-session-log--thread-title graph thread-id)
                         'face 'bold)
             "\n"
-            (propertize
-             (format "%d turn%s · %s%s"
-                     (length turns)
-                     (if (= (length turns) 1) "" "s")
-                     thread-id
-                     (if-let* ((source (codex-ide-graph-thread-forked-from
-                                        thread)))
-                         (format " · forked from %s" source)
-                       ""))
-             'face 'codex-ide-session-log-time)
+            (propertize (codex-ide-session-log--summary-line
+                         graph thread-id rows)
+                        'face 'codex-ide-session-log-time)
             "\n\n")
-    (if turns
-        (dolist (turn turns)
-          (codex-ide-session-log--insert-turn graph turn width))
+    (if rows
+        (dolist (row rows)
+          (if (plist-get row :turn)
+              (codex-ide-session-log--insert-turn graph row width)
+            (insert (codex-ide-session-log--graph-line
+                     (plist-get row :graph)))))
       (insert (propertize "No stored turns yet.\n"
                           'face 'codex-ide-session-log-time)))))
 
@@ -923,11 +1048,100 @@ final reply follows on its own line, visible while the turn is collapsed."
 
 ;;; Loading
 
-(defun codex-ide-session-log--read-graph (session thread-id)
-  "Return a session graph for THREAD-ID read through SESSION."
+(defun codex-ide-session-log--read-graph (session thread-id &optional graph)
+  "Return a session graph for THREAD-ID read through SESSION.
+With GRAPH, add the thread to it and return it."
   (codex-ide-graph-from-thread-read
    (codex-ide--thread-read-with-rollout-render-items
-    (codex-ide--read-thread session thread-id t))))
+    (codex-ide--read-thread session thread-id t))
+   graph))
+
+(defun codex-ide-session-log--read-fork (session thread-id graph)
+  "Add fork THREAD-ID to GRAPH, reading only its turns after its fork point.
+The turns are read newest first through SESSION until one the source in
+GRAPH already has, which is the fork point.  Return nil, adding nothing,
+when THREAD-ID is no fork of a thread in GRAPH or the fork point is not
+found."
+  (let* ((thread (alist-get 'thread (codex-ide--read-thread
+                                     session thread-id nil)))
+         (source (alist-get 'forkedFromId thread))
+         (source-ids (and source (codex-ide-graph-thread graph source)
+                          (mapcar #'codex-ide-graph-turn-id
+                                  (codex-ide-graph-thread-history
+                                   graph source))))
+         (shared (make-hash-table :test #'equal)))
+    (dolist (id source-ids)
+      (puthash id t shared))
+    (when-let* ((source-ids)
+                (turns (ignore-errors
+                         (codex-ide--list-thread-turns
+                          session thread-id
+                          :until (lambda (turn)
+                                   (gethash (alist-get 'id turn) shared)))))
+                (point (alist-get 'id (car turns)))
+                ((gethash point shared)))
+      ;; The turns before the fork point are the source's; their ids are
+      ;; enough to place the fork.
+      (codex-ide-graph-add-thread
+       graph thread
+       :turns (append (mapcar (lambda (id) `((id . ,id)))
+                              (seq-take-while (lambda (id)
+                                                (not (equal id point)))
+                                              source-ids))
+                      turns)
+       :fork-turn-id point))))
+
+(defun codex-ide-session-log-fork-family (thread-id sources)
+  "Return the fork family of THREAD-ID, each source before its forks.
+SOURCES is a list of (THREAD-ID . SOURCE-ID).  The family is the session
+THREAD-ID is forked from, recursively, and every fork of those sessions,
+recursively."
+  (let ((root thread-id)
+        (seen (list thread-id))
+        family queue source)
+    (while (and (setq source (cdr (assoc root sources)))
+                (not (member source seen)))
+      (push source seen)
+      (setq root source))
+    (setq queue (list root))
+    (while queue
+      (let ((current (pop queue)))
+        (unless (member current family)
+          (push current family)
+          (dolist (entry sources)
+            (when (equal (cdr entry) current)
+              (setq queue (append queue (list (car entry)))))))))
+    (nreverse family)))
+
+(defun codex-ide-session-log--read-family (session thread-id)
+  "Return (GRAPH . THREAD-IDS) for the fork family of THREAD-ID.
+Sessions that cannot be read, such as deleted sources, are left out;
+THREAD-ID itself must be readable."
+  (let ((graph (codex-ide-graph-create))
+        thread-ids)
+    (dolist (id (codex-ide-session-log-fork-family
+                 thread-id (codex-ide--list-fork-sources session)))
+      (condition-case err
+          (progn
+            (unless (codex-ide-session-log--read-fork session id graph)
+              (codex-ide-session-log--read-graph session id graph))
+            (push id thread-ids))
+        (error (when (equal id thread-id)
+                 (signal (car err) (cdr err))))))
+    (cons graph (nreverse thread-ids))))
+
+(defun codex-ide-session-log--load (session)
+  "Read the current log's graph through SESSION for its view."
+  (let ((thread-id codex-ide-session-log--thread-id))
+    (if codex-ide-session-log--all
+        (let ((family (codex-ide-session-log--read-family session thread-id)))
+          (setq codex-ide-session-log--graph (car family)
+                codex-ide-session-log--thread-ids (cdr family)
+                codex-ide-session-log--family-loaded t))
+      (setq codex-ide-session-log--graph
+            (codex-ide-session-log--read-graph session thread-id)
+            codex-ide-session-log--thread-ids (list thread-id)
+            codex-ide-session-log--family-loaded nil))))
 
 (defun codex-ide-session-log--request-session (thread-id directory)
   "Return a live session that can read THREAD-ID in DIRECTORY."
@@ -945,13 +1159,11 @@ final reply follows on its own line, visible while the turn is collapsed."
 
 (defun codex-ide-session-log--revert (&rest _)
   "Re-read the thread and re-render the session log, keeping view state."
-  (let ((session (codex-ide-session-log--request-session
-                  codex-ide-session-log--thread-id
-                  codex-ide-session-log--directory)))
-    (setq codex-ide-session-log--graph
-          (codex-ide-session-log--read-graph
-           session codex-ide-session-log--thread-id))
-    (codex-ide-session-log--rerender)))
+  (codex-ide-session-log--load
+   (codex-ide-session-log--request-session
+    codex-ide-session-log--thread-id
+    codex-ide-session-log--directory))
+  (codex-ide-session-log--rerender))
 
 (defun codex-ide-session-log--buffer-for-thread (thread-id)
   "Return the live session log buffer for THREAD-ID, or nil."
@@ -982,7 +1194,10 @@ thread's log buffer is reused when it exists and re-rendered from GRAPH."
       (setq default-directory directory
             codex-ide-session-log--thread-id thread-id
             codex-ide-session-log--directory directory
-            codex-ide-session-log--graph graph))
+            codex-ide-session-log--graph graph
+            codex-ide-session-log--all nil
+            codex-ide-session-log--family-loaded nil
+            codex-ide-session-log--thread-ids (list thread-id)))
     ;; Display first, so the message column fits the window it is shown in.
     (codex-ide-display-buffer buffer nil :select t)
     (with-current-buffer buffer
@@ -992,8 +1207,14 @@ thread's log buffer is reused when it exists and re-rendered from GRAPH."
     buffer))
 
 (defun codex-ide-session-log--goto-newest-turn ()
-  "Move point to the heading of the newest turn, which is listed last."
-  (when-let* ((section (car (last (codex-ide-session-log--turn-sections)))))
+  "Move point to the heading of the log's session's newest turn."
+  (when-let* ((turn (car (last (codex-ide-graph-thread-history
+                                codex-ide-session-log--graph
+                                codex-ide-session-log--thread-id))))
+              (section (seq-find (lambda (section)
+                                   (equal (codex-ide-section-value section)
+                                          (codex-ide-graph-turn-id turn)))
+                                 (codex-ide-session-log--turn-sections))))
     (goto-char (codex-ide-section-heading-start section))))
 
 (defun codex-ide-session-log--target ()
@@ -1046,10 +1267,52 @@ again."
                    'codex-ide-session-log-node)))
     (codex-ide-graph-node codex-ide-session-log--graph id)))
 
+(defun codex-ide-session-log--show-view (all)
+  "Show the current log's all view when ALL is non-nil, else its current view.
+The log is only drawn again when it shows the other view; the fork family
+is read only the first time it is shown."
+  (unless (derived-mode-p 'codex-ide-session-log-mode)
+    (user-error "Not in a session log"))
+  (unless (eq (and all t) (and codex-ide-session-log--all t))
+    (setq codex-ide-session-log--all all)
+    ;; The family's graph holds this session's history too, so only showing
+    ;; the family the first time needs reading.
+    (if (and all (not codex-ide-session-log--family-loaded))
+        (revert-buffer)
+      (codex-ide-session-log--rerender))))
+
+(defun codex-ide-session-log-current ()
+  "Show only this session's history, as one line, like `magit-log-current'."
+  (interactive)
+  (codex-ide-session-log--show-view nil))
+
+(defun codex-ide-session-log-all ()
+  "Show the session's whole fork family as lanes, like `magit-log-all'.
+Each session's lane opens below the turn it was forked at and ends at its
+last turn, where its short name is shown.  The family is read the first
+time; \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-refresh] reads it again."
+  (interactive)
+  (codex-ide-session-log--show-view t))
+
+(defun codex-ide-session-log--thread-at-point ()
+  "Return the id of the session the line at point belongs to.
+That is the session that owns the turn in the all view, and the log's
+session elsewhere."
+  (or (codex-ide-session-log--line-property 'codex-ide-session-log-thread)
+      codex-ide-session-log--thread-id))
+
+(defun codex-ide-session-log--thread-directory (thread-id)
+  "Return the working directory of THREAD-ID in the current log."
+  (or (when-let* ((thread (codex-ide-graph-thread codex-ide-session-log--graph
+                                                  thread-id))
+                  (cwd (alist-get 'cwd (codex-ide-graph-thread-raw thread))))
+        (and (stringp cwd) (file-name-as-directory cwd)))
+      codex-ide-session-log--directory))
+
 (defun codex-ide-session-log--turns ()
-  "Return the turns the current log shows, in order."
+  "Return the history of the session at point, in order."
   (codex-ide-graph-thread-history codex-ide-session-log--graph
-                                  codex-ide-session-log--thread-id))
+                                  (codex-ide-session-log--thread-at-point)))
 
 (defun codex-ide-session-log--turn-at-point ()
   "Return the turn record at point, or nil."
@@ -1076,9 +1339,10 @@ Resume the session first when it is not open."
                    (user-error "No turn at point")))
          (turn-id (codex-ide-graph-turn-id turn))
          (node (codex-ide-session-log--node-at-point))
+         (thread-id (codex-ide-session-log--thread-at-point))
          (session (codex-ide--show-or-resume-thread
-                   codex-ide-session-log--thread-id
-                   codex-ide-session-log--directory))
+                   thread-id
+                   (codex-ide-session-log--thread-directory thread-id)))
          (buffer (codex-ide-session-buffer session))
          (item-position
           (and node
@@ -1127,8 +1391,8 @@ starts instead."
                    (user-error "No turn at point")))
          (previous (codex-ide-session-log--previous
                     turn (codex-ide-session-log--turns)))
-         (thread-id codex-ide-session-log--thread-id)
-         (directory codex-ide-session-log--directory)
+         (thread-id (codex-ide-session-log--thread-at-point))
+         (directory (codex-ide-session-log--thread-directory thread-id))
          (prompt (codex-ide-session-log--prompt-node
                   codex-ide-session-log--graph turn))
          (text (and prompt (codex-ide-session-log--message-text prompt))))
@@ -1625,6 +1889,8 @@ Update the detail window when visible."
     (codex-ide-session-log-next-turn "next turn")
     (codex-ide-session-log-previous-turn "previous turn"))
    ("Session"
+    (codex-ide-session-log-current "show this session")
+    (codex-ide-session-log-all "show all forks")
     (codex-ide-session-log-refresh "refresh")
     (codex-ide-agents "agents list"))))
 

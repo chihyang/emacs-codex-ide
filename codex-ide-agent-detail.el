@@ -7,12 +7,15 @@
 ;;; Commentary:
 
 ;; A focused detail view for sessions selected from `codex-ide-agents'.  The
-;; view reads current thread metadata and exposes parent and direct subagent
-;; relationships as navigable buttons.
+;; view reads current thread metadata and exposes parent, direct subagent,
+;; fork source, and direct fork relationships as navigable buttons.  A
+;; subagent's parent spawned it; a fork copies its source's history up to a
+;; turn and goes its own way.
 
 ;;; Code:
 
 (require 'button)
+(require 'cl-lib)
 (require 'subr-x)
 (require 'codex-ide)
 (require 'codex-ide-section)
@@ -33,6 +36,12 @@
 
 (defvar-local codex-ide-agent-detail--children nil
   "Direct child thread metadata for the current thread.")
+
+(defvar-local codex-ide-agent-detail--fork-source nil
+  "Metadata of the thread the current thread was forked from, if any.")
+
+(defvar-local codex-ide-agent-detail--forks nil
+  "Metadata of the threads forked directly from the current thread.")
 
 (defvar-local codex-ide-agent-detail--seed-thread nil
   "List metadata used until the first detail read completes.")
@@ -201,32 +210,47 @@ Links to related threads use it, one per line."
      (funcall field "Git Commit" (alist-get 'sha git-info))
      (funcall field "Git Repository" (alist-get 'repositoryUrl git-info)))))
 
+(defun codex-ide-agent-detail--thread-line (thread &optional note)
+  "Return THREAD's button, then NOTE and its status, dimmed, on one line."
+  (concat
+   (codex-ide-agent-detail--thread-button thread)
+   (when note
+     (propertize (format "  %s" note) 'face 'shadow))
+   (propertize
+    (format "  %s"
+            (codex-ide-renderer-status-label
+             (codex-ide-agent-detail--status thread)))
+    'face 'codex-ide-session-list-status-face)))
+
 (defun codex-ide-agent-detail--relationship-fields ()
-  "Return the parent and direct subagents of the current thread, as fields.
-Each related thread is a button that shows it in this buffer."
-  (let ((none (propertize "None" 'face 'shadow)))
-    (list
-     (cons "Parent"
-           (if codex-ide-agent-detail--parent
-               (codex-ide-agent-detail--thread-button
-                codex-ide-agent-detail--parent)
-             none))
-     (cons "Subagents"
-           (if codex-ide-agent-detail--children
-               (mapconcat
-                (lambda (child)
-                  (concat
-                   (codex-ide-agent-detail--thread-button child)
-                   (when-let* ((role (alist-get 'agentRole child)))
-                     (propertize (format "  %s" role) 'face 'shadow))
-                   (propertize
-                    (format "  %s"
-                            (codex-ide-renderer-status-label
-                             (codex-ide-agent-detail--status child)))
-                    'face 'codex-ide-session-list-status-face)))
-                codex-ide-agent-detail--children
-                "\n")
-             none)))))
+  "Return the current thread's related threads, as fields.
+They are its parent and direct subagents, and the thread it was forked
+from and its direct forks.  Each related thread is a button that shows it
+in this buffer."
+  (let ((none (propertize "None" 'face 'shadow))
+        (directory (alist-get 'cwd codex-ide-agent-detail--thread)))
+    (cl-flet ((one (thread)
+                (if thread (codex-ide-agent-detail--thread-button thread) none))
+              (many (threads note)
+                (if threads
+                    (mapconcat (lambda (thread)
+                                 (codex-ide-agent-detail--thread-line
+                                  thread (funcall note thread)))
+                               threads "\n")
+                  none)))
+      (list
+       (cons "Parent" (one codex-ide-agent-detail--parent))
+       (cons "Subagents"
+             (many codex-ide-agent-detail--children
+                   (lambda (child) (alist-get 'agentRole child))))
+       (cons "Forked From" (one codex-ide-agent-detail--fork-source))
+       ;; A fork made with /cd runs elsewhere, so its directory is shown.
+       (cons "Forks"
+             (many codex-ide-agent-detail--forks
+                   (lambda (fork)
+                     (when-let* ((cwd (alist-get 'cwd fork))
+                                 ((not (equal cwd directory))))
+                       (abbreviate-file-name cwd)))))))))
 
 (defun codex-ide-agent-detail--render ()
   "Render the current agent detail state.
@@ -295,7 +319,8 @@ foldable Overview, Relationships, and Preview sections."
                              codex-ide-agent-detail--thread-id))
                  codex-ide-agent-detail--seed-thread
                (signal (car err) (cdr err))))))
-         (parent-id (alist-get 'parentThreadId thread)))
+         (parent-id (alist-get 'parentThreadId thread))
+         (source-id (alist-get 'forkedFromId thread)))
     (setq codex-ide-agent-detail--thread thread
           codex-ide-agent-detail--parent
           (and (stringp parent-id)
@@ -303,6 +328,14 @@ foldable Overview, Relationships, and Preview sections."
                (codex-ide-agent-detail--read-thread session parent-id))
           codex-ide-agent-detail--children
           (codex-ide--list-child-threads session (alist-get 'id thread))
+          ;; The source may be archived or deleted; the page still shows.
+          codex-ide-agent-detail--fork-source
+          (and (stringp source-id)
+               (not (string-empty-p source-id))
+               (ignore-errors
+                 (codex-ide-agent-detail--read-thread session source-id)))
+          codex-ide-agent-detail--forks
+          (codex-ide--list-fork-threads session (alist-get 'id thread))
           codex-ide-agent-detail--seed-thread nil)
     (when-let* ((directory (alist-get 'cwd thread)))
       (setq default-directory (file-name-as-directory directory)))))

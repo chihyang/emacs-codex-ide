@@ -555,15 +555,18 @@
     (goto-char (point-min))
     (should (looking-at "Fix the refresh race"))
     (should (search-forward "2 turns" nil t))
-    ;; A turn is one line: short id, ">", its prompt, and its age.
+    ;; A turn is one line: short id, the session's lane, ">", its prompt,
+    ;; and its age.
     (codex-ide-session-log-test--goto "> Fix the refresh race")
-    (should (looking-at "turn1   > Fix the refresh race +[0-9]+ years?$"))
+    (should (looking-at "turn1   \\* > Fix the refresh race +[0-9]+ years?$"))
     (should (eq (get-text-property (+ (point) 8) 'face)
+                'codex-ide-session-log-branch))
+    (should (eq (get-text-property (+ (point) 10) 'face)
                 'codex-ide-session-log-prompt))
     (codex-ide-session-log-test--goto "> Run the full suite")
-    (should (looking-at "turn2   > Run the full suite +$"))
+    (should (looking-at "turn2   \\* > Run the full suite +$"))
     ;; A failed turn marks its type column.
-    (should (eq (get-text-property (+ (point) 8) 'face)
+    (should (eq (get-text-property (+ (point) 10) 'face)
                 'codex-ide-session-log-failure))
     ;; Every line has the same width.
     (should (= (- (line-end-position) (line-beginning-position))
@@ -620,16 +623,18 @@
                   (split-string (buffer-substring-no-properties
                                  (point-min) (point-max))
                                 "\n"))))
-      ;; Items hang off the turn's "|", with no arm, as in git's graph; the
-      ;; reply, or the last item of a turn without one, ends the branch
-      ;; with "`-".
+      ;; Right of the session's lane, items hang off the turn's "|", with
+      ;; no arm, as in git's graph; the reply, or the last item of a turn
+      ;; without one, ends the branch with "`-".  The lane itself ends at
+      ;; the last turn's "*".
       (should (equal (mapcar (lambda (line)
-                               (and (string-match "\\(\\(?:| \\|`-\\).\\) \\(\\S-+\\)"
-                                                  line)
+                               (and (string-match
+                                     "\\S-+ +\\([| ] \\(?:| \\|`-\\).\\) \\(\\S-+\\)"
+                                     line)
                                     (concat (match-string 1 line) " "
                                             (match-string 2 line))))
                              lines)
-                     '("| $ make" "| + a.el" "`-< Fixed" "`-$ make"))))))
+                     '("| | $ make" "| | + a.el" "| `-< Fixed" "  `-$ make"))))))
 
 (ert-deftest codex-ide-session-log-faces-columns-like-magit-log ()
   (codex-ide-session-log-test--with-log
@@ -699,35 +704,199 @@
 
 (ert-deftest codex-ide-session-log-starts-on-newest-turn ()
   (codex-ide-session-log-test--with-log
-    (should (looking-at "turn2   > Run the full suite"))
+    (should (looking-at "turn2   \\* > Run the full suite"))
     (should (equal (codex-ide-section-value
                     (car (last codex-ide-section--root-sections)))
                    "turn-2"))))
+
+(ert-deftest codex-ide-session-log-makes-branch-style-short-names ()
+  (should (equal (codex-ide-session-log-short-name
+                  "Fix the refresh race in agents list")
+                 "fix-the-refresh-race"))
+  (should (equal (codex-ide-session-log-short-name "Use a timer, instead!")
+                 "use-a-timer-instead"))
+  ;; A first word longer than the name is cut.
+  (should (equal (codex-ide-session-log-short-name
+                  "Supercalifragilisticexpialidocious" 10)
+                 "supercalif")))
+
+(ert-deftest codex-ide-session-log-finds-whole-fork-family ()
+  ;; t3 forks t2, which forks t1; t4 forks t1; t9 is unrelated.
+  (let ((sources '(("t2" . "t1") ("t3" . "t2") ("t4" . "t1") ("t8" . "t9"))))
+    (dolist (start '("t1" "t2" "t3" "t4"))
+      (should (equal (codex-ide-session-log-fork-family start sources)
+                     '("t1" "t2" "t4" "t3"))))
+    (should (equal (codex-ide-session-log-fork-family "t5" sources) '("t5")))
+    ;; A cycle in bad data does not loop.
+    (should (equal (codex-ide-session-log-fork-family
+                    "a" '(("a" . "b") ("b" . "a")))
+                   '("b" "a")))))
+
+(ert-deftest codex-ide-session-log-reads-forks-after-fork-point ()
+  (let ((graph (codex-ide-session-log-test--graph))
+        (listed nil))
+    (cl-letf (((symbol-function 'codex-ide--read-thread)
+               (lambda (_session thread-id &optional include-turns)
+                 (should-not include-turns)
+                 `((thread (id . ,thread-id) (name . "Retry")
+                           (forkedFromId . "t1")))))
+              ((symbol-function 'codex-ide--list-thread-turns)
+               (lambda (_session thread-id &rest args)
+                 (setq listed thread-id)
+                 ;; Newest first: the fork's own turn, then the fork point.
+                 (let ((until (plist-get args :until))
+                       (turns nil))
+                   (catch 'done
+                     (dolist (turn '(((id . "turn-3")
+                                      (items ((id . "u3")
+                                              (type . "userMessage")
+                                              (text . "Retry"))))
+                                     ((id . "turn-1") (items))
+                                     ((id . "turn-0") (items))))
+                       (push turn turns)
+                       (when (funcall until turn)
+                         (throw 'done nil))))
+                   turns))))
+      (should (codex-ide-session-log--read-fork 'session "t2" graph))
+      (should (equal listed "t2"))
+      (let ((fork (codex-ide-graph-thread graph "t2")))
+        (should (equal (codex-ide-graph-thread-fork-point fork)
+                       '("turn-1" . recorded)))
+        (should (equal (mapcar #'codex-ide-graph-turn-id
+                               (codex-ide-graph-thread-turns fork))
+                       '("turn-3")))
+        (should (equal (mapcar #'codex-ide-graph-turn-id
+                               (codex-ide-graph-thread-history graph "t2"))
+                       '("turn-1" "turn-3")))))
+    ;; Without its source in the graph, a fork is left to a full read.
+    (cl-letf (((symbol-function 'codex-ide--read-thread)
+               (lambda (&rest _) '((thread (id . "t9") (forkedFromId . "t8")))))
+              ((symbol-function 'codex-ide--list-thread-turns)
+               (lambda (&rest _) (error "Should not list turns"))))
+      (should-not (codex-ide-session-log--read-fork 'session "t9" graph))
+      (should-not (codex-ide-graph-thread graph "t9")))))
+
+(defun codex-ide-session-log-test--family-graph ()
+  "Return a graph of the test thread t1 and a fork of its first turn, t2."
+  (let ((graph (codex-ide-session-log-test--graph)))
+    (codex-ide-graph-from-thread-read
+     '((thread
+        (id . "t2")
+        (name . "Use a timer instead")
+        (forkedFromId . "t1")
+        (cwd . "/tmp/other/")
+        (turns
+         ((id . "turn-1") (items))
+         ((id . "turn-3")
+          (status . "completed")
+          (startedAt . 1700000100)
+          (items
+           ((id . "u3") (type . "userMessage") (text . "Use a timer"))
+           ((id . "a3") (type . "agentMessage") (text . "Done.")))))))
+     graph)))
+
+(ert-deftest codex-ide-session-log-shows-all-forks-as-lanes ()
+  (codex-ide-session-log-test--with-log
+    (cl-letf (((symbol-function 'codex-ide-session-log--request-session)
+               (lambda (&rest _) 'fake-session))
+              ((symbol-function 'codex-ide-session-log--read-family)
+               (lambda (_session thread-id)
+                 (should (equal thread-id "t1"))
+                 (cons (codex-ide-session-log-test--family-graph)
+                       '("t1" "t2")))))
+      (codex-ide-session-log-all)
+      (should (string-match-p "2 sessions" (buffer-string)))
+      (codex-ide-session-log-test--goto "> Fix the refresh race")
+      (should (looking-at "turn1   \\* > Fix the refresh race"))
+      (codex-ide-session-log-test--goto "|\\")
+      (should (looking-at " +|\\\\$"))
+      ;; The fork's lane ends at its only turn, which names the session.
+      (codex-ide-session-log-test--goto "Use a timer")
+      (should (looking-at "turn3   | \\* > (use-a-timer-instead) Use a timer"))
+      (should (equal (codex-ide-session-log--thread-at-point) "t2"))
+      (should (equal (codex-ide-session-log--thread-directory "t2")
+                     "/tmp/other/"))
+      (should (equal (codex-ide-session-log--turn-at-point)
+                     (codex-ide-graph-turn codex-ide-session-log--graph
+                                           "t2" "turn-3")))
+      (codex-ide-session-log-test--goto "Run the full suite")
+      (should (looking-at "turn2   \\* > (fix-the-refresh-race) Run"))
+      (should (equal (codex-ide-session-log--thread-at-point) "t1"))
+      ;; The current view drops lanes and names again, keeping the graph.
+      (codex-ide-session-log-current)
+      (should-not (string-match-p "use-a-timer\\|(fix-the\\||\\\\"
+                                  (buffer-string)))
+      (codex-ide-session-log-test--goto "> Run the full suite")
+      (should (looking-at "turn2   \\* > Run the full suite")))))
+
+(ert-deftest codex-ide-session-log-switches-views-without-rereading ()
+  (codex-ide-session-log-test--with-log
+    (let ((reads 0))
+      (cl-letf (((symbol-function 'codex-ide-session-log--request-session)
+                 (lambda (&rest _) 'fake-session))
+                ((symbol-function 'codex-ide-session-log--read-family)
+                 (lambda (_session _thread-id)
+                   (setq reads (1+ reads))
+                   (cons (codex-ide-session-log-test--family-graph)
+                         '("t1" "t2")))))
+        (codex-ide-session-log-all)
+        (codex-ide-session-log-all)
+        (should (= reads 1))
+        (codex-ide-session-log-current)
+        (should-not (string-match-p "2 sessions" (buffer-string)))
+        ;; Back to all: the family is still loaded.
+        (codex-ide-session-log-all)
+        (should (= reads 1))
+        (should (string-match-p "2 sessions" (buffer-string)))
+        ;; g reads it again.
+        (codex-ide-session-log-refresh)
+        (should (= reads 2))))))
+
+(ert-deftest codex-ide-session-log-draws-lone-lane ()
+  ;; A family whose only fork has no turns of its own has one lane, which
+  ;; is still drawn, as in the current view.
+  (codex-ide-session-log-test--with-log
+    (cl-letf (((symbol-function 'codex-ide-session-log--request-session)
+               (lambda (&rest _) 'fake-session))
+              ((symbol-function 'codex-ide-session-log--read-family)
+               (lambda (_session _thread-id)
+                 (cons (codex-ide-graph-from-thread-read
+                        '((thread (id . "t2") (name . "Retry")
+                                  (forkedFromId . "t1")
+                                  (turns ((id . "turn-1") (items)))))
+                        (codex-ide-session-log-test--graph))
+                       '("t1" "t2")))))
+      (codex-ide-session-log-all)
+      (codex-ide-session-log-test--goto "> (retry)")
+      (should (looking-at (regexp-quote "turn1   * > (retry) Fix the refresh race")))
+      (codex-ide-session-log-test--goto "Run the full suite")
+      (should (looking-at (regexp-quote "turn2   * > (fix-the-refresh-race) Run")))
+      (should (string-match-p "^ *c1 +| | \\$ make test" (buffer-string))))))
 
 (ert-deftest codex-ide-session-log-folds-and-navigates ()
   ;; Buffer order: turn-1 and its reply, then turn-2 (no reply).
   (codex-ide-session-log-test--with-log
     (goto-char (point-min))
     (codex-ide-session-log-next)
-    (should (looking-at "turn1   > Fix the refresh race"))
+    (should (looking-at "turn1   \\* > Fix the refresh race"))
     ;; Collapsed: n visits the prompt, then the reply, skipping the items.
     (codex-ide-session-log-next)
-    (should (looking-at " *a1 +`-< Fixed the race"))
+    (should (looking-at " *a1 +| `-< Fixed the race"))
     (codex-ide-session-log-next)
-    (should (looking-at "turn2   > Run the full suite"))
+    (should (looking-at "turn2   \\* > Run the full suite"))
     (codex-ide-session-log-previous)
-    (should (looking-at " *a1 +`-< Fixed the race"))
+    (should (looking-at " *a1 +| `-< Fixed the race"))
     ;; TAB on the reply line expands its turn.
     (codex-ide-session-log-toggle-turn)
-    (should (looking-at "turn1   > Fix the refresh race"))
+    (should (looking-at "turn1   \\* > Fix the refresh race"))
     (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
     ;; Expanded: n visits every item in order, ending at the reply.
     (codex-ide-session-log-next)
-    (should (looking-at " *c1 +| \\$ make test"))
+    (should (looking-at " *c1 +| | \\$ make test"))
     (codex-ide-session-log-next)
-    (should (looking-at " *f1 +| \\+ a.el"))
+    (should (looking-at " *f1 +| | \\+ a.el"))
     (codex-ide-session-log-next)
-    (should (looking-at " *a1 +`-< Fixed the race"))
+    (should (looking-at " *a1 +| `-< Fixed the race"))
     ;; TAB on an item collapses its turn.
     (codex-ide-session-log-test--goto "| $ make test")
     (codex-ide-session-log-toggle-turn)
@@ -735,18 +904,18 @@
     ;; M-n and M-p move between turns from any line of a turn.
     (codex-ide-session-log-test--goto "`-< Fixed the race")
     (codex-ide-session-log-next-turn)
-    (should (looking-at "turn2   > Run the full suite"))
+    (should (looking-at "turn2   \\* > Run the full suite"))
     (should-error (codex-ide-session-log-next-turn) :type 'user-error)
     (codex-ide-session-log-previous-turn)
-    (should (looking-at "turn1   > Fix the refresh race"))
+    (should (looking-at "turn1   \\* > Fix the refresh race"))
     (codex-ide-session-log-test--goto "`-< Fixed the race")
     (codex-ide-session-log-previous-turn)
-    (should (looking-at "turn1   > Fix the refresh race"))
+    (should (looking-at "turn1   \\* > Fix the refresh race"))
     (should-error (codex-ide-session-log-previous-turn) :type 'user-error)
     ;; From the header, M-n goes to the first turn.
     (goto-char (point-min))
     (codex-ide-session-log-next-turn)
-    (should (looking-at "turn1   > Fix the refresh race"))))
+    (should (looking-at "turn1   \\* > Fix the refresh race"))))
 
 (ert-deftest codex-ide-session-log-shows-entries ()
   (codex-ide-session-log-test--with-log
@@ -883,7 +1052,7 @@
         (should (= reads 1))
         (should (codex-ide-session-log-test--line-visible-p "| $ make test"))
         (should-not (codex-ide-session-log-test--line-visible-p "`-$ make all"))
-        (should (looking-at " *c1 +| \\$ make test"))))))
+        (should (looking-at " *c1 +| | \\$ make test"))))))
 
 (ert-deftest codex-ide-session-log-renders-empty-thread ()
   (let ((buffer (codex-ide-session-log-show-thread
