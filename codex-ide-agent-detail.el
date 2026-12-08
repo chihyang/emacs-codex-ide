@@ -48,6 +48,9 @@
             #'codex-ide-agent-detail-refresh)
 (define-key codex-ide-agent-detail-mode-map (kbd "o")
             #'codex-ide-agent-detail-open-session)
+;; As in the agents list.
+(define-key codex-ide-agent-detail-mode-map (kbd "l")
+            #'codex-ide-agent-detail-session-log)
 (define-key codex-ide-agent-detail-mode-map (kbd "^")
             #'codex-ide-agent-detail-parent)
 
@@ -232,6 +235,12 @@ foldable Overview, Relationships, and Preview sections."
         'follow-link t
         'help-echo "Display or resume this Codex session"
         'action (lambda (_button) (codex-ide-agent-detail-open-session)))
+       (insert "  ")
+       (insert-text-button
+        "Open log"
+        'follow-link t
+        'help-echo "Show this session's log"
+        'action (lambda (_button) (codex-ide-agent-detail-session-log)))
        (insert "    "
                (propertize (substitute-command-keys
                             "\\<codex-ide-agent-detail-mode-map>\\[codex-ide-help] commands")
@@ -306,6 +315,21 @@ foldable Overview, Relationships, and Preview sections."
     (codex-ide--prepare-session-operations)
     (codex-ide--show-or-resume-thread thread-id directory)))
 
+(declare-function codex-ide-session-log-open "codex-ide-session-log"
+                  (thread-id directory))
+
+(defun codex-ide-agent-detail-session-log ()
+  "Show the session log of the Codex session described by this detail view."
+  (interactive)
+  (let ((thread-id (alist-get 'id codex-ide-agent-detail--thread))
+        (directory (alist-get 'cwd codex-ide-agent-detail--thread)))
+    (unless (and (stringp thread-id) (stringp directory))
+      (user-error "This Codex session has no thread or directory to log"))
+    ;; Loaded here: the log pulls in the transcript code, which the detail
+    ;; page does not otherwise need.
+    (require 'codex-ide-session-log)
+    (codex-ide-session-log-open thread-id directory)))
+
 (defun codex-ide-agent-detail-show (thread query-directory)
   "Show detail for THREAD using a query connection in QUERY-DIRECTORY."
   (let ((thread-id (alist-get 'id thread)))
@@ -328,6 +352,7 @@ foldable Overview, Relationships, and Preview sections."
  'codex-ide-agent-detail-mode
  '(("Agent"
     (codex-ide-agent-detail-open-session "open session")
+    (codex-ide-agent-detail-session-log "session log")
     (codex-ide-agent-detail-parent "parent agent")
     (codex-ide-agent-detail-refresh "refresh"))))
 

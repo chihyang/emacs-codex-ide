@@ -1021,11 +1021,17 @@ session on the current row.  A log that is already open is shown as it is,
 without reading the session again; \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-refresh] in the log refreshes it."
   (interactive)
   (let ((target (codex-ide-session-log--target)))
-    (if-let* ((buffer (codex-ide-session-log--buffer-for-thread (car target))))
-        (progn
-          (codex-ide-display-buffer buffer nil :select t)
-          buffer)
-      (codex-ide-session-log-show-thread (car target) (cdr target)))))
+    (codex-ide-session-log-open (car target) (cdr target))))
+
+(defun codex-ide-session-log-open (thread-id directory)
+  "Show the log of THREAD-ID in DIRECTORY and return its buffer.
+A log that is already open is shown as it is, without reading the session
+again."
+  (if-let* ((buffer (codex-ide-session-log--buffer-for-thread thread-id)))
+      (progn
+        (codex-ide-display-buffer buffer nil :select t)
+        buffer)
+    (codex-ide-session-log-show-thread thread-id directory)))
 
 ;;; Commands
 

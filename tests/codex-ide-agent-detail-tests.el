@@ -136,6 +136,27 @@
         (codex-ide-agent-detail-open-session))
     (should (equal opened '("open-me" . "/tmp/project"))))))
 
+(ert-deftest codex-ide-agent-detail-opens-session-log ()
+  (let ((thread (codex-ide-agent-detail-test--thread "log-me" "Log task"))
+        opened)
+    (with-temp-buffer
+      (codex-ide-agent-detail-mode)
+      (setq-local codex-ide-agent-detail--thread thread)
+      (cl-letf (((symbol-function 'codex-ide-session-log-open)
+                 (lambda (thread-id directory)
+                   (push (cons thread-id directory) opened))))
+        ;; As in the agents list, l opens the log ...
+        (should (eq (key-binding (kbd "l"))
+                    #'codex-ide-agent-detail-session-log))
+        (codex-ide-agent-detail-session-log)
+        ;; ... and so does the button next to "Open session".
+        (codex-ide-agent-detail--render)
+        (goto-char (point-min))
+        (search-forward "Open log")
+        (push-button (match-beginning 0))))
+    (should (equal opened '(("log-me" . "/tmp/project")
+                            ("log-me" . "/tmp/project"))))))
+
 (provide 'codex-ide-agent-detail-tests)
 
 ;;; codex-ide-agent-detail-tests.el ends here

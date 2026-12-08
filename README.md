@@ -224,7 +224,8 @@ that apply, as in `describe-package`, and `g` reloads it;
 after any plugin operation an open view shows the new state.
 In the agents list, `RET` opens or resumes a session, `i` opens its detail view
 (foldable Overview, Relationships, and Preview sections, with parent and
-subagents as links), `l` opens its session log,
+subagents as links; `o` there opens the session and `l` its log, as do the
+buttons at the top), `l` opens its session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
 generic marks, or the current row when none exist. A fork copies the complete
