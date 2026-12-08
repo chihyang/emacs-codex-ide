@@ -34,6 +34,7 @@
 (require 'codex-ide-shell-command)
 (require 'codex-ide-slash-command)
 (require 'imenu)
+(require 'codex-ide-help)
 
 (autoload 'codex-ide-session-diff-transcript-point-changed
   "codex-ide-diff-view" nil nil)
@@ -773,6 +774,35 @@ adds these bindings:
             #'codex-ide-session-mode--notify-diff-point-changed
             nil
             t))
+
+;;; Command menu
+
+(define-key codex-ide-session-mode-map (kbd "C-c ?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-session-mode
+ '(("Prompt"
+    (codex-ide-submit "send")
+    (codex-ide-interrupt "interrupt turn")
+    (codex-ide-previous-prompt-history "previous prompt")
+    (codex-ide-next-prompt-history "next prompt")
+    (codex-ide-session-mode-read-path-mention-or-insert-at "mention buffer or file")
+    (codex-ide-session-mode-read-skill-mention-or-insert-dollar "mention skill")
+    (codex-ide-session-mode-read-slash-command-or-insert-slash "slash command")
+    (codex-ide-session-mode-read-shell-command-or-insert-bang "shell command")
+    (codex-ide-session-mode-edit-path-mention "edit mention")
+    (codex-ide-session-mode-remove-path-mention "remove mention"))
+   ("Move"
+    (codex-ide-session-mode-nav-forward "next item")
+    (codex-ide-session-mode-nav-backward "previous item")
+    (codex-ide-next-prompt-line "next prompt")
+    (codex-ide-previous-prompt-line "previous prompt"))
+   ("Session"
+    (codex-ide-session-log "session log")
+    (codex-ide-session-diff-open "turn diff")
+    (codex-ide-agents "agents list")
+    (codex-ide-session-transcript-toggle-detail-level "detail level")
+    (codex-ide-apply-config-preset "config preset"))))
 
 (provide 'codex-ide-session-mode)
 

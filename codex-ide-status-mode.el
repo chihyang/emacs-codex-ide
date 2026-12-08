@@ -14,6 +14,7 @@
 (require 'codex-ide-renderer)
 (require 'codex-ide-section)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 (defvar codex-ide-display-buffer-pop-up-action)
 (defvar codex-ide--display-buffer-other-window-pop-up-action)
@@ -1150,6 +1151,19 @@ When IS-REFRESH is non-nil, existing buffer content will be erased/reset."
       (setq-local codex-ide-status-mode--directory directory)
       (codex-ide-status-mode--render-buffer directory :is-refresh t))
     (pop-to-buffer buffer)))
+
+;;; Command menu
+
+(codex-ide-help-define
+ 'codex-ide-status-mode
+ '(("Sessions"
+    (codex-ide-status-mode-display-session-at-point "open")
+    (codex-ide-status-mode-display-session-at-point-other-window
+     "open in other window")
+    (codex-ide "new session")
+    (codex-ide-status-mode-kill-buffer-at-point "kill buffer")
+    (codex-ide-status-mode-delete-thing-at-point "delete")
+    (codex-ide-status-mode-refresh "refresh"))))
 
 (provide 'codex-ide-status-mode)
 

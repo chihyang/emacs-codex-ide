@@ -48,6 +48,7 @@
 (require 'codex-ide-utils)
 (require 'codex-ide-window)
 (require 'diff-mode)
+(require 'codex-ide-help)
 
 ;; The agents list opens logs, so it is loaded on demand rather than required.
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
@@ -1597,6 +1598,36 @@ Update the detail window when visible."
                    'codex-ide-session-log-toggle-turn
                    'codex-ide-section-toggle-all
                    'codex-ide-session-log-refresh)
+
+;;; Command menu
+
+(codex-ide-help-define
+ 'codex-ide-session-log-mode
+ '(("Entry"
+    (codex-ide-session-log-visit "visit in transcript")
+    (codex-ide-session-log-show-or-scroll-up "show details")
+    (codex-ide-session-log-show-or-scroll-down "scroll details back")
+    (codex-ide-session-log-copy "copy")
+    (codex-ide-session-log-diff "diff")
+    (codex-ide-session-log-visit-file "open changed file"))
+   ("Turn"
+    (codex-ide-session-log-fork "fork before it")
+    (codex-ide-session-log-toggle-turn "fold"))
+   ("Move"
+    (codex-ide-session-log-next "next entry")
+    (codex-ide-session-log-previous "previous entry")
+    (codex-ide-session-log-next-turn "next turn")
+    (codex-ide-session-log-previous-turn "previous turn"))
+   ("Session"
+    (codex-ide-session-log-refresh "refresh")
+    (codex-ide-agents "agents list"))))
+
+(define-key codex-ide-session-log-detail-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-session-log-detail-mode
+ '(("Page"
+    (codex-ide-session-log-detail-visit "visit file or link, or fold"))))
 
 (provide 'codex-ide-session-log)
 

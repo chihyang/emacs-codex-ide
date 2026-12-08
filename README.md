@@ -101,6 +101,21 @@ Use `M-x codex-ide-menu` as the main entry point. It opens a transient menu for 
 
 ![The main menu is the recommended starting point for everyday Codex IDE commands.](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/codex-ide-menu.png)
 
+### Commands in each buffer: `?`
+
+Every Codex buffer lists its own commands in a transient menu, grouped and
+described, as `?` does in Magit: press `?` in lists, logs, diffs, and detail
+pages, and `C-c ?` in session and loop buffers, where `?` is typed text.
+Typing a key in the menu runs its command.  The menu shows the keys that
+work in that buffer, including your own bindings, and leaves out commands
+with no key.  The first time you open each kind of buffer, the echo area
+says which key opens the menu; set `codex-ide-help-show-hint` to nil to
+turn that off.
+
+In detail pages, such as a log entry or an agent, `RET` on a section's
+heading folds it, as on an ibuffer filter group, unless the heading names
+a file to visit.
+
 ### `codex-ide-session-mode`
 
 `codex-ide-session-mode` is the buffer interface to Codex. It renders the conversation transcript, keeps the active prompt editable in-place, streams assistant output, turns file references into links, and handles interruption or approval flows from inside Emacs.

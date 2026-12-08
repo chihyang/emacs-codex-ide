@@ -25,6 +25,7 @@
 (require 'subr-x)
 (require 'codex-ide-core)
 (require 'codex-ide-errors)
+(require 'codex-ide-help)
 
 (defvar codex-ide-logging-enabled)
 (defvar codex-ide-log-max-lines)
@@ -144,6 +145,12 @@
         (when (buffer-live-p buffer)
           (let ((kill-buffer-query-functions nil))
             (kill-buffer buffer)))))))
+
+;;; Command menu
+
+(define-key codex-ide-log-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define 'codex-ide-log-mode nil)
 
 (provide 'codex-ide-log)
 

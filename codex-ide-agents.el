@@ -16,6 +16,7 @@
 (require 'codex-ide)
 (require 'codex-ide-agent-detail)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 ;;;###autoload
 (defcustom codex-ide-agents-auto-refresh-interval 5
@@ -1062,6 +1063,39 @@ Mnemonic marks are not selected by this command."
              (setq-local default-directory directory)
              (setq-local codex-ide-agents--query-directory directory)))))
     (pop-to-buffer buffer)))
+
+;;; Command menu
+
+(codex-ide-help-define
+ 'codex-ide-agents-mode
+ '(("Open"
+    (codex-ide-agents-detail "details")
+    (codex-ide-session-log "session log")
+    (codex-ide-agents-create "new session")
+    (codex-ide-agents-toggle-auto-refresh "auto refresh"))
+   ("Mark"
+    (codex-ide-agents-mark "mark")
+    (codex-ide-agents-mark-close "mark to close")
+    (codex-ide-agents-mark-archive "mark to archive")
+    (codex-ide-agents-mark-unarchive "mark to unarchive")
+    (codex-ide-agents-mark-fork "mark to fork")
+    (codex-ide-agents-mark-delete "mark to delete")
+    (codex-ide-agents-unmark "unmark")
+    (codex-ide-agents-unmark-all "unmark all")
+    (codex-ide-agents-execute-marks "act on marks"))
+   ("Act now"
+    (codex-ide-agents-rename "rename")
+    (codex-ide-agents-fork "fork")
+    (codex-ide-agents-close "close")
+    (codex-ide-agents-archive "archive")
+    (codex-ide-agents-unarchive "unarchive")
+    (codex-ide-agents-delete "delete"))
+   ("Mark by"
+    (codex-ide-agents-mark-by-title "title")
+    (codex-ide-agents-mark-by-status "status")
+    (codex-ide-agents-mark-by-directory "directory")
+    (codex-ide-agents-mark-by-updated "updated")
+    (codex-ide-agents-mark-by-running-in "running in"))))
 
 (provide 'codex-ide-agents)
 

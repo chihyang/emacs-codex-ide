@@ -16,6 +16,7 @@
 (require 'subr-x)
 (require 'codex-ide)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 (defconst codex-ide-plugins--buffer-name "*Codex Plugins*")
 (defconst codex-ide-plugins--detail-buffer-name "*Codex Plugin Detail*")
@@ -1484,6 +1485,40 @@ name.  SESSION defaults as for `codex-ide-plugin-install'."
      'plugin
      (codex-ide-plugins--resolve-plugin 'describe plugin session directory)
      session)))
+
+;;; Command menu
+
+(define-key codex-ide-plugins-detail-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define 'codex-ide-plugins-detail-mode nil)
+
+(codex-ide-help-define
+ 'codex-ide-plugins-mode
+ '(("Open"
+    (codex-ide-plugins-detail "details"))
+   ("Mark"
+    (codex-ide-plugins-mark "mark")
+    (codex-ide-plugins-mark-install "mark to install")
+    (codex-ide-plugins-mark-enable "mark to enable")
+    (codex-ide-plugins-mark-disable "mark to disable")
+    (codex-ide-plugins-mark-remove "mark to remove")
+    (codex-ide-plugins-unmark "unmark")
+    (codex-ide-plugins-unmark-all "unmark all")
+    (codex-ide-plugins-execute-marks "act on marks"))
+   ("Act now"
+    (codex-ide-plugins-install "install")
+    (codex-ide-plugins-enable "enable")
+    (codex-ide-plugins-disable "disable")
+    (codex-ide-plugins-remove "remove")
+    (codex-ide-plugins-refresh "refresh"))
+   ("Mark by"
+    (codex-ide-plugins-mark-by-name "name")
+    (codex-ide-plugins-mark-by-installed "installed")
+    (codex-ide-plugins-mark-by-enabled "enabled")
+    (codex-ide-plugins-mark-by-available "available")
+    (codex-ide-plugins-mark-by-marketplace "marketplace")
+    (codex-ide-plugins-mark-by-version "version")
+    (codex-ide-plugins-mark-by-description "description"))))
 
 (provide 'codex-ide-plugins)
 

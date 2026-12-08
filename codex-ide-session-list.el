@@ -9,6 +9,7 @@
 (require 'codex-ide)
 (require 'hl-line)
 (require 'tabulated-list)
+(require 'codex-ide-help)
 
 (defvar codex-ide-display-buffer-pop-up-action)
 (defvar codex-ide--display-buffer-other-window-pop-up-action)
@@ -143,6 +144,21 @@ buffer before the first render when non-nil."
       (tabulated-list-init-header)
       (tabulated-list-print t))
     buffer))
+
+;;; Command menu
+
+(define-key codex-ide-session-list-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-session-list-mode
+ '(("Open"
+    (codex-ide-session-list-display-session-at-point "open")
+    (codex-ide-session-list-display-session-at-point-other-window
+     "open in other window"))
+   ("Table"
+    (tabulated-list-sort "sort by column")
+    (tabulated-list-widen-current-column "widen column")
+    (tabulated-list-narrow-current-column "narrow column"))))
 
 (provide 'codex-ide-session-list)
 

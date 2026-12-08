@@ -17,6 +17,7 @@
 (require 'codex-ide)
 (require 'codex-ide-section)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 (defvar-local codex-ide-agent-detail--query-directory nil
   "Directory used to host the detail view's query connection.")
@@ -318,6 +319,17 @@ foldable Overview, Relationships, and Preview sections."
                     codex-ide-agent-detail--seed-thread thread)
         (codex-ide-agent-detail-refresh))
       (pop-to-buffer buffer))))
+
+;;; Command menu
+
+(define-key codex-ide-agent-detail-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-agent-detail-mode
+ '(("Agent"
+    (codex-ide-agent-detail-open-session "open session")
+    (codex-ide-agent-detail-parent "parent agent")
+    (codex-ide-agent-detail-refresh "refresh"))))
 
 (provide 'codex-ide-agent-detail)
 

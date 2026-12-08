@@ -9,6 +9,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'codex-ide-help)
 
 (cl-defstruct (codex-ide-section
                (:constructor codex-ide-section--create))
@@ -639,6 +640,23 @@ FIELDS is as for `codex-ide-section-fields-text'."
     (codex-ide-section-insert-page-section
      'content title
      (lambda (_section) (insert (string-trim-right text) "\n")))))
+
+;;; Command menu
+
+(define-key codex-ide-section-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-section-mode
+ '(("Sections"
+    (codex-ide-section-forward "next section")
+    (codex-ide-section-backward "previous section")
+    (codex-ide-section-forward-sibling "next sibling")
+    (codex-ide-section-backward-sibling "previous sibling")
+    (codex-ide-section-up "parent section")
+    (codex-ide-section-toggle-at-point "fold section")
+    (codex-ide-section-toggle-siblings-at-point "fold siblings")
+    (codex-ide-section-toggle-all "fold all")
+    (codex-ide-section-visit-or-toggle "visit or fold"))))
 
 (provide 'codex-ide-section)
 

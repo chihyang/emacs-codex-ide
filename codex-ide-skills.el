@@ -19,6 +19,7 @@
 (require 'subr-x)
 (require 'codex-ide)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 (defconst codex-ide-skills--buffer-name "*Codex Skills*")
 (defconst codex-ide-skills--detail-buffer-name "*Codex Skill Detail*")
@@ -756,6 +757,37 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
                          codex-ide-skills--directory directory
                          codex-ide-skills--session session)))))
     (pop-to-buffer buffer)))
+
+;;; Command menu
+
+(codex-ide-help-define
+ 'codex-ide-skills-mode
+ '(("Open"
+    (codex-ide-skills-detail "details")
+    (codex-ide-skills-visit-source "visit source"))
+   ("Mark"
+    (codex-ide-skills-mark "mark")
+    (codex-ide-skills-mark-enable "mark to enable")
+    (codex-ide-skills-mark-disable "mark to disable")
+    (codex-ide-skills-unmark "unmark")
+    (codex-ide-skills-unmark-all "unmark all")
+    (codex-ide-skills-execute-marks "act on marks"))
+   ("Act now"
+    (codex-ide-skills-enable "enable")
+    (codex-ide-skills-disable "disable"))
+   ("Mark by"
+    (codex-ide-skills-mark-by-name "name")
+    (codex-ide-skills-mark-by-scope "scope")
+    (codex-ide-skills-mark-by-availability "availability")
+    (codex-ide-skills-mark-by-location "location")
+    (codex-ide-skills-mark-by-description "description"))))
+
+(define-key codex-ide-skills-detail-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-skills-detail-mode
+ '(("Skill"
+    (codex-ide-skills-visit-source "visit source"))))
 
 (provide 'codex-ide-skills)
 

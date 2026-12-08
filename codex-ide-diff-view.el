@@ -22,6 +22,7 @@
 (require 'codex-ide-section)
 (require 'codex-ide-utils)
 (require 'subr-x)
+(require 'codex-ide-help)
 
 (declare-function codex-ide-display-buffer "codex-ide-window"
                   (buffer &optional action &rest args))
@@ -892,6 +893,26 @@ otherwise use the most recent completed turn."
      (codex-ide-diff-combined-buffer-name-for-session
       (or buffer "*codex*"))
      (and session (codex-ide-session-directory session)))))
+
+;;; Command menu
+
+(define-key codex-ide-diff-mode-map (kbd "?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-diff-mode
+ '(("Diff"
+    (codex-ide-diff-goto-source-at-point "visit source")
+    (codex-ide-diff-toggle-file-at-point "fold file")
+    (codex-ide-diff-collapse-all-files "fold all files")
+    (codex-ide-diff-expand-all-files "unfold all files"))))
+
+(codex-ide-help-define
+ 'codex-ide-session-diff-mode
+ '(("Turn"
+    (codex-ide-session-diff-follow-live "follow live turn")
+    (codex-ide-session-diff-follow-transcript "follow transcript")
+    (codex-ide-session-diff-pin-current-turn "pin this turn")
+    (codex-ide-session-diff-refresh "refresh"))))
 
 (provide 'codex-ide-diff-view)
 

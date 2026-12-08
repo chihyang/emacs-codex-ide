@@ -21,6 +21,7 @@
 (require 'codex-ide-session)
 (require 'codex-ide-transcript)
 (require 'codex-ide-window)
+(require 'codex-ide-help)
 
 (defvar codex-ide-display-buffer-pop-up-action)
 
@@ -913,6 +914,18 @@ interval as the default.  Active loops are rescheduled from now."
           #'codex-ide-loop--handle-session-event)
 (setq codex-ide-loop-session-placeholder-function
       #'codex-ide-loop--session-placeholder)
+
+;;; Command menu
+
+(define-key codex-ide-loop-mode-map (kbd "C-c ?") #'codex-ide-help)
+
+(codex-ide-help-define
+ 'codex-ide-loop-mode
+ '(("Loop"
+    (codex-ide-loop-start "start")
+    (codex-ide-loop-pause "pause")
+    (codex-ide-loop-nav-forward "next field")
+    (codex-ide-loop-nav-backward "previous field"))))
 
 (provide 'codex-ide-loop)
 

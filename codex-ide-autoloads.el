@@ -796,6 +796,13 @@ name.  SESSION defaults as for `codex-ide-plugin-install'.
 
 ;;; End of scraped data
 
+;;; Generated autoloads from codex-ide-help.el
+
+(autoload 'codex-ide-help "codex-ide-help"
+  "Show the commands of this Codex buffer in a transient menu." t)
+(register-definition-prefixes "codex-ide-help" '("codex-ide-help-"))
+
+
 (provide 'codex-ide-autoloads)
 
 ;; Local Variables:

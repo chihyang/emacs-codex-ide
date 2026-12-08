@@ -9,6 +9,7 @@
 (require 'seq)
 (require 'codex-ide)
 (require 'codex-ide-session-list)
+(require 'codex-ide-help)
 
 (defvar codex-ide-session-buffer-list-mode-map
   (make-sparse-keymap)
@@ -165,6 +166,14 @@ Keys are cons cells of the form `(DIRECTORY . THREAD-ID)'."
           #'codex-ide-session-buffer-list--visit
           '("Buffer" . nil))))
     (pop-to-buffer buffer)))
+
+;;; Command menu
+
+(codex-ide-help-define
+ 'codex-ide-session-buffer-list-mode
+ '(("Buffers"
+    (codex-ide-session-buffer-list-delete-buffer "kill buffer")
+    (codex-ide-session-buffer-list-redisplay "redisplay"))))
 
 (provide 'codex-ide-session-buffer-list)
 
