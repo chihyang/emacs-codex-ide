@@ -26,7 +26,9 @@
   end
   hidden
   overlay
-  indicator-overlay)
+  indicator-overlay
+  ellipsis
+  ellipsis-overlay)
 
 (defvar-local codex-ide-section--root-sections nil
   "Top-level sections in the current buffer.")
@@ -357,8 +359,25 @@ IDENTITY-FN is used to match old and new sections across the rerender."
                                              help-echo)
                              help-echo "t: toggle section"))))))
 
+(defun codex-ide-section--update-ellipsis (section)
+  "Show \"…\" after SECTION's heading while it is folded, if it asks for it."
+  (if (and (codex-ide-section-ellipsis section)
+           (codex-ide-section-hidden section))
+      (unless (codex-ide-section-ellipsis-overlay section)
+        ;; An empty overlay just before the heading's newline, so the "…"
+        ;; ends the heading line.
+        (let* ((eol (1- (codex-ide-section-heading-end section)))
+               (overlay (make-overlay eol eol nil t nil)))
+          (overlay-put overlay 'before-string
+                       (propertize " …" 'face 'shadow))
+          (setf (codex-ide-section-ellipsis-overlay section) overlay)))
+    (when-let* ((overlay (codex-ide-section-ellipsis-overlay section)))
+      (delete-overlay overlay)
+      (setf (codex-ide-section-ellipsis-overlay section) nil))))
+
 (defun codex-ide-section--update-indicator (section)
   "Refresh SECTION's visible indicator."
+  (codex-ide-section--update-ellipsis section)
   (if (codex-ide-section-interactive-heading section)
       (let ((overlay (or (codex-ide-section-indicator-overlay section)
                          (make-overlay (codex-ide-section-heading-start section)
@@ -529,7 +548,10 @@ BODY-FN is called with the new section object inserted as current parent.
 When HIDDEN is non-nil, initially hide the section body.
 When KEYMAP is non-nil, compose it with `codex-ide-section-heading-map'.
 PROPERTIES is a plist of section options.  Supported keys:
-`:interactive-heading' controls whether the heading is toggleable."
+`:interactive-heading' controls whether the heading is toggleable.
+`:ellipsis', when non-nil, shows \"…\" after the heading while the section
+is folded, as Magit's ellipsis indicator does, for a heading whose text
+goes on in the body."
   (let ((inhibit-read-only t))
     (let* ((parent (car codex-ide-section--section-stack))
            (interactive-heading
@@ -541,6 +563,7 @@ PROPERTIES is a plist of section options.  Supported keys:
                      :value value
                      :keymap keymap
                      :interactive-heading interactive-heading
+                     :ellipsis (plist-get properties :ellipsis)
                      :parent parent
                      :children nil
                      :hidden nil))

@@ -157,6 +157,49 @@
     (should (equal opened '(("log-me" . "/tmp/project")
                             ("log-me" . "/tmp/project"))))))
 
+(ert-deftest codex-ide-agent-detail-title-is-complete-with-line-breaks ()
+  ;; The whole title is shown, its lines as real lines rather than "↵".
+  (should (equal (codex-ide-agent-detail--title
+                  '((preview . "Fix the race\n\nIt fails on reload.\n")))
+                 "Fix the race\nIt fails on reload."))
+  ;; Links to related threads keep it complete on one line.
+  (should (equal (codex-ide-agent-detail--one-line-title
+                  '((preview . "Fix the race\nIt fails on reload.")))
+                 "Fix the race It fails on reload."))
+  (should (equal (codex-ide-agent-detail--title '((preview . "\n  \n")))
+                 "Untitled"))
+  (with-temp-buffer
+    (codex-ide-agent-detail-mode)
+    ;; Without a name, the heading is the whole first prompt, without the
+    ;; Emacs context sent ahead of it, and there is no Preview to repeat it.
+    (setq-local codex-ide-agent-detail--thread
+                `((id . "t") (cwd . "/tmp/project")
+                  (preview . ,(concat "[Emacs session context]\nBe brief.\n"
+                                      "[/Emacs session context]\n\n"
+                                      "Fix the race\nIt fails on reload."))))
+    (codex-ide-agent-detail--render)
+    (should (string-prefix-p "Fix the race\nIt fails on reload.\n"
+                             (buffer-string)))
+    ;; Folded, the title is its first line followed by "…".
+    (goto-char (point-min))
+    (let ((header (codex-ide-section-at-point)))
+      (codex-ide-section-toggle-at-point)
+      (should (invisible-p (save-excursion (forward-line 1) (point))))
+      (should (equal (overlay-get (codex-ide-section-ellipsis-overlay header)
+                                  'before-string)
+                     " …"))
+      (should (= (overlay-start (codex-ide-section-ellipsis-overlay header))
+                 (line-end-position)))
+      (codex-ide-section-toggle-at-point)
+      (should-not (codex-ide-section-ellipsis-overlay header)))
+    (should-not (string-match-p "↵\\|Be brief\\|^Preview$" (buffer-string)))
+    ;; A named session shows its prompt under Preview.
+    (setf (alist-get 'name codex-ide-agent-detail--thread) "Race fix")
+    (codex-ide-agent-detail--render)
+    (should (string-prefix-p "Race fix\n" (buffer-string)))
+    (should (string-match-p "^Preview\nFix the race\nIt fails on reload\\.$"
+                            (buffer-string)))))
+
 (provide 'codex-ide-agent-detail-tests)
 
 ;;; codex-ide-agent-detail-tests.el ends here

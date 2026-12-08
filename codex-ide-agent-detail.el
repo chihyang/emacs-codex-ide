@@ -104,14 +104,25 @@ fold with \\[codex-ide-section-toggle-at-point].
            (t "stored"))))
     (if (equal (downcase status) "notloaded") "stored" status)))
 
+(defun codex-ide-agent-detail--title-lines (thread)
+  "Return the non-blank lines of THREAD's name, or else of its first prompt.
+The Emacs context sent ahead of the prompt is left out."
+  (split-string (codex-ide--thread-choice-preview
+                 (or (alist-get 'name thread)
+                     (alist-get 'preview thread)
+                     ""))
+                "[\n\r]+" t "[ \t]+"))
+
 (defun codex-ide-agent-detail--title (thread)
-  "Return THREAD's one-line display title."
-  (let ((title
-         (codex-ide--thread-choice-preview
-          (or (alist-get 'name thread)
-              (alist-get 'preview thread)
-              ""))))
-    (setq title (replace-regexp-in-string "[\n\r]+" "↵" title))
+  "Return THREAD's complete title, one line per line of its text.
+The page's heading shows it whole, with its own line breaks."
+  (let ((title (string-join (codex-ide-agent-detail--title-lines thread) "\n")))
+    (if (string-empty-p title) "Untitled" title)))
+
+(defun codex-ide-agent-detail--one-line-title (thread)
+  "Return THREAD's complete title on one line, its lines joined by spaces.
+Links to related threads use it, one per line."
+  (let ((title (string-join (codex-ide-agent-detail--title-lines thread) " ")))
     (if (string-empty-p title) "Untitled" title)))
 
 (defun codex-ide-agent-detail--value-text (value)
@@ -145,7 +156,7 @@ fold with \\[codex-ide-section-toggle-at-point].
   "Return THREAD's title as a button that shows THREAD in this buffer."
   (let ((thread-id (alist-get 'id thread)))
     (make-text-button
-     (copy-sequence (codex-ide-agent-detail--title thread)) nil
+     (codex-ide-agent-detail--one-line-title thread) nil
      'follow-link t
      'help-echo (format "Inspect Codex thread %s" thread-id)
      'action (lambda (_button)
@@ -221,15 +232,20 @@ Each related thread is a button that shows it in this buffer."
   "Render the current agent detail state.
 Like the session log's detail page: the title heads the page, then come
 foldable Overview, Relationships, and Preview sections."
-  (let ((inhibit-read-only t)
-        (thread codex-ide-agent-detail--thread))
+  (let* ((inhibit-read-only t)
+         (thread codex-ide-agent-detail--thread)
+         (title-face '(:height 1.3 :weight bold))
+         ;; The title's first line heads the section and the rest opens its
+         ;; body, so folding it leaves one line, ending in "…".
+         (title (split-string (codex-ide-agent-detail--title thread) "\n")))
     (erase-buffer)
     (codex-ide-section-reset)
     (codex-ide-section-insert
      'header nil
-     (propertize (codex-ide-agent-detail--title thread)
-                 'face '(:height 1.3 :weight bold))
+     (propertize (car title) 'face title-face)
      (lambda (_section)
+       (dolist (line (cdr title))
+         (insert (propertize line 'face title-face) "\n"))
        (insert-text-button
         "Open session"
         'follow-link t
@@ -245,12 +261,20 @@ foldable Overview, Relationships, and Preview sections."
                (propertize (substitute-command-keys
                             "\\<codex-ide-agent-detail-mode-map>\\[codex-ide-help] commands")
                            'face 'shadow)
-               "\n\n")))
+               "\n\n"))
+     nil nil '(:ellipsis t))
     (codex-ide-section-insert-fields
      "Overview" (codex-ide-agent-detail--overview-fields thread))
     (codex-ide-section-insert-fields
      "Relationships" (codex-ide-agent-detail--relationship-fields))
-    (codex-ide-section-insert-text "Preview" (alist-get 'preview thread))
+    ;; A named session's first prompt; without a name, the title already
+    ;; shows the prompt in full.
+    (when-let* ((name (alist-get 'name thread))
+                ((stringp name))
+                ((not (string-empty-p (string-trim name)))))
+      (codex-ide-section-insert-text
+       "Preview"
+       (codex-ide--thread-choice-preview (alist-get 'preview thread))))
     (goto-char (point-min))))
 
 (defun codex-ide-agent-detail--load ()
