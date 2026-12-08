@@ -71,8 +71,6 @@
             #'codex-ide-session-list-show-or-scroll-up)
 (define-key codex-ide-skills-mode-map (kbd "DEL")
             #'codex-ide-session-list-show-or-scroll-down)
-;; SPC shows details now, as in the other lists and the session log.
-(define-key codex-ide-skills-mode-map (kbd "i") nil)
 (define-key codex-ide-skills-mode-map (kbd "v")
             #'codex-ide-skills-visit-source)
 (define-key codex-ide-skills-mode-map (kbd "m") #'codex-ide-skills-mark)

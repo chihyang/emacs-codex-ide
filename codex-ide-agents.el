@@ -86,8 +86,6 @@ events can still schedule automatic refreshes when polling is disabled."
             #'codex-ide-session-list-show-or-scroll-up)
 (define-key codex-ide-agents-mode-map (kbd "DEL")
             #'codex-ide-session-list-show-or-scroll-down)
-;; SPC shows details now, as in the other lists and the session log.
-(define-key codex-ide-agents-mode-map (kbd "i") nil)
 (define-key codex-ide-agents-mode-map (kbd "l") #'codex-ide-session-log)
 (define-key codex-ide-agents-mode-map (kbd "c") #'codex-ide-agents-create)
 (define-key codex-ide-agents-mode-map (kbd "f") #'codex-ide-agents-mark-fork)
