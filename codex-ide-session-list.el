@@ -68,6 +68,8 @@
 (define-key codex-ide-session-list-mode-map
             (kbd "M-<return>")
             #'codex-ide-session-list-display-session-at-point-other-window)
+(define-key codex-ide-session-list-mode-map (kbd "n") #'codex-ide-session-list-next)
+(define-key codex-ide-session-list-mode-map (kbd "p") #'codex-ide-session-list-previous)
 (define-key codex-ide-session-list-mode-map
             (kbd "C-M-j")
             #'codex-ide-session-list-display-session-at-point-other-window)
@@ -193,6 +195,33 @@ Point stays in the list, as with \\`SPC' in the session log."
         (with-current-buffer (window-buffer (selected-window))
           (setq-local codex-ide-session-list--detail-source source))))))
 
+(defun codex-ide-session-list--follow ()
+  "Show the row at point in a visible details window of this list.
+Do nothing when no window shows details from this list, or when it already
+shows this row."
+  (when (and (tabulated-list-get-id)
+             (seq-some (lambda (window)
+                         (eq (car-safe (buffer-local-value
+                                        'codex-ide-session-list--detail-source
+                                        (window-buffer window)))
+                             (current-buffer)))
+                       (window-list nil 'no-minibuffer))
+             (not (codex-ide-session-list--shown-window)))
+    (codex-ide-session-list--show-or-scroll #'ignore)))
+
+(defun codex-ide-session-list-next (&optional n)
+  "Move to the Nth next row, updating the details window when visible.
+As \\`n' does in the session log and in Magit's log."
+  (interactive "p")
+  (line-move (or n 1))
+  (codex-ide-session-list--follow))
+
+(defun codex-ide-session-list-previous (&optional n)
+  "Move to the Nth previous row, updating the details window when visible."
+  (interactive "p")
+  (line-move (- (or n 1)))
+  (codex-ide-session-list--follow))
+
 (defun codex-ide-session-list-show-or-scroll-up ()
   "Show the details of the row at point in another window.
 When they are already shown, scroll them up instead, as \\`SPC' does in
@@ -215,6 +244,9 @@ the session log and in Magit."
     (codex-ide-session-list-display-session-at-point "open")
     (codex-ide-session-list-display-session-at-point-other-window
      "open in other window"))
+   ("Move"
+    (codex-ide-session-list-next "next row")
+    (codex-ide-session-list-previous "previous row"))
    ("Table"
     (tabulated-list-sort "sort by column")
     (tabulated-list-widen-current-column "widen column")

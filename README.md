@@ -228,7 +228,9 @@ that apply, as in `describe-package`, and `g` reloads it;
 after any plugin operation an open view shows the new state.
 In the agents list, `RET` opens or resumes a session, and `SPC` shows its
 detail view in another window, scrolling it when already shown (`DEL`
-scrolls back).  The view has foldable Overview, Relationships, and Preview
+scrolls back); while it is visible, `n` and `p` update it, as in the
+session log, and the plugin and skill lists do the same.  The view has
+foldable Overview, Relationships, and Preview
 sections, with parent and subagents as links; `o` there opens the session
 and `l` its log, as do the buttons at the top.  `l` opens the session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the

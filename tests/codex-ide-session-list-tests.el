@@ -71,10 +71,19 @@
                 (codex-ide-session-list-show-or-scroll-up)
                 (should (equal shown '(one)))
                 (should (equal scrolled (list details)))
-                ;; On another row it shows that row instead.
-                (forward-line 1)
-                (codex-ide-session-list-show-or-scroll-up)
-                (should (equal shown '(two one)))))))
+                ;; n and p update the visible details, as in the log.
+                (should (eq (key-binding (kbd "n"))
+                            #'codex-ide-session-list-next))
+                (codex-ide-session-list-next)
+                (should (equal shown '(two one)))
+                (should (eq (selected-window) list-window))
+                (codex-ide-session-list-previous)
+                (should (equal shown '(one two one)))
+                ;; Without a visible details window, n only moves.
+                (delete-other-windows)
+                (codex-ide-session-list-next)
+                (should (equal (tabulated-list-get-id) 'two))
+                (should (equal shown '(one two one)))))))
       (kill-buffer details))))
 
 (ert-deftest codex-ide-session-list-put-mark-skips-rows-silently ()
