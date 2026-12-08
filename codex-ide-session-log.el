@@ -32,6 +32,7 @@
 
 (require 'cl-lib)
 (require 'eldoc)
+(require 'json)
 (require 'pp)
 (require 'seq)
 (require 'subr-x)
@@ -178,9 +179,6 @@ expands one either way."
 (define-key codex-ide-session-log-mode-map (kbd "d") #'codex-ide-session-log-diff)
 (define-key codex-ide-session-log-mode-map (kbd "o") #'codex-ide-session-log-visit-file)
 (define-key codex-ide-session-log-mode-map (kbd "TAB") #'codex-ide-session-log-toggle-turn)
-;; S-TAB folds the whole buffer, as in Magit, Org, and outline-mode.
-(define-key codex-ide-session-log-mode-map (kbd "<backtab>") #'codex-ide-session-log-toggle-all-turns)
-(define-key codex-ide-session-log-mode-map (kbd "<S-tab>") #'codex-ide-session-log-toggle-all-turns)
 (define-key codex-ide-session-log-mode-map (kbd "C-c C-a") #'codex-ide-agents)
 
 (define-derived-mode codex-ide-session-log-mode codex-ide-section-mode
@@ -196,9 +194,21 @@ expands one either way."
   (add-hook 'window-size-change-functions
             #'codex-ide-session-log--handle-window-size-change nil t))
 
-(define-derived-mode codex-ide-session-log-detail-mode special-mode
+(define-derived-mode codex-ide-session-log-detail-mode codex-ide-section-mode
   "Codex-Log-Entry"
-  "Major mode for showing one session log entry.")
+  "Major mode for the detail page of one session log entry.
+Its sections fold like the log's, and RET visits the file or link at
+point.
+
+\\{codex-ide-session-log-detail-mode-map}"
+  ;; Messages and output read as text, so long lines wrap.
+  (setq-local truncate-lines nil
+              word-wrap t))
+
+;; Set at top level too, so reloading this file fixes a map made before the
+;; page became a section buffer.
+(set-keymap-parent codex-ide-session-log-detail-mode-map codex-ide-section-mode-map)
+(define-key codex-ide-session-log-detail-mode-map (kbd "RET") #'codex-ide-session-log-detail-visit)
 
 ;;; Summaries
 
@@ -404,53 +414,274 @@ the current time."
        (t (format "%dh %dm" (floor seconds 3600)
                   (mod (floor seconds 60) 60)))))))
 
-(defun codex-ide-session-log--describe (heading status raw &rest facts)
-  "Join HEADING, STATUS, FACTS, and RAW's duration into a description.
-STATUS is a graph status symbol and RAW the Codex record; nil FACTS are
-left out."
-  (string-join
-   (delq nil
-         `(,heading
-           ,(and status (symbol-name status))
-           ,@facts
-           ,(when-let* ((duration (codex-ide-session-log--duration
-                                   (alist-get 'durationMs raw))))
-              (concat "took " duration))))
-   " · "))
+(defun codex-ide-session-log--raw-duration (raw)
+  "Return how long Codex record RAW took, in milliseconds, or nil.
+Records give it as durationMs, or only as start and completion times."
+  (or (alist-get 'durationMs raw)
+      (let ((start (alist-get 'startedAtMs raw))
+            (end (alist-get 'completedAtMs raw)))
+        (and (numberp start) (numberp end) (> end start) (- end start)))))
 
-(defun codex-ide-session-log--describe-item (node final)
-  "Return the echo-area description of item NODE.
-FINAL non-nil means NODE is its turn's final reply."
+(defun codex-ide-session-log--status-text (status raw)
+  "Return what STATUS and Codex record RAW's exit code say, or nil.
+Only the unusual is worth saying: a completed entry and a zero exit code
+say nothing, and a failing exit code says how the entry failed."
+  (let ((exit-code (alist-get 'exitCode raw)))
+    (cond
+     ((and (numberp exit-code) (/= exit-code 0))
+      (format (if (eq status 'failed) "failed with exit %d" "exit %d")
+              exit-code))
+     ((memq status '(nil completed)) nil)
+     (t (symbol-name status)))))
+
+(defun codex-ide-session-log--base-name (path)
+  "Return the last component of PATH, a file or a directory."
+  (file-name-nondirectory (directory-file-name path)))
+
+(defun codex-ide-session-log--change-description (change name)
+  "Return what file CHANGE did, as (VERB . FILE), or nil without a path.
+NAME turns a path into the FILE shown, which for a move names both ends."
+  (when-let* ((path (alist-get 'path change))
+              ((stringp path)))
+    (let* ((kind (alist-get 'kind change))
+           (moved (and (listp kind) (alist-get 'move_path kind))))
+      (cons (pcase (codex-ide-session-log--change-kind change)
+              ("add" "added")
+              ("delete" "deleted")
+              ("update" (if moved "moved" "edited"))
+              (other other))
+            (concat (funcall name path)
+                    (if (stringp moved)
+                        (concat " to " (funcall name moved))
+                      ""))))))
+
+(defun codex-ide-session-log--change-facts (changes)
+  "Describe file CHANGES by verb and base file name.
+Return a list like (\"edited a.el, b.el\" \"added c.el\"), keeping the
+order in which each verb first appears."
+  (let (groups)
+    (dolist (change changes)
+      (when-let* ((description (codex-ide-session-log--change-description
+                                change #'codex-ide-session-log--base-name))
+                  (verb (car description)))
+        (if-let* ((group (assoc verb groups)))
+            (setcdr group (append (cdr group) (list (cdr description))))
+          (setq groups (append groups (list (list verb (cdr description))))))))
+    (mapcar (lambda (group)
+              (concat (car group) " " (string-join (cdr group) ", ")))
+            groups)))
+
+(defun codex-ide-session-log--command-facts (raw &optional link)
+  "Describe what command RAW did, from its parsed actions, for its detail page.
+Reads, listings, and searches are named, such as \"reads src/a.el\";
+other actions add nothing.  LINK, when non-nil, is called with each path,
+relative to the command's directory, and returns the text shown for it,
+such as a button."
+  (let ((name (lambda (path) (if link (funcall link path) path))))
+    (delq nil
+          (mapcar
+           (lambda (action)
+             (let ((path (and (stringp (alist-get 'path action))
+                              (alist-get 'path action))))
+               (pcase (alist-get 'type action)
+                 ("read" (concat "reads "
+                                 (if path
+                                     (funcall name path)
+                                   (or (alist-get 'name action) "a file"))))
+                 ("listFiles" (if path
+                                  (concat "lists " (funcall name path))
+                                "lists files"))
+                 ("search" (concat "searches"
+                                   (when-let* ((query (alist-get 'query action))
+                                               ((stringp query)))
+                                     (format " %S" query))
+                                   (when path
+                                     (concat " in " (funcall name path))))))))
+           (alist-get 'commandActions raw)))))
+
+(defun codex-ide-session-log--item-facts (node)
+  "Return the details that tell item NODE apart, as a list of strings."
+  (let ((raw (codex-ide-graph-node-raw node)))
+    (pcase (codex-ide-graph-node-type node)
+      ('file-change
+       (codex-ide-session-log--change-facts (alist-get 'changes raw)))
+      ('web-search
+       (let ((queries (alist-get 'queries (alist-get 'action raw)))
+             (results (length (alist-get 'results raw))))
+         (delq nil
+               (list (when (cdr queries)
+                       (format "%d queries" (length queries)))
+                     (when (> results 0)
+                       (format "%d result%s" results
+                               (if (= results 1) "" "s")))))))
+      ((or 'image-view 'image-generation)
+       (when-let* ((path (or (alist-get 'path raw) (alist-get 'savedPath raw)))
+                   ((stringp path)))
+         (list (codex-ide-session-log--base-name path))))
+      ('mcp-tool-call
+       ;; A failed call says why in its error, or else in its result.
+       (when-let* (((equal (alist-get 'status raw) "failed"))
+                   (reason
+                    (or (alist-get 'message (alist-get 'error raw))
+                        (seq-some (lambda (part) (alist-get 'text part))
+                                  (alist-get 'content (alist-get 'result raw)))))
+                   ((stringp reason)))
+         (list (truncate-string-to-width
+                (codex-ide-session-log--one-line reason) 80 nil nil "...")))))))
+
+(defun codex-ide-session-log--join (facts)
+  "Join the non-nil FACTS into one line, or return nil when there are none."
+  (when-let* ((facts (delq nil facts)))
+    (string-join facts " · ")))
+
+(defun codex-ide-session-log--started (raw)
+  "Return when Codex record RAW started, as a date and time, or nil.
+Items give it in milliseconds and turns in seconds."
+  (when-let* ((time (codex-ide--human-time-normalize
+                     (or (alist-get 'startedAtMs raw)
+                         (alist-get 'startedAt raw)))))
+    (format-time-string "%Y-%m-%d %H:%M:%S" time)))
+
+(defun codex-ide-session-log--common-fields (status raw)
+  "Return the fields every entry has: STATUS and Codex record RAW's times and id.
+See `codex-ide-session-log--item-fields' for the form."
+  `(("Status" . ,(and status (symbol-name status)))
+    ("Error" . ,(let ((error (alist-get 'error raw)))
+                  (if (stringp error) error (alist-get 'message error))))
+    ("Started" . ,(codex-ide-session-log--started raw))
+    ("Duration" . ,(codex-ide-session-log--duration
+                (codex-ide-session-log--raw-duration raw)))
+    ("Id" . ,(alist-get 'id raw))))
+
+(defun codex-ide-session-log--item-fields (node)
+  "Return the metadata of item NODE, as a list of (LABEL . VALUE).
+VALUE is a string, possibly of several lines, or nil when NODE has none.
+The detail page shows these above NODE's content, and eldoc's doc buffer
+shows them alone."
   (let* ((raw (codex-ide-graph-node-raw node))
-         (exit-code (alist-get 'exitCode raw))
-         (changes (alist-get 'changes raw)))
-    (codex-ide-session-log--describe
-     (format "%s %s (%s)"
-             (codex-ide-session-log-type-character node)
-             (if final "final reply" (codex-ide-session-log-type-label node))
-             (or (alist-get 'type raw) "unknown type"))
-     (codex-ide-graph-node-property node :status)
-     raw
-     (when (numberp exit-code) (format "exit %d" exit-code))
-     (when (and (listp changes) changes)
-       (format "%d file%s" (length changes) (if (cdr changes) "s" ""))))))
+         (directory codex-ide-session-log--directory)
+         (cwd (and (stringp (alist-get 'cwd raw)) (alist-get 'cwd raw)))
+         (link (lambda (path &optional line)
+                 (let ((full (expand-file-name path directory)))
+                   (codex-ide-session-log--file-button
+                    (abbreviate-file-name full) full line)))))
+    (append
+     (pcase (codex-ide-graph-node-type node)
+       ('file-change
+        `(("Changes"
+           . ,(codex-ide-session-log--join-lines
+               (mapcar (lambda (change)
+                         (when-let* ((description
+                                      (codex-ide-session-log--change-description
+                                       change
+                                       (lambda (path)
+                                         (funcall link path
+                                                  (codex-ide-session-log--change-line
+                                                   change))))))
+                           (concat (car description) " " (cdr description))))
+                       (alist-get 'changes raw))))))
+       ('command
+        `(("Command" . ,(codex-ide-session-log--command-text raw))
+          ("Directory" . ,(and cwd (funcall link cwd)))
+          ("Exit" . ,(when-let* ((code (alist-get 'exitCode raw))
+                                 ((numberp code)))
+                       (number-to-string code)))
+          ("Actions" . ,(codex-ide-session-log--join-lines
+                         (codex-ide-session-log--command-facts
+                          raw
+                          (lambda (path)
+                            (funcall link (expand-file-name
+                                           path (or cwd directory)))))))))
+       ('mcp-tool-call
+        `(("Tool" . ,(codex-ide-session-log--item-text node))))
+       ('web-search
+        `(("Queries" . ,(codex-ide-session-log--join-lines
+                         (or (alist-get 'queries (alist-get 'action raw))
+                             (list (alist-get 'query raw)))))
+          ("Results" . ,(let ((count (length (alist-get 'results raw))))
+                          (and (> count 0) (number-to-string count))))))
+       ((or 'image-view 'image-generation)
+        `(("Path" . ,(when-let* ((path (codex-ide-session-log--item-text node)))
+                       (funcall link path))))))
+     (codex-ide-session-log--common-fields
+      (codex-ide-graph-node-property node :status) raw))))
 
-(defun codex-ide-session-log--describe-turn (graph turn)
-  "Return the echo-area description of TURN in GRAPH."
+(defun codex-ide-session-log--turn-fields (graph turn)
+  "Return the metadata of TURN in GRAPH, as for `codex-ide-session-log--item-fields'."
+  (cons (cons "Items" (codex-ide-session-log--item-count graph turn))
+        (codex-ide-session-log--common-fields
+         (codex-ide-graph-turn-status turn)
+         (codex-ide-graph-turn-raw turn))))
+
+(defun codex-ide-session-log--item-count (graph turn)
+  "Return how many items TURN in GRAPH has besides its prompt, as \"3 items\"."
   (let ((count (length (seq-remove
                         (lambda (node)
                           (eq (codex-ide-graph-node-type node) 'user-message))
                         (codex-ide-session-log--turn-nodes graph turn)))))
-    (codex-ide-session-log--describe
-     "> prompt (turn)"
-     (codex-ide-graph-turn-status turn)
-     (codex-ide-graph-turn-raw turn)
-     (format "%d item%s" count (if (= count 1) "" "s")))))
+    (format "%d item%s" count (if (= count 1) "" "s"))))
+
+(defun codex-ide-session-log--join-lines (lines)
+  "Join the non-empty strings among LINES with newlines, or return nil."
+  (when-let* ((lines (seq-filter (lambda (line)
+                                   (and (stringp line)
+                                        (not (string-empty-p line))))
+                                 lines)))
+    (string-join lines "\n")))
+
+(defun codex-ide-session-log--line-doc (thing face echo fields)
+  "Return the documentation of a log line, as a plist for eldoc.
+THING names the line in FACE, ECHO is the short text for the echo area
+or nil when there is nothing to add to THING,
+and FIELDS, as for `codex-ide-session-log--item-fields', make the :doc
+text for `eldoc-doc-buffer'.  The plist also keeps THING as :name and
+FIELDS as :fields, for the detail page."
+  (let ((doc (codex-ide-section-fields-text fields)))
+    (if echo
+        (list :name thing :thing thing :face face :echo echo
+              :fields fields :doc doc)
+      ;; Eldoc would echo "THING: " with nothing after it, so echo THING
+      ;; alone and head the doc buffer with it.
+      (let ((name (propertize thing 'face face)))
+        (list :name thing :face face :echo name
+              :fields fields :doc (concat name "\n" doc))))))
+
+(defun codex-ide-session-log--describe-item (node final)
+  "Return the documentation of item NODE, as for `codex-ide-session-log--line-doc'.
+FINAL non-nil means NODE is its turn's final reply.  The echo names an
+unusual status and what sets NODE apart; when that is nothing, it is
+NODE's content, as Flymake echoes a diagnostic's message."
+  (let ((raw (codex-ide-graph-node-raw node)))
+    (codex-ide-session-log--line-doc
+     (if final "final reply" (codex-ide-session-log-type-label node))
+     (codex-ide-session-log-type-face node)
+     (codex-ide-session-log--join
+      (cons (codex-ide-session-log--status-text
+             (codex-ide-graph-node-property node :status) raw)
+            (or (codex-ide-session-log--item-facts node)
+                (when-let* ((text (codex-ide-session-log--one-line
+                                   (codex-ide-session-log--item-text node))))
+                  (list (truncate-string-to-width text 80 nil nil "..."))))))
+     (codex-ide-session-log--item-fields node))))
+
+(defun codex-ide-session-log--describe-turn (graph turn)
+  "Return the documentation of TURN in GRAPH.
+See `codex-ide-session-log--line-doc'."
+  (codex-ide-session-log--line-doc
+   "turn" 'codex-ide-session-log-prompt
+   (codex-ide-session-log--join
+    (list (codex-ide-session-log--status-text
+           (codex-ide-graph-turn-status turn) (codex-ide-graph-turn-raw turn))
+          (codex-ide-session-log--item-count graph turn)))
+   (codex-ide-session-log--turn-fields graph turn)))
 
 (defun codex-ide-session-log-describe-line (&optional position)
-  "Return a description of the log line at POSITION, or nil.
-It names the line's type character, the Codex item type behind it, and its
-status, so the type column can be read without a legend."
+  "Return the documentation of the log line at POSITION, or nil.
+The value is a plist, as `codex-ide-session-log--line-doc' returns: :name
+is the line's type, shown in :face; :echo is a short line of what sets it
+apart, such as the files a change touched; :fields and :doc are its full
+metadata.  Eldoc shows \"thing: echo\" in the echo area and the doc in
+`eldoc-doc-buffer'; `SPC' shows the fields above the entry's content."
   (save-excursion
     (when position (goto-char position))
     (when-let* ((graph codex-ide-session-log--graph)
@@ -461,14 +692,29 @@ status, so the type column can be read without a legend."
            (eq node (codex-ide-session-log--reply-node graph turn)))
         (codex-ide-session-log--describe-turn graph turn)))))
 
-(defun codex-ide-session-log--eldoc (&rest _)
-  "Return the description of the log line at point for eldoc."
-  (codex-ide-session-log-describe-line))
+(defun codex-ide-session-log--eldoc (callback &rest _)
+  "Report the documentation of the log line at point to eldoc's CALLBACK."
+  (when-let* ((doc (codex-ide-session-log-describe-line)))
+    (funcall callback (plist-get doc :doc)
+             :thing (plist-get doc :thing)
+             :face (plist-get doc :face)
+             :echo (plist-get doc :echo))
+    t))
 
 (defun codex-ide-session-log--help-echo (window _object position)
-  "Return the description of the log line at POSITION in WINDOW."
+  "Return the keys that act on the log line at POSITION in WINDOW.
+Like other Emacs lists, hovering names actions; eldoc describes the line."
   (with-current-buffer (window-buffer window)
-    (codex-ide-session-log-describe-line position)))
+    (substitute-command-keys
+     (concat "\\<codex-ide-session-log-mode-map>"
+             "\\[codex-ide-session-log-visit]: visit in transcript, "
+             "\\[codex-ide-session-log-show-or-scroll-up]: show, "
+             "\\[codex-ide-session-log-copy]: copy"
+             (when (save-excursion
+                     (goto-char position)
+                     (codex-ide-session-log--file-change-at-point))
+               (concat ", \\[codex-ide-session-log-diff]: diff, "
+                       "\\[codex-ide-session-log-visit-file]: open file"))))))
 
 ;;; Rendering
 
@@ -1015,52 +1261,188 @@ mentions use, limited to those files."
          (path (and change (funcall path-of change))))
     (unless path
       (user-error "No file chosen"))
-    (unless (file-exists-p path)
-      (user-error "%s no longer exists" (abbreviate-file-name path)))
-    (pop-to-buffer (find-file-noselect path))
-    (when-let* ((line (codex-ide-session-log--change-line change)))
-      (goto-char (point-min))
-      (forward-line (1- line)))))
+    (codex-ide-session-log--visit-path
+     path (codex-ide-session-log--change-line change))))
 
-(defun codex-ide-session-log--detail-text (node)
-  "Return the full text shown for item NODE."
+(defun codex-ide-session-log--json-text (value)
+  "Return VALUE, data Codex sent as JSON, as pretty-printed JSON text.
+Strings are returned as they are."
+  (cond ((null value) nil)
+        ((stringp value) value)
+        (t (let ((json-encoding-pretty-print t))
+             (condition-case nil
+                 (json-encode value)
+               (error (pp-to-string value)))))))
+
+(defun codex-ide-session-log--result-text (result)
+  "Return the readable text of a tool RESULT: its text parts, or its data."
+  (or (codex-ide-session-log--join-lines
+       (mapcar (lambda (part) (alist-get 'text part))
+               (alist-get 'content result)))
+      (codex-ide-session-log--json-text result)))
+
+(defun codex-ide-session-log--visit-path (path &optional line)
+  "Visit PATH in another window, at LINE when it is non-nil."
+  (unless (file-exists-p path)
+    (user-error "%s no longer exists" (abbreviate-file-name path)))
+  (pop-to-buffer (find-file-noselect path))
+  (when line
+    (goto-char (point-min))
+    (forward-line (1- line))))
+
+(define-button-type 'codex-ide-session-log-file
+  'follow-link t
+  'help-echo "mouse-2, RET: visit this file"
+  'action (lambda (button)
+            (codex-ide-session-log--visit-path
+             (button-get button 'codex-ide-path)
+             (button-get button 'codex-ide-line))))
+
+(define-button-type 'codex-ide-session-log-url
+  'follow-link t
+  'help-echo "mouse-2, RET: open this link"
+  'action (lambda (button) (browse-url (button-get button 'codex-ide-url))))
+
+(defun codex-ide-session-log--file-button (text path &optional line)
+  "Return TEXT as a button visiting PATH, at LINE when it is non-nil."
+  (make-text-button (copy-sequence text) nil
+                    :type 'codex-ide-session-log-file
+                    'codex-ide-path path
+                    'codex-ide-line line))
+
+(defun codex-ide-session-log--diff-with-locations (diff path)
+  "Return DIFF in diff faces, each line knowing the line of PATH it shows.
+`codex-ide-session-log-detail-visit' uses that to visit the line.  A diff
+without hunks, such as a whole added file, shows PATH from its first line."
+  (let ((line 1))
+    (mapconcat
+     (lambda (text)
+       (let ((here line)
+             (face nil))
+         (cond
+          ((string-match "\\`@@ -[0-9,]+ \\+\\([0-9]+\\)" text)
+           (setq line (string-to-number (match-string 1 text))
+                 here line
+                 face 'diff-hunk-header))
+          ((string-match-p "\\`\\(\\+\\+\\+\\|---\\) " text)
+           (setq face 'diff-file-header))
+          ((string-prefix-p "-" text) (setq face 'diff-removed))
+          (t
+           (when (string-prefix-p "+" text) (setq face 'diff-added))
+           (setq line (1+ line))))
+         (propertize text
+                     'face face
+                     'codex-ide-session-log-location (cons path here))))
+     (split-string (string-trim-right diff) "\n")
+     "\n")))
+
+(defun codex-ide-session-log--insert-change (change)
+  "Insert file CHANGE as a foldable section: what was done to it, then its diff.
+The heading and every diff line know their place in the file, so RET there
+visits it."
+  (when-let* ((path (alist-get 'path change))
+              ((stringp path)))
+    (let* ((full (expand-file-name path codex-ide-session-log--directory))
+           (description (codex-ide-session-log--change-description
+                         change (lambda (path)
+                                  (abbreviate-file-name
+                                   (expand-file-name
+                                    path codex-ide-session-log--directory))))))
+      (codex-ide-section-insert-page-section
+       'file
+       (propertize (concat (car description) " " (cdr description))
+                   'codex-ide-session-log-location
+                   (cons full (codex-ide-session-log--change-line change)))
+       (lambda (_section)
+         (insert (codex-ide-session-log--diff-with-locations
+                  (or (alist-get 'diff change) "") full)
+                 "\n"))))))
+
+(defun codex-ide-session-log--insert-item-content (node)
+  "Insert what item NODE says or does, as foldable sections.
+The header already gives the metadata, so this is a message's text, a
+command's output, each changed file with its diff, a tool call's arguments
+and result, and so on."
   (let ((item (codex-ide-graph-node-raw node)))
     (pcase (codex-ide-graph-node-type node)
       ((or 'user-message 'assistant-message 'plan 'hook-prompt)
-       (codex-ide-session-log--message-text node))
-      ('reasoning (codex-ide-session-log--reasoning-text item))
+       (codex-ide-section-insert-text
+        (codex-ide-session-log-type-label node)
+        (codex-ide-session-log--message-text node)))
+      ('reasoning
+       (codex-ide-section-insert-text
+        "Reasoning" (codex-ide-session-log--reasoning-text item)))
       ('command
-       (concat "$ " (codex-ide-session-log--command-text item) "\n"
-               (if-let* ((cwd (alist-get 'cwd item))) (format "in %s\n" cwd) "")
-               (if-let* ((code (alist-get 'exitCode item)))
-                   (format "exit %s\n" code)
-                 "")
-               "\n"
-               (or (alist-get 'aggregatedOutput item) "")))
+       (codex-ide-section-insert-text
+        "Output" (alist-get 'aggregatedOutput item)))
       ('file-change
-       (mapconcat
-        (lambda (change)
-          (concat (format "%s %s\n"
-                          (codex-ide-session-log--change-kind change)
-                          (or (alist-get 'path change) "unknown"))
-                  (or (alist-get 'diff change) "")))
-        (alist-get 'changes item)
-        "\n"))
-      (_ (pp-to-string item)))))
+       (mapc #'codex-ide-session-log--insert-change (alist-get 'changes item)))
+      ((or 'mcp-tool-call 'dynamic-tool-call 'collab-tool-call
+           'function-call-output 'agent-tool-call)
+       (codex-ide-section-insert-text
+        "Arguments"
+        (codex-ide-session-log--json-text (alist-get 'arguments item)))
+       (codex-ide-section-insert-text
+        "Result"
+        (codex-ide-session-log--result-text
+         (or (alist-get 'result item) (alist-get 'output item)))))
+      ('web-search
+       (codex-ide-section-insert-text
+        "Results"
+        (mapconcat
+         (lambda (result)
+           (concat (or (alist-get 'title result) "untitled")
+                   (when-let* ((url (alist-get 'url result))
+                               ((stringp url)))
+                     (concat "\n  " (make-text-button
+                                     (copy-sequence url) nil
+                                     :type 'codex-ide-session-log-url
+                                     'codex-ide-url url)))))
+         (alist-get 'results item)
+         "\n")))
+      ((or 'image-view 'image-generation 'compaction) nil)
+      (_ (codex-ide-section-insert-text
+          "Data" (pp-to-string item))))))
 
-(defun codex-ide-session-log--turn-detail-text (turn)
-  "Return the full text shown for TURN: every item, in order."
-  (mapconcat
-   (lambda (node)
-     (concat (propertize (format "%s %s"
-                                 (codex-ide-session-log-type-character node)
-                                 (codex-ide-session-log-item-summary node))
-                         'face 'bold)
-             "\n\n"
-             (or (codex-ide-session-log--detail-text node) "")
-             "\n"))
-   (codex-ide-session-log--turn-nodes codex-ide-session-log--graph turn)
-   "\n"))
+(defun codex-ide-session-log--insert-entry (doc node turn)
+  "Insert the detail page of item NODE, or of TURN when NODE is nil.
+Like a Magit revision buffer, DOC's type heads the page above its fields,
+then come foldable sections: NODE's content, or one section per item of
+TURN."
+  (codex-ide-section-insert
+   'header nil
+   (propertize (codex-ide-section-title (plist-get doc :name))
+               'face (list 'bold (plist-get doc :face)))
+   (lambda (_section)
+     (insert (codex-ide-section-fields-text
+              (plist-get doc :fields) 'codex-ide-section-field-label)
+             "\n\n")))
+  (if node
+      (codex-ide-session-log--insert-item-content node)
+    (dolist (item (codex-ide-session-log--turn-nodes
+                   codex-ide-session-log--graph turn))
+      (codex-ide-section-insert
+       'item (codex-ide-graph-node-id item)
+       (propertize (format "%s %s"
+                           (codex-ide-session-log-type-character item)
+                           (codex-ide-session-log-item-summary item))
+                   'face
+                   (list 'bold (codex-ide-session-log-type-face item)))
+       (lambda (_section)
+         (codex-ide-session-log--insert-item-content item))))))
+
+(defun codex-ide-session-log-detail-visit ()
+  "Visit the file or link at point on a detail page.
+On a button, follow it; on a diff line, visit the line of the file it
+shows; on a changed file's heading, visit its first change.  On any other
+section heading, fold or unfold the section."
+  (interactive)
+  ;; The whole line shows one place, so its end counts too.
+  (if-let* (((not (button-at (point))))
+            (location (get-text-property (line-beginning-position)
+                                         'codex-ide-session-log-location)))
+      (codex-ide-session-log--visit-path (car location) (cdr location))
+    (codex-ide-section-visit-or-toggle)))
 
 (defun codex-ide-session-log--entry-key ()
   "Return the key of the entry at point: a node id or a turn id."
@@ -1073,17 +1455,21 @@ mentions use, limited to those files."
          (node (codex-ide-session-log--node-at-point))
          (turn (codex-ide-session-log--turn-at-point))
          (key (codex-ide-session-log--entry-key))
-         (text (cond
-                (node (codex-ide-session-log--detail-text node))
-                (turn (codex-ide-session-log--turn-detail-text turn))
-                (t (user-error "No entry at point"))))
+         (doc (or (codex-ide-session-log-describe-line)
+                  (user-error "No entry at point")))
+         (graph codex-ide-session-log--graph)
+         (directory codex-ide-session-log--directory)
          (buffer (get-buffer-create codex-ide-session-log--detail-buffer-name)))
     (with-current-buffer buffer
       (unless (derived-mode-p 'codex-ide-session-log-detail-mode)
         (codex-ide-session-log-detail-mode))
+      ;; The page resolves paths and items against its log's session.
+      (setq codex-ide-session-log--graph graph
+            codex-ide-session-log--directory directory)
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert (or text ""))
+        (codex-ide-section-reset)
+        (codex-ide-session-log--insert-entry doc node turn)
         (goto-char (point-min)))
       (setq codex-ide-session-log--source-buffer (cons log-buffer key)))
     (codex-ide-display-buffer
@@ -1166,20 +1552,8 @@ mentions use, limited to those files."
     (goto-char (codex-ide-section-heading-start section))
     (codex-ide-section-toggle section)))
 
-(defun codex-ide-session-log-toggle-all-turns ()
-  "Collapse every turn, or expand them all when all are collapsed.
-Collapsed turns still show their prompt and final reply.  When the line at
-point gets hidden, point moves to its turn."
-  (interactive)
-  (let ((turns (or (codex-ide-session-log--turn-sections)
-                   (user-error "No turns")))
-        (current (codex-ide-session-log--turn-section-at-point)))
-    (mapc (if (seq-every-p #'codex-ide-section-hidden turns)
-              #'codex-ide-section-show
-            #'codex-ide-section-hide)
-          turns)
-    (when (and current (invisible-p (point)))
-      (goto-char (codex-ide-section-heading-start current)))))
+(define-obsolete-function-alias 'codex-ide-session-log-toggle-all-turns
+  #'codex-ide-section-toggle-all "2026-12-07")
 
 (defun codex-ide-session-log-next-turn ()
   "Move to the next turn, updating the detail window when visible."
@@ -1221,7 +1595,7 @@ Update the detail window when visible."
                    'codex-ide-session-log-next-turn
                    'codex-ide-session-log-previous-turn
                    'codex-ide-session-log-toggle-turn
-                   'codex-ide-session-log-toggle-all-turns
+                   'codex-ide-section-toggle-all
                    'codex-ide-session-log-refresh)
 
 (provide 'codex-ide-session-log)

@@ -320,10 +320,15 @@ Type characters:
 | `^` | Context compaction |
 | `.` | Anything else |
 
-You don't need to memorize these: the echo area (through `eldoc`) describes
-the line at point, naming the type, the Codex item type behind it, and its
-status, e.g. `$ shell command (commandExecution) · completed · exit 0 · took
-2.3s`.  Hovering an item line with the mouse shows the same text.
+You don't need to memorize these: eldoc names the type of the line at point
+in the echo area, in the type's color, with what sets it apart, such as the
+files a change touched, e.g. `file change: edited ev-view.c, ev-window.c ·
+added ev-utils.h`.  Only the unusual is named: a failure (`failed with exit
+2`) or an entry still running, but not a normal completion; otherwise the
+entry's content is shown.  The full metadata, such as whole paths, the
+command's directory and the files it read or searched, when the entry
+started, and how long it took, is on its detail page (`SPC`).  Hovering an
+item line with the mouse, or `C-h .` on it, lists the keys that act on it.
 
 Columns are colored like `magit-log`: the id like `magit-hash`, the tree like
 `magit-log-graph`, the time like `magit-log-date`, and the message in the
@@ -344,8 +349,14 @@ Key bindings in `codex-ide-session-log-mode`:
 - `RET` goes to the entry at point in the session transcript: the item itself
   on an item line, or the prompt text (after its `> `) on a turn line.  It
   resumes the session first when it is not open.
-- `SPC` shows the entry at point in another window (a whole turn on a turn
-  heading) and scrolls it when it is already shown; `DEL` scrolls back.
+- `SPC` shows the entry at point in another window and scrolls it when it
+  is already shown; `DEL` scrolls back.  Like a Magit revision, the page
+  starts with the entry's metadata (status, exit code, directory, start
+  time, duration, id), then its content in sections that fold with `TAB`:
+  a message's text, a command's output, each changed file with its diff, a
+  tool call's arguments and result.  On a turn heading it shows the whole
+  turn, one section per item.  Paths are links: `RET` or a click visits a
+  file, and `RET` on a diff line visits that line of the file.
   While that window is visible, `n` and `p` update it.
 - `g` re-reads the session, keeping expanded turns and point.
 - `w` copies the entry at point: a turn's prompt, or an item's content (a

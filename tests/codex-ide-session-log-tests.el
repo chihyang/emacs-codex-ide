@@ -116,7 +116,7 @@
          (node (codex-ide-graph-node graph "t/u")))
     (should (equal (codex-ide-session-log-item-summary node)
                    "Rename the helper"))
-    (should (equal (codex-ide-session-log--detail-text node)
+    (should (equal (codex-ide-session-log--message-text node)
                    "Rename the helper"))
     ;; The model keeps the prompt exactly as Codex stored it.
     (should (equal (alist-get 'text (codex-ide-graph-node-raw node)) prompt))))
@@ -157,34 +157,238 @@
           (should (codex-ide-graph-node graph "t/r1")))
       (kill-buffer buffer))))
 
+(defun codex-ide-session-log-test--echo (doc)
+  "Return DOC as eldoc echoes it: \"thing: echo\"."
+  (and doc (concat (plist-get doc :thing) ": " (plist-get doc :echo))))
+
 (ert-deftest codex-ide-session-log-describes-line-at-point ()
-  (progn
-    (codex-ide-session-log-test--with-log
-      ;; Eldoc and the mouse show the same description.
-      (should eldoc-mode)
-      (should (memq #'codex-ide-session-log--eldoc
-                    eldoc-documentation-functions))
-      (cl-flet ((describe (text)
+  (codex-ide-session-log-test--with-log
+    (should eldoc-mode)
+    (should (memq #'codex-ide-session-log--eldoc
+                  eldoc-documentation-functions))
+    (cl-flet ((echo (text)
+                (codex-ide-session-log-test--goto text)
+                (codex-ide-session-log-test--echo
+                 (codex-ide-session-log-describe-line))))
+      (should (equal (echo "> Fix the refresh race")
+                     "turn: 3 items"))
+      ;; With nothing unusual to say, the entry's content is echoed.
+      (should (equal (echo "|-$ make test") "shell command: make test"))
+      (should (equal (echo "|-+ ") "file change: edited a.el"))
+      (should (equal (echo "`-< Fixed the race")
+                     "final reply: Fixed the race. Added a test."))
+      (should (equal (echo "`-$ make all") "shell command: failed · make all"))
+      ;; Eldoc gets the type as :thing in the type's face, the short text
+      ;; as :echo, and the full details for `eldoc-doc-buffer'.
+      (codex-ide-session-log-test--goto "|-$ make test")
+      (let (reported)
+        (should (codex-ide-session-log--eldoc
+                 (lambda (doc &rest plist) (setq reported (cons doc plist)))))
+        (should (equal (plist-get (cdr reported) :thing) "shell command"))
+        (should (eq (plist-get (cdr reported) :face) 'codex-ide-session-log-tool))
+        (should (equal (plist-get (cdr reported) :echo) "make test"))
+        (should (string-match-p "^Command: +make test$" (car reported)))
+        (should (string-match-p "^Status: +completed$" (car reported))))
+      ;; Hovering names the keys that act on the line, as other Emacs lists
+      ;; do; file changes add their own.
+      (cl-flet ((hover (text)
                   (codex-ide-session-log-test--goto text)
-                  (codex-ide-session-log-describe-line)))
-        (should (equal (describe "> Fix the refresh race")
-                       "> prompt (turn) · completed · 3 items · took 41.0s"))
-        (should (equal (describe "|-$ make test")
-                       "$ shell command (commandExecution) · completed"))
-        (should (equal (describe "|-+ ")
-                       "+ file change (fileChange) · completed · 1 file"))
-        (should (equal (describe "`-< Fixed the race")
-                       "< final reply (agentMessage)"))
-        (should (equal (describe "`-$ make all")
-                       "$ shell command (commandExecution) · failed"))
-        (codex-ide-session-log-test--goto "|-$ make test")
-        (let ((help (get-text-property (point) 'help-echo)))
-          (should (functionp help))
-          (should (equal (funcall help (selected-window) nil (point))
-                         (codex-ide-session-log-describe-line))))
-        ;; The header has no description.
-        (goto-char (point-min))
-        (should-not (codex-ide-session-log-describe-line))))))
+                  (funcall (get-text-property (point) 'help-echo)
+                           (selected-window) nil (point))))
+        (should (string-match-p "RET: visit in transcript" (hover "|-$ make test")))
+        (should-not (string-match-p "diff" (hover "|-$ make test")))
+        (should (string-match-p "d: diff, o: open file" (hover "|-+ "))))
+      ;; The header has no description.
+      (goto-char (point-min))
+      (should-not (codex-ide-session-log-describe-line)))))
+
+(ert-deftest codex-ide-session-log-describes-item-details ()
+  (let* ((graph
+          (codex-ide-graph-from-thread-read
+           '((thread
+              (id . "t")
+              (turns
+               ((id . "x")
+                (items
+                 ((id . "f") (type . "fileChange") (status . "completed")
+                  (changes ((path . "/p/src/a.el") (kind (type . "update")))
+                           ((path . "/p/b.el") (kind (type . "add")))
+                           ((path . "/p/c.el") (kind (type . "update")))
+                           ((path . "/p/old.el")
+                            (kind (type . "update") (move_path . "/p/new.el")))))
+                 ((id . "c") (type . "commandExecution") (status . "completed")
+                  (command . "sed -n 1,9p src/a.el && rg foo lib")
+                  (commandActions
+                   ((type . "read") (name . "a.el") (path . "/p/src/a.el"))
+                   ((type . "search") (query . "foo") (path . "/p/lib"))
+                   ((type . "unknown") (command . "make")))
+                  (exitCode . 0))
+                 ((id . "r") (type . "reasoning")
+                  (startedAtMs . 1000) (completedAtMs . 5500))
+                 ((id . "w") (type . "webSearch") (query . "q")
+                  (action (type . "search") (queries "q1" "q2"))
+                  (results ((title . "A")) ((title . "B"))))
+                 ((id . "i") (type . "imageView") (path . "/tmp/shot.png"))
+                 ((id . "m") (type . "mcpToolCall") (status . "failed")
+                  (server . "s") (tool . "t")
+                  (error (message . "server gone\nretry later")))
+                 ((id . "m2") (type . "mcpToolCall") (status . "failed")
+                  (server . "s") (tool . "t") (arguments (path . "a.el"))
+                  (result (content ((type . "text") (text . "no socket")))))
+                 ((id . "c2") (type . "commandExecution") (status . "completed")
+                  (command . "true") (exitCode . 0) (durationMs . 40))
+                 ((id . "c3") (type . "commandExecution") (status . "failed")
+                  (command . "false") (exitCode . 2))))))))))
+    (cl-flet* ((doc (id)
+                 (codex-ide-session-log--describe-item
+                  (codex-ide-graph-node graph (concat "t/" id)) nil))
+               (describe (id)
+                 (codex-ide-session-log-test--echo (doc id))))
+      ;; Files by base name, grouped by what happened to them.
+      (should (equal (describe "f")
+                     (concat "file change: edited a.el, c.el"
+                             " · added b.el · moved old.el to new.el")))
+      ;; A command echoes itself; what it read or searched would make the
+      ;; echo wrap, so that is on the detail page.
+      (should (equal (describe "c")
+                     "shell command: sed -n 1,9p src/a.el && rg foo lib"))
+      (should (string-match-p
+               "^Actions: +reads /p/src/a.el\n +searches \"foo\" in /p/lib$"
+               (plist-get (doc "c") :doc)))
+      ;; Durations also come from start and completion times.
+      ;; With nothing to add, only the type is echoed; the duration is on
+      ;; the detail page.
+      (should (equal (plist-get (doc "r") :echo) "reasoning"))
+      (should-not (plist-get (doc "r") :thing))
+      (should (equal (describe "w") "web search: 2 queries · 2 results"))
+      ;; Tool calls show their arguments and result as text, not raw data.
+      (with-temp-buffer
+        (codex-ide-session-log-detail-mode)
+        (let ((inhibit-read-only t))
+          (codex-ide-session-log--insert-item-content
+           (codex-ide-graph-node graph "t/m2")))
+        (should (equal (buffer-substring-no-properties (point-min) (point-max))
+                       (concat "Arguments\n{\n  \"path\": \"a.el\"\n}\n\n"
+                               "Result\nno socket\n\n"))))
+      (should (equal (describe "i") "image view: shot.png"))
+      (should (equal (describe "m") "MCP tool call: failed · server gone retry later"))
+      (should (equal (describe "m2") "MCP tool call: failed · no socket"))
+      ;; A completed entry, a zero exit code, and a duration under a second
+      ;; say nothing, so the command itself is echoed; a failing exit code
+      ;; says how the command failed.
+      (should (equal (describe "c2") "shell command: true"))
+      (should (equal (describe "c3") "shell command: failed with exit 2 · false"))
+      ;; The doc buffer and the detail page have all the fields, aligned.
+      (let ((text (plist-get (doc "f") :doc)))
+        (should (string-match-p "^Changes: +edited /p/src/a.el$" text))
+        (should (string-match-p "^ +moved /p/old.el to /p/new.el$" text))
+        (should (string-match-p "^Status: +completed$" text))
+        (should (string-match-p "^Id: +f$" text)))
+      (let ((text (plist-get (doc "c2") :doc)))
+        (should (string-match-p "^Exit: +0$" text))
+        (should (string-match-p "^Duration: +0.0s$" text)))
+      (should (string-match-p "^Error: +server gone\n +retry later$"
+                              (plist-get (doc "m") :doc)))
+      (should (string-match-p "^Started: +19[67][0-9]-"
+                              (plist-get (doc "r") :doc)))
+      ;; No raw Codex type names.
+      (dolist (id '("f" "c" "r" "w" "i" "m" "c3"))
+        (should-not (string-match-p "(" (describe id)))))))
+
+(ert-deftest codex-ide-session-log-detail-page-links-and-folds ()
+  (let* ((root (file-name-as-directory (make-temp-file "codex-log-page-" t)))
+         (a (expand-file-name "a.el" root))
+         (graph (codex-ide-graph-from-thread-read
+                 `((thread
+                    (id . "t4")
+                    (turns
+                     ((id . "x")
+                      (items
+                       ((id . "u") (type . "userMessage") (text . "edit"))
+                       ((id . "c") (type . "commandExecution")
+                        (status . "completed") (command . "cat a.el")
+                        (cwd . ,root) (aggregatedOutput . "one\n")
+                        (commandActions
+                         ((type . "read") (name . "a.el") (path . "a.el"))))
+                       ((id . "f") (type . "fileChange") (status . "completed")
+                        (changes ((path . ,a) (kind (type . "update"))
+                                  (diff . "@@ -2,2 +2,3 @@\n two\n-old\n+new\n+more\n")))))))))))
+         log)
+    (with-temp-file a (insert "one\ntwo\nnew\nmore\n"))
+    (unwind-protect
+        (save-window-excursion
+          (setq log (codex-ide-session-log-show-thread "t4" root graph))
+          (with-current-buffer log
+            (codex-ide-session-log-test--goto "|-$ cat a.el")
+            (codex-ide-session-log-show-or-scroll-up))
+          (with-current-buffer codex-ide-session-log--detail-buffer-name
+            (should (derived-mode-p 'codex-ide-section-mode))
+            (should (eq (key-binding (kbd "RET"))
+                        #'codex-ide-session-log-detail-visit))
+            (should (eq (key-binding (kbd "TAB"))
+                        #'codex-ide-section-toggle-at-point))
+            ;; The directory and the file the command read are buttons.
+            (goto-char (point-min))
+            (search-forward "Directory: ")
+            (should (equal (button-get (button-at (point)) 'codex-ide-path)
+                           root))
+            (search-forward "reads ")
+            (should (equal (button-get (button-at (point)) 'codex-ide-path) a))
+            ;; A detail page names files in full, not by base name.
+            (should (equal (button-label (button-at (point)))
+                           (abbreviate-file-name a)))
+            (save-window-excursion
+              (codex-ide-session-log-detail-visit)
+              (should (equal buffer-file-name a))
+              (kill-buffer))
+            ;; Output is a foldable section.
+            (goto-char (point-min))
+            (search-forward "Output")
+            (let ((section (codex-ide-section-at-point)))
+              (should (eq (codex-ide-section-type section) 'content))
+              ;; RET on a heading with nothing to visit folds it.
+              (codex-ide-session-log-detail-visit)
+              (should (codex-ide-section-hidden section))
+              (codex-ide-session-log-detail-visit)
+              (should-not (codex-ide-section-hidden section))
+              (codex-ide-section-toggle-at-point)
+              (should (codex-ide-section-hidden section))
+              (should (invisible-p (codex-ide-section-body-start section)))))
+          (with-current-buffer log
+            (codex-ide-session-log-test--goto (concat "`-+ " a))
+            (codex-ide-session-log-show-or-scroll-up))
+          (with-current-buffer codex-ide-session-log--detail-buffer-name
+            ;; Each changed file is a section; RET on a diff line visits the
+            ;; line of the file it shows, and on the heading the first change.
+            (goto-char (point-min))
+            (search-forward "+more")
+            (save-window-excursion
+              (codex-ide-session-log-detail-visit)
+              (should (equal buffer-file-name a))
+              (should (= (line-number-at-pos) 4))
+              (kill-buffer))
+            (goto-char (point-min))
+            (re-search-forward "^Edited ")
+            (should (eq (codex-ide-section-type (codex-ide-section-at-point))
+                        'file))
+            (save-window-excursion
+              (codex-ide-session-log-detail-visit)
+              (should (= (line-number-at-pos) 2))
+              (kill-buffer))
+            ;; A field line that names no file has nothing to visit.
+            (goto-char (point-min))
+            (search-forward "Status:")
+            (should-error (codex-ide-session-log-detail-visit)
+                          :type 'user-error)
+            ;; The page's title heading folds its fields.
+            (goto-char (point-min))
+            (codex-ide-session-log-detail-visit)
+            (should (codex-ide-section-hidden (codex-ide-section-at-point)))))
+      (when (buffer-live-p log)
+        (kill-buffer log))
+      (when-let* ((page (get-buffer codex-ide-session-log--detail-buffer-name)))
+        (kill-buffer page))
+      (delete-directory root t))))
 
 (ert-deftest codex-ide-session-log-forks-before-turn ()
   (let (forked opened started seeded prompt (answer t))
@@ -553,18 +757,37 @@
       (should (get-buffer-window detail))
       (with-current-buffer detail
         (should (derived-mode-p 'codex-ide-session-log-detail-mode))
-        (should (string-match-p "\\`\\$ make test\n" (buffer-string)))
-        (should (string-match-p "all passed" (buffer-string))))
+        ;; Like a Magit revision: the type, aligned fields, then content.
+        (should (string-prefix-p
+                 (concat "Shell command\n"
+                         "Command: make test\n"
+                         "Status:  completed\n"
+                         "Id:      c1\n"
+                         "\n"
+                         "Output\n"
+                         "all passed")
+                 (buffer-string)))
+        (goto-char (point-min))
+        (search-forward "Status:")
+        (should (eq (get-text-property (match-beginning 0) 'face)
+                    'codex-ide-section-field-label)))
       ;; A second SPC scrolls the shown entry instead of re-rendering it.
       (should (codex-ide-session-log--shown-window))
       ;; Moving with n follows point in the visible detail window.
       (codex-ide-session-log-next)
       (with-current-buffer detail
-        (should (string-match-p "update a.el\n@@" (buffer-string))))
+        (should (string-match-p "^Changes: edited .*a\\.el$" (buffer-string)))
+        ;; Diffs keep their diff faces.
+        (goto-char (point-min))
+        (search-forward "+new")
+        (should (eq (get-text-property (match-beginning 0) 'face)
+                    'diff-added)))
       ;; On a turn heading, the whole turn is shown.
       (codex-ide-session-log-test--goto "> Fix the refresh race")
       (codex-ide-session-log-show-or-scroll-up)
       (with-current-buffer detail
+        (should (string-prefix-p "Turn\nItems:" (buffer-string)))
+        (should (string-match-p "^Duration: +41\\.0s$" (buffer-string)))
         (should (string-match-p "Fix the refresh race" (buffer-string)))
         (should (string-match-p "make test" (buffer-string)))
         (should (string-match-p "Added a test" (buffer-string)))))))
@@ -732,13 +955,13 @@
   (codex-ide-session-log-test--with-log
     ;; The test log starts collapsed, so the first toggle expands every turn.
     (codex-ide-session-log-test--goto "> Run the full suite")
-    (codex-ide-session-log-toggle-all-turns)
+    (codex-ide-section-toggle-all)
     (should (codex-ide-session-log-test--line-visible-p "|-$ make test"))
     (should (codex-ide-session-log-test--line-visible-p "`-$ make all"))
     ;; From an item line, it collapses every turn and moves point to the
     ;; item's turn; final replies stay visible.
     (codex-ide-session-log-test--goto "|-$ make test")
-    (codex-ide-session-log-toggle-all-turns)
+    (codex-ide-section-toggle-all)
     (should-not (codex-ide-session-log-test--line-visible-p "|-$ make test"))
     (should-not (codex-ide-session-log-test--line-visible-p "`-$ make all"))
     (should (codex-ide-session-log-test--line-visible-p "`-< Fixed the race"))
@@ -747,7 +970,7 @@
       (should (= (point) (codex-ide-section-heading-start turn))))
     (dolist (key '("<backtab>" "<S-tab>"))
       (should (eq (key-binding (kbd key))
-                  #'codex-ide-session-log-toggle-all-turns)))))
+                  #'codex-ide-section-toggle-all)))))
 
 (ert-deftest codex-ide-session-log-shows-diffs ()
   (codex-ide-session-log-test--with-log
