@@ -204,8 +204,9 @@ The view shows whether the plugin is installed, enabled, and available, with
 `Install`, `Uninstall`, `Enable`, and `Disable` buttons for the operations
 that apply, as in `describe-package`, and `g` reloads it;
 after any plugin operation an open view shows the new state.
-In the agents list, `RET` opens or resumes a session, `i` opens its detail view,
-`l` opens its session log,
+In the agents list, `RET` opens or resumes a session, `i` opens its detail view
+(foldable Overview, Relationships, and Preview sections, with parent and
+subagents as links), `l` opens its session log,
 and `e` renames it through the Codex app server. `c` starts a new session in the
 selected row's working directory. `f` marks a session for forking and `F` forks
 generic marks, or the current row when none exist. A fork copies the complete
@@ -344,7 +345,9 @@ Key bindings in `codex-ide-session-log-mode`:
 - `TAB` expands or collapses the turn at point, from any of its lines.
 - `S-TAB` collapses every turn, or expands them all when all are collapsed,
   from any line, as `S-TAB` folds the whole buffer in Magit and Org.
-  Collapsed turns still show their prompt and final reply.
+  Collapsed turns still show their prompt and final reply.  `S-TAB` folds
+  every top-level section the same way in the other sectioned buffers: the
+  status buffer, diffs, and the log entry and agent detail pages.
 - `n` and `p` move between visible entries; `M-n` and `M-p` move between turns.
 - `RET` goes to the entry at point in the session transcript: the item itself
   on an item line, or the prompt text (after its `> `) on a turn line.  It

@@ -15,6 +15,7 @@
 (require 'button)
 (require 'subr-x)
 (require 'codex-ide)
+(require 'codex-ide-section)
 (require 'codex-ide-session-list)
 
 (defvar-local codex-ide-agent-detail--query-directory nil
@@ -35,11 +36,12 @@
 (defvar-local codex-ide-agent-detail--seed-thread nil
   "List metadata used until the first detail read completes.")
 
-(defvar codex-ide-agent-detail-mode-map
-  (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map special-mode-map)
-    map)
+(defvar codex-ide-agent-detail-mode-map (make-sparse-keymap)
   "Keymap for `codex-ide-agent-detail-mode'.")
+
+;; At top level, so reloading fixes a map made when the page was not yet a
+;; section buffer.
+(set-keymap-parent codex-ide-agent-detail-mode-map codex-ide-section-mode-map)
 
 (define-key codex-ide-agent-detail-mode-map (kbd "g")
             #'codex-ide-agent-detail-refresh)
@@ -48,9 +50,16 @@
 (define-key codex-ide-agent-detail-mode-map (kbd "^")
             #'codex-ide-agent-detail-parent)
 
-(define-derived-mode codex-ide-agent-detail-mode special-mode "Codex-Agent-Detail"
-  "Mode for inspecting one Codex agent session and its relationships."
-  (setq-local revert-buffer-function #'codex-ide-agent-detail-refresh))
+(define-derived-mode codex-ide-agent-detail-mode codex-ide-section-mode
+  "Codex-Agent-Detail"
+  "Mode for inspecting one Codex agent session and its relationships.
+Like the session log's detail page, it has a heading, then sections that
+fold with \\[codex-ide-section-toggle-at-point].
+
+\\{codex-ide-agent-detail-mode-map}"
+  (setq-local revert-buffer-function #'codex-ide-agent-detail-refresh
+              truncate-lines nil
+              word-wrap t))
 
 (defun codex-ide-agent-detail--read-thread (session thread-id)
   "Read THREAD-ID metadata using query SESSION."
@@ -122,116 +131,116 @@
      (codex-ide-agent-detail--value-text (caar source))))
    (t "")))
 
-(defun codex-ide-agent-detail--insert-field (label value &optional face)
-  "Insert metadata field LABEL with VALUE, optionally using FACE for VALUE."
+(defun codex-ide-agent-detail--field (label value &optional face)
+  "Return field (LABEL . VALUE) for a detail section, VALUE shown in FACE."
   (let ((text (codex-ide-agent-detail--value-text value)))
-    (unless (string-empty-p text)
-      (insert (propertize (concat label ": ") 'face 'bold)
-              (propertize text 'face (or face 'default))
-              "\n"))))
+    (cons label (unless (string-empty-p text)
+                  (if face (propertize text 'face face) text)))))
 
-(defun codex-ide-agent-detail--insert-thread-button (thread)
-  "Insert a button that navigates to THREAD in this detail buffer."
+(defun codex-ide-agent-detail--thread-button (thread)
+  "Return THREAD's title as a button that shows THREAD in this buffer."
   (let ((thread-id (alist-get 'id thread)))
-    (insert-text-button
-     (codex-ide-agent-detail--title thread)
+    (make-text-button
+     (copy-sequence (codex-ide-agent-detail--title thread)) nil
      'follow-link t
      'help-echo (format "Inspect Codex thread %s" thread-id)
      'action (lambda (_button)
                (codex-ide-agent-detail--show-thread thread-id)))))
 
-(defun codex-ide-agent-detail--insert-overview (thread)
-  "Insert the overview fields for THREAD."
+(defun codex-ide-agent-detail--overview-fields (thread)
+  "Return the overview fields of THREAD."
   (let* ((session (codex-ide-agent-detail--session thread))
          (status (codex-ide-agent-detail--status thread))
-         (git-info (alist-get 'gitInfo thread)))
-    (codex-ide-agent-detail--insert-field
-     "Status" (codex-ide-renderer-status-label status)
-     'codex-ide-session-list-status-face)
-    (codex-ide-agent-detail--insert-field
-     "Running In"
-     (cond
-      (session "Emacs")
-      ((codex-ide-agent-detail--active-status-p status) "External")
-      (t "")))
-    (codex-ide-agent-detail--insert-field "Thread ID" (alist-get 'id thread)
-                                          'codex-ide-session-list-id-face)
-    (codex-ide-agent-detail--insert-field "Session ID" (alist-get 'sessionId thread)
-                                          'codex-ide-session-list-id-face)
-    (codex-ide-agent-detail--insert-field "Agent" (alist-get 'agentNickname thread))
-    (codex-ide-agent-detail--insert-field "Role" (alist-get 'agentRole thread))
-    (codex-ide-agent-detail--insert-field "Model" (alist-get 'model thread))
-    (codex-ide-agent-detail--insert-field
-     "Reasoning" (alist-get 'reasoningEffort thread))
-    (codex-ide-agent-detail--insert-field
-     "Provider" (alist-get 'modelProvider thread))
-    (codex-ide-agent-detail--insert-field
-     "Source" (codex-ide-agent-detail--source-label (alist-get 'source thread)))
-    (codex-ide-agent-detail--insert-field "Originator" (alist-get 'originator thread))
-    (codex-ide-agent-detail--insert-field "CLI Version" (alist-get 'cliVersion thread))
-    (codex-ide-agent-detail--insert-field
-     "Created" (codex-ide--format-thread-updated-at (alist-get 'createdAt thread)))
-    (codex-ide-agent-detail--insert-field
-     "Updated" (codex-ide--format-thread-updated-at (alist-get 'updatedAt thread)))
-    (codex-ide-agent-detail--insert-field
-     "Directory"
-     (when-let* ((directory (alist-get 'cwd thread)))
-       (abbreviate-file-name directory)))
-    (when (listp git-info)
-      (codex-ide-agent-detail--insert-field "Git Branch" (alist-get 'branch git-info))
-      (codex-ide-agent-detail--insert-field "Git Commit" (alist-get 'sha git-info))
-      (codex-ide-agent-detail--insert-field
-       "Git Repository" (alist-get 'repositoryUrl git-info)))))
+         (git-info (and (listp (alist-get 'gitInfo thread))
+                        (alist-get 'gitInfo thread)))
+         (field #'codex-ide-agent-detail--field))
+    (list
+     (funcall field "Status" (codex-ide-renderer-status-label status)
+              'codex-ide-session-list-status-face)
+     (funcall field "Running In"
+              (cond
+               (session "Emacs")
+               ((codex-ide-agent-detail--active-status-p status) "External")
+               (t "")))
+     (funcall field "Thread ID" (alist-get 'id thread)
+              'codex-ide-session-list-id-face)
+     (funcall field "Session ID" (alist-get 'sessionId thread)
+              'codex-ide-session-list-id-face)
+     (funcall field "Agent" (alist-get 'agentNickname thread))
+     (funcall field "Role" (alist-get 'agentRole thread))
+     (funcall field "Model" (alist-get 'model thread))
+     (funcall field "Reasoning" (alist-get 'reasoningEffort thread))
+     (funcall field "Provider" (alist-get 'modelProvider thread))
+     (funcall field "Source"
+              (codex-ide-agent-detail--source-label (alist-get 'source thread)))
+     (funcall field "Originator" (alist-get 'originator thread))
+     (funcall field "CLI Version" (alist-get 'cliVersion thread))
+     (funcall field "Created"
+              (codex-ide--format-thread-updated-at (alist-get 'createdAt thread)))
+     (funcall field "Updated"
+              (codex-ide--format-thread-updated-at (alist-get 'updatedAt thread)))
+     (funcall field "Directory"
+              (when-let* ((directory (alist-get 'cwd thread)))
+                (abbreviate-file-name directory)))
+     (funcall field "Git Branch" (alist-get 'branch git-info))
+     (funcall field "Git Commit" (alist-get 'sha git-info))
+     (funcall field "Git Repository" (alist-get 'repositoryUrl git-info)))))
 
-(defun codex-ide-agent-detail--insert-relationships ()
-  "Insert parent and direct subagent navigation for the current thread."
-  (insert (propertize "Relationships\n" 'face 'bold))
-  (if codex-ide-agent-detail--parent
-      (progn
-        (insert "Parent: ")
-        (codex-ide-agent-detail--insert-thread-button
-         codex-ide-agent-detail--parent)
-        (insert "\n"))
-    (insert (propertize "Parent: None\n" 'face 'shadow)))
-  (if codex-ide-agent-detail--children
-      (progn
-        (insert "Subagents:\n")
-        (dolist (child codex-ide-agent-detail--children)
-          (insert "  • ")
-          (codex-ide-agent-detail--insert-thread-button child)
-          (when-let* ((role (alist-get 'agentRole child)))
-            (insert (propertize (format "  %s" role) 'face 'shadow)))
-          (insert (propertize
-                   (format "  %s"
-                           (codex-ide-renderer-status-label
-                            (codex-ide-agent-detail--status child)))
-                   'face 'codex-ide-session-list-status-face)
-                  "\n")))
-    (insert (propertize "Subagents: None\n" 'face 'shadow))))
+(defun codex-ide-agent-detail--relationship-fields ()
+  "Return the parent and direct subagents of the current thread, as fields.
+Each related thread is a button that shows it in this buffer."
+  (let ((none (propertize "None" 'face 'shadow)))
+    (list
+     (cons "Parent"
+           (if codex-ide-agent-detail--parent
+               (codex-ide-agent-detail--thread-button
+                codex-ide-agent-detail--parent)
+             none))
+     (cons "Subagents"
+           (if codex-ide-agent-detail--children
+               (mapconcat
+                (lambda (child)
+                  (concat
+                   (codex-ide-agent-detail--thread-button child)
+                   (when-let* ((role (alist-get 'agentRole child)))
+                     (propertize (format "  %s" role) 'face 'shadow))
+                   (propertize
+                    (format "  %s"
+                            (codex-ide-renderer-status-label
+                             (codex-ide-agent-detail--status child)))
+                    'face 'codex-ide-session-list-status-face)))
+                codex-ide-agent-detail--children
+                "\n")
+             none)))))
 
 (defun codex-ide-agent-detail--render ()
-  "Render the current agent detail state."
+  "Render the current agent detail state.
+Like the session log's detail page: the title heads the page, then come
+foldable Overview, Relationships, and Preview sections."
   (let ((inhibit-read-only t)
         (thread codex-ide-agent-detail--thread))
     (erase-buffer)
-    (insert (propertize (codex-ide-agent-detail--title thread)
-                        'face '(:height 1.3 :weight bold))
-            "\n\n")
-    (insert-text-button
-     "Open session"
-     'follow-link t
-     'help-echo "Display or resume this Codex session"
-     'action (lambda (_button) (codex-ide-agent-detail-open-session)))
-    (insert "    "
-            (propertize "g refresh   ^ parent   q quit" 'face 'shadow)
-            "\n\n")
-    (insert (propertize "Overview\n" 'face 'bold))
-    (codex-ide-agent-detail--insert-overview thread)
-    (insert "\n")
-    (codex-ide-agent-detail--insert-relationships)
-    (when-let* ((preview (alist-get 'preview thread))
-                ((not (string-empty-p preview))))
-      (insert "\n" (propertize "Preview\n" 'face 'bold) preview "\n"))
+    (codex-ide-section-reset)
+    (codex-ide-section-insert
+     'header nil
+     (propertize (codex-ide-agent-detail--title thread)
+                 'face '(:height 1.3 :weight bold))
+     (lambda (_section)
+       (insert-text-button
+        "Open session"
+        'follow-link t
+        'help-echo "Display or resume this Codex session"
+        'action (lambda (_button) (codex-ide-agent-detail-open-session)))
+       (insert "    "
+               (propertize (substitute-command-keys
+                            "\\<codex-ide-agent-detail-mode-map>\\[codex-ide-help] commands")
+                           'face 'shadow)
+               "\n\n")))
+    (codex-ide-section-insert-fields
+     "Overview" (codex-ide-agent-detail--overview-fields thread))
+    (codex-ide-section-insert-fields
+     "Relationships" (codex-ide-agent-detail--relationship-fields))
+    (codex-ide-section-insert-text "Preview" (alist-get 'preview thread))
     (goto-char (point-min))))
 
 (defun codex-ide-agent-detail--load ()

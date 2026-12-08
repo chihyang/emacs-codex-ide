@@ -61,12 +61,40 @@
       (with-current-buffer visited
         (should (derived-mode-p 'codex-ide-agent-detail-mode))
         (should (string-match-p "Current task" (buffer-string)))
-        (should (string-match-p "Thread ID: current" (buffer-string)))
-        (should (string-match-p "Session ID: session-tree" (buffer-string)))
-        (should (string-match-p "Role: worker" (buffer-string)))
-        (should (string-match-p "Model: gpt-test" (buffer-string)))
-        (should (string-match-p "Parent: Parent task" (buffer-string)))
-        (should (string-match-p "Child task  explorer" (buffer-string)))))))
+        (should (string-match-p "Thread ID: +current" (buffer-string)))
+        (should (string-match-p "Session ID: +session-tree" (buffer-string)))
+        (should (string-match-p "Role: +worker" (buffer-string)))
+        (should (string-match-p "Model: +gpt-test" (buffer-string)))
+        (should (string-match-p "Parent: +Parent task" (buffer-string)))
+        (should (string-match-p "Child task  explorer" (buffer-string)))
+        ;; Like the log's detail page: foldable sections under the title.
+        (should (eq (key-binding (kbd "TAB"))
+                    #'codex-ide-section-toggle-at-point))
+        (should (equal (mapcar #'codex-ide-section-value
+                               codex-ide-section--root-sections)
+                       '(nil "Overview" "Relationships" "Preview")))
+        (goto-char (point-min))
+        (search-forward "Overview")
+        ;; RET on a heading folds it, as on an ibuffer group.
+        (should (eq (key-binding (kbd "RET"))
+                    #'codex-ide-section-visit-or-toggle))
+        (let ((section (codex-ide-section-at-point)))
+          (codex-ide-section-visit-or-toggle)
+          (should (codex-ide-section-hidden section))
+          (codex-ide-section-visit-or-toggle)
+          (should-not (codex-ide-section-hidden section))
+          (codex-ide-section-toggle-at-point)
+          (should (codex-ide-section-hidden section))
+          (should (invisible-p (codex-ide-section-body-start section)))
+          ;; S-TAB folds every section, then unfolds them all.
+          (should (eq (key-binding (kbd "<backtab>"))
+                      #'codex-ide-section-toggle-all))
+          (codex-ide-section-toggle-all)
+          (should (seq-every-p #'codex-ide-section-hidden
+                               codex-ide-section--root-sections))
+          (codex-ide-section-toggle-all)
+          (should-not (seq-some #'codex-ide-section-hidden
+                                codex-ide-section--root-sections)))))))
 
 (ert-deftest codex-ide-agent-detail-child-button-navigates-in-place ()
   (let* ((root (codex-ide-agent-detail-test--thread "root" "Root task"))
@@ -93,7 +121,7 @@
         (push-button (point))
         (should (equal codex-ide-agent-detail--thread-id "child"))
         (should (string-match-p "Child task" (buffer-string)))
-        (should (string-match-p "Parent: Root task" (buffer-string)))))))
+        (should (string-match-p "Parent: +Root task" (buffer-string)))))))
 
 (ert-deftest codex-ide-agent-detail-open-session-resumes-current-thread ()
   (let ((thread (codex-ide-agent-detail-test--thread "open-me" "Open task"))
