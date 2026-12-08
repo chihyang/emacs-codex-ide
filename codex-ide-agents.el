@@ -6,12 +6,14 @@
 
 ;;; Commentary:
 
-;; A flat, global `tabulated-list-mode' view of sessions known to the shared
-;; Codex app-server daemon.  Unlike `codex-ide-status', this view deliberately
-;; does not filter or group sessions by working directory.
+;; A flat `tabulated-list-mode' view of sessions known to the shared Codex
+;; app-server daemon.  As in `package-menu-mode', `/' filters the list, by
+;; directory or by a column; `codex-ide-sessions' opens it filtered to the
+;; current directory, and `/ /' shows every session again.
 
 ;;; Code:
 
+(require 'seq)
 (require 'subr-x)
 (require 'codex-ide)
 (require 'codex-ide-agent-detail)
@@ -41,6 +43,22 @@ events can still schedule automatic refreshes when polling is disabled."
 (defvar-local codex-ide-agents--query-directory nil
   "Directory used to host the query connection for this agents buffer.")
 
+(defvar-local codex-ide-agents--threads nil
+  "Every fetched thread, newest first, whether or not a filter shows it.")
+
+(defvar-local codex-ide-agents--filters nil
+  "Filters applied to the list, in the order they were added.
+Each is a plist with `:label' and `:value', shown in the mode line, and
+`:predicate', called with a thread.  A row is shown when every predicate
+returns non-nil.")
+
+(defvar-local codex-ide-agents--hidden-marks nil
+  "Marks of rows that filters hide, as (THREAD-ID . CHARACTER) pairs.
+They come back when a filter change shows their rows again.")
+
+(defvar codex-ide-agents--reuse-threads nil
+  "Non-nil while re-filtering fetched threads without asking the server.")
+
 (defvar-local codex-ide-agents--threads-by-id nil
   "Threads displayed in this agents buffer, keyed by thread id.")
 
@@ -69,6 +87,25 @@ events can still schedule automatic refreshes when polling is disabled."
 (defvar codex-ide-agents-mark-by-map
   (make-sparse-keymap)
   "Prefix map for marking agent sessions by a displayed column.")
+
+(defvar codex-ide-agents-filter-map
+  (make-sparse-keymap)
+  "Prefix map for filtering agent sessions, as `/' in `package-menu-mode'.")
+
+(define-key codex-ide-agents-filter-map (kbd "d")
+            #'codex-ide-agents-filter-by-directory)
+(define-key codex-ide-agents-filter-map (kbd "t")
+            #'codex-ide-agents-filter-by-title)
+(define-key codex-ide-agents-filter-map (kbd "s")
+            #'codex-ide-agents-filter-by-status)
+(define-key codex-ide-agents-filter-map (kbd "r")
+            #'codex-ide-agents-filter-by-running-in)
+(define-key codex-ide-agents-filter-map (kbd "u")
+            #'codex-ide-agents-filter-by-updated)
+(define-key codex-ide-agents-filter-map (kbd "m")
+            #'codex-ide-agents-filter-marked)
+(define-key codex-ide-agents-filter-map (kbd "/")
+            #'codex-ide-agents-clear-filters)
 
 (define-key codex-ide-agents-mark-by-map (kbd "t")
             #'codex-ide-agents-mark-by-title)
@@ -108,17 +145,21 @@ events can still schedule automatic refreshes when polling is disabled."
 (define-key codex-ide-agents-mode-map (kbd "t")
             #'codex-ide-agents-toggle-auto-refresh)
 (define-key codex-ide-agents-mode-map (kbd "%") codex-ide-agents-mark-by-map)
+(define-key codex-ide-agents-mode-map (kbd "/") codex-ide-agents-filter-map)
 
 (define-derived-mode codex-ide-agents-mode codex-ide-session-list-mode
   "Codex-Agents"
-  "Mode for browsing Codex sessions across all working directories."
+  "Mode for browsing Codex sessions across all working directories.
+\\<codex-ide-agents-mode-map>\\[codex-ide-agents-filter-by-directory] and the other `/' keys filter the list;
+\\[codex-ide-agents-clear-filters] shows every session again."
   ;; A Unicode ellipsis can have a logical width that differs from its fallback
   ;; font's pixel width, shifting columns after a truncated session title.
   (setq-local truncate-string-ellipsis "...")
   (setq-local revert-buffer-function #'codex-ide-agents-refresh)
   (setq-local codex-ide-session-list-detail-function #'codex-ide-agents-detail)
   (setq-local mode-line-process
-              '(:eval (codex-ide-agents--mode-line-refresh-status)))
+              '((:eval (codex-ide-agents--mode-line-filters))
+                (:eval (codex-ide-agents--mode-line-refresh-status))))
   (codex-ide-agents--teardown-auto-refresh)
   (codex-ide-agents--setup-auto-refresh))
 
@@ -134,6 +175,20 @@ events can still schedule automatic refreshes when polling is disabled."
   (declare (indent 0) (debug t))
   `(let ((codex-ide-agents--interaction-active t))
      ,@body))
+
+(defun codex-ide-agents--mode-line-filters ()
+  "Return the active filters for the mode line, as ibuffer shows its own."
+  (when codex-ide-agents--filters
+    (propertize
+     (format " [%s]"
+             (mapconcat (lambda (filter)
+                          (format "%s:%s"
+                                  (plist-get filter :label)
+                                  (plist-get filter :value)))
+                        codex-ide-agents--filters
+                        " "))
+     'face 'warning
+     'help-echo "Filtered list; / / shows every session")))
 
 (defun codex-ide-agents--mode-line-refresh-status ()
   "Return mode-line status for automatic agents refresh."
@@ -374,7 +429,16 @@ LEFT and RIGHT are tabulated-list entries whose thread metadata is stored in
                  (codex-ide--thread-updated-at-time right-thread))))
 
 (defun codex-ide-agents--entries ()
-  "Return global Codex session entries for the current agents buffer."
+  "Return entries for the threads the current filters show.
+Fetch the threads first, unless `codex-ide-agents--reuse-threads' asks to
+re-filter the last ones."
+  (unless (and codex-ide-agents--reuse-threads codex-ide-agents--threads)
+    (setq codex-ide-agents--threads (codex-ide-agents--fetch-threads)))
+  (mapcar #'codex-ide-agents--entry
+          (seq-filter #'codex-ide-agents--shown-p codex-ide-agents--threads)))
+
+(defun codex-ide-agents--fetch-threads ()
+  "Return every Codex session thread, newest first, and index them by id."
   (unless codex-ide-agents--query-directory
     (error "No query directory is associated with this agents buffer"))
   (codex-ide--prepare-session-operations)
@@ -398,7 +462,7 @@ LEFT and RIGHT are tabulated-list entries whose thread metadata is stored in
         (puthash (alist-get 'id thread)
                  thread
                  codex-ide-agents--threads-by-id))
-      (mapcar #'codex-ide-agents--entry threads))))
+      threads)))
 
 (defun codex-ide-agents--visit (row-id)
   "Display or resume the session identified by ROW-ID."
@@ -466,15 +530,20 @@ OPERATION is a user-facing verb used in error messages."
       directory)))
 
 (defun codex-ide-agents-create ()
-  "Create a new Codex session in the selected agent's directory."
+  "Create a new Codex session in the selected agent's directory.
+With no session at point, as in an empty list filtered by directory, create
+it in the filtered directory."
   (interactive)
   (codex-ide-agents--with-interaction
-    (let* ((thread (codex-ide-agents--thread-at-point))
+    (let* ((filtered (and (not (tabulated-list-get-id))
+                          (codex-ide-agents--filtered-directory)))
+           (thread (unless filtered (codex-ide-agents--thread-at-point)))
            (thread-id (alist-get 'id thread))
            (directory
-            (codex-ide-agents--thread-directory thread "create from")))
+            (or filtered
+                (codex-ide-agents--thread-directory thread "create from"))))
       (condition-case err
-          (let ((default-directory directory))
+          (let ((default-directory (file-name-as-directory directory)))
             (codex-ide))
         (error
          (codex-ide-agents--show-operation-failures
@@ -622,7 +691,9 @@ silently, as `package-menu-mode' does."
 (defun codex-ide-agents-unmark-all ()
   "Remove every operation mark from the current agents list."
   (interactive)
-  (let ((count (codex-ide-agents--clear-marks)))
+  (let ((count (+ (codex-ide-agents--clear-marks)
+                  (length codex-ide-agents--hidden-marks))))
+    (setq codex-ide-agents--hidden-marks nil)
     (message "Cleared %d operation %s"
              count
              (if (= count 1) "mark" "marks"))))
@@ -791,7 +862,8 @@ LABEL is the user-facing column name."
 (defun codex-ide-agents--capture-refresh-state ()
   "Capture interactive state that should survive an agents list refresh."
   (list :point (codex-ide-agents--point-state (point))
-        :marks (codex-ide-agents--marks)
+        :marks (append (codex-ide-agents--marks)
+                       codex-ide-agents--hidden-marks)
         :windows (codex-ide-agents--window-states)))
 
 (defun codex-ide-agents--goto-thread-id (thread-id)
@@ -810,6 +882,14 @@ LABEL is the user-facing column name."
   "Restore agents buffer interaction STATE after a successful refresh."
   (goto-char (codex-ide-agents--point-for-state (plist-get state :point)))
   (codex-ide-agents--restore-marks (plist-get state :marks))
+  ;; Keep the marks of rows a filter now hides, for when it shows them again.
+  (setq codex-ide-agents--hidden-marks
+        (seq-filter
+         (lambda (mark)
+           (when-let* ((threads codex-ide-agents--threads-by-id)
+                       (thread (gethash (car mark) threads)))
+             (not (codex-ide-agents--shown-p thread))))
+         (plist-get state :marks)))
   (dolist (window-state (plist-get state :windows))
     (let ((window (plist-get window-state :window)))
       (when (window-live-p window)
@@ -1091,10 +1171,8 @@ Mnemonic marks are not selected by this command."
   (setq codex-ide-agents--last-refresh-error nil)
   (force-mode-line-update))
 
-;;;###autoload
-(defun codex-ide-agents ()
-  "Show a flat list of Codex sessions across all working directories."
-  (interactive)
+(defun codex-ide-agents--open (&optional directory-filter)
+  "Show the Codex sessions list, filtered to DIRECTORY-FILTER when non-nil."
   (let* ((directory (codex-ide--normalize-directory
                      (codex-ide--get-working-directory)))
          (buffer
@@ -1110,9 +1188,134 @@ Mnemonic marks are not selected by this command."
            #'codex-ide-agents--visit
            nil
            (lambda ()
-             (setq-local default-directory directory)
-             (setq-local codex-ide-agents--query-directory directory)))))
+             (setq-local default-directory (file-name-as-directory directory))
+             (setq-local codex-ide-agents--query-directory directory)
+             (when directory-filter
+               (setq-local codex-ide-agents--filters
+                           (list (codex-ide-agents--directory-filter
+                                  directory-filter))))))))
     (pop-to-buffer buffer)))
+
+;;;###autoload
+(defun codex-ide-agents ()
+  "Show a flat list of Codex sessions across all working directories."
+  (interactive)
+  (codex-ide-agents--open))
+
+;;;###autoload
+(defun codex-ide-sessions ()
+  "Show the Codex sessions of the current directory.
+This is the list of `codex-ide-agents', filtered to the directory of the
+current session or buffer.  There,
+\\<codex-ide-agents-mode-map>\\[codex-ide-agents-clear-filters] shows every session."
+  (interactive)
+  (codex-ide-agents--open (codex-ide--get-working-directory)))
+
+(define-obsolete-function-alias 'codex-ide-status
+  #'codex-ide-sessions "2026-12-08")
+
+;;; Filters
+
+(defun codex-ide-agents--shown-p (thread)
+  "Return non-nil when every active filter shows THREAD."
+  (seq-every-p (lambda (filter) (funcall (plist-get filter :predicate) thread))
+               codex-ide-agents--filters))
+
+(defun codex-ide-agents--directory-filter (directory)
+  "Return a filter showing the sessions of DIRECTORY.
+Directories are compared by their true names, as the app server does, so a
+session recorded through a symbolic link still belongs to DIRECTORY."
+  (let ((directory (codex-ide--normalize-directory directory))
+        (true-names (make-hash-table :test #'equal)))
+    (list :label "directory"
+          :value (abbreviate-file-name directory)
+          :directory directory
+          :predicate
+          (lambda (thread)
+            (when-let* ((cwd (alist-get 'cwd thread)))
+              (equal directory
+                     (or (gethash cwd true-names)
+                         (puthash cwd (codex-ide--normalize-directory cwd)
+                                  true-names))))))))
+
+(defun codex-ide-agents--filtered-directory ()
+  "Return the directory the list is filtered to, or nil."
+  (seq-some (lambda (filter) (plist-get filter :directory))
+            codex-ide-agents--filters))
+
+(defun codex-ide-agents--refilter ()
+  "Show the fetched threads that the current filters allow."
+  (let ((codex-ide-agents--reuse-threads t))
+    (codex-ide-agents--refresh-list))
+  (let ((count (seq-count #'codex-ide-agents--shown-p
+                          codex-ide-agents--threads)))
+    (message "Showing %d Codex %s" count
+             (if (= count 1) "session" "sessions"))))
+
+(defun codex-ide-agents--add-filter (filter)
+  "Narrow the list with FILTER, on top of the filters already active."
+  (setq codex-ide-agents--filters
+        (append codex-ide-agents--filters (list filter)))
+  (codex-ide-agents--refilter))
+
+(defun codex-ide-agents--filter-by-column (column label)
+  "Read a regexp and show only rows whose COLUMN, named LABEL, matches it."
+  (codex-ide-agents--with-interaction
+    (let ((regexp (read-regexp (format "Filter by %s regexp: " label))))
+      (codex-ide-agents--add-filter
+       (list :label (downcase label)
+             :value regexp
+             :predicate
+             (lambda (thread)
+               (let ((case-fold-search t))
+                 (string-match-p
+                  regexp (codex-ide-agents--column-value thread column)))))))))
+
+(defun codex-ide-agents-filter-by-directory ()
+  "Show only the sessions of a directory, by default the list's own."
+  (interactive)
+  (codex-ide-agents--with-interaction
+    (codex-ide-agents--add-filter
+     (codex-ide-agents--directory-filter
+      (read-directory-name "Filter by directory: ")))))
+
+(defun codex-ide-agents-filter-by-title ()
+  "Show only sessions whose full title matches a regexp."
+  (interactive)
+  (codex-ide-agents--filter-by-column 'title "Title"))
+
+(defun codex-ide-agents-filter-by-status ()
+  "Show only sessions whose displayed status matches a regexp."
+  (interactive)
+  (codex-ide-agents--filter-by-column 'status "Status"))
+
+(defun codex-ide-agents-filter-by-running-in ()
+  "Show only sessions whose Running In value matches a regexp."
+  (interactive)
+  (codex-ide-agents--filter-by-column 'running-in "Running In"))
+
+(defun codex-ide-agents-filter-by-updated ()
+  "Show only sessions whose displayed update time matches a regexp."
+  (interactive)
+  (codex-ide-agents--filter-by-column 'updated "Updated"))
+
+(defun codex-ide-agents-filter-marked ()
+  "Show only the marked sessions."
+  (interactive)
+  (let ((ids (mapcar #'car (codex-ide-agents--marks))))
+    (unless ids
+      (user-error "No marked Codex sessions"))
+    (codex-ide-agents--add-filter
+     (list :label "marked"
+           :value (number-to-string (length ids))
+           :predicate (lambda (thread)
+                        (member (alist-get 'id thread) ids))))))
+
+(defun codex-ide-agents-clear-filters ()
+  "Show every session again."
+  (interactive)
+  (setq codex-ide-agents--filters nil)
+  (codex-ide-agents--refilter))
 
 ;;; Command menu
 
@@ -1141,6 +1344,14 @@ Mnemonic marks are not selected by this command."
     (codex-ide-agents-archive "archive")
     (codex-ide-agents-unarchive "unarchive")
     (codex-ide-agents-delete "delete"))
+   ("Filter"
+    (codex-ide-agents-filter-by-directory "directory")
+    (codex-ide-agents-filter-by-title "title")
+    (codex-ide-agents-filter-by-status "status")
+    (codex-ide-agents-filter-by-updated "updated")
+    (codex-ide-agents-filter-by-running-in "running in")
+    (codex-ide-agents-filter-marked "marked")
+    (codex-ide-agents-clear-filters "show all"))
    ("Mark by"
     (codex-ide-agents-mark-by-title "title")
     (codex-ide-agents-mark-by-status "status")

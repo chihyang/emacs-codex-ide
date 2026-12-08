@@ -43,8 +43,8 @@
   "Browse plugins available to SESSION or the current project." t)
 (autoload 'codex-ide-skills "codex-ide-skills"
   "Browse skills available to SESSION or the current project." t)
-(autoload 'codex-ide-status "codex-ide-status-mode"
-  "Show the Codex status buffer for the current project." t)
+(autoload 'codex-ide-sessions "codex-ide-agents"
+  "Show the Codex sessions of the current directory." t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view"
   "Open or reuse the canonical session diff buffer for the current project." t)
 
@@ -474,7 +474,7 @@
 			   ("P" "Browse plugins" codex-ide-plugins)
 			   ;; `$' as in a prompt's $skill mentions.
 			   ("$" "Browse skills" codex-ide-skills)
-			   ("m" "Manage sessions" codex-ide-status)
+			   ("m" "Manage sessions" codex-ide-sessions)
 			   ("l" "Live session buffers" codex-ide-session-buffer-list)
 			   ("D" "Session diff (live/transcript/pinned)" codex-ide-session-diff-open)]
 			  ["Submenus"

@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; Small section helper used by `codex-ide-status-mode'.
+;; Foldable sections, as in Magit, for the session log and detail pages.
 
 ;;; Code:
 

@@ -18,7 +18,6 @@
 (require 'codex-ide-session-buffer-list)
 (require 'codex-ide-session-log)
 (require 'codex-ide-skills)
-(require 'codex-ide-status-mode)
 
 (defun codex-ide-help-test--first ()
   "Test command."
@@ -137,7 +136,6 @@ More text."
                  codex-ide-skills-detail-mode-map
                  codex-ide-agent-detail-mode-map
                  codex-ide-session-buffer-list-mode-map
-                 codex-ide-status-mode-map
                  codex-ide-diff-mode-map
                  codex-ide-session-diff-mode-map
                  codex-ide-session-log-mode-map

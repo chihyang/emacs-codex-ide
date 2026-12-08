@@ -20,8 +20,8 @@ This package provides native integration with `codex app-server` which, unlike t
 - Uses MCP integration to give Codex awareness of your live Emacs window and buffer state when that extra context is available.
 - Provides an interactive configuration menu for model choice, sandboxing, personality, and other session controls.
 - Shows live header-line status for quota and token usage while a session is running.
-- Provides a session management mode to preview, search, and restore previous Codex sessions from inside Emacs.
-- Browses sessions across every working directory, with a detail view for
+- Lists a project's sessions, or those of every working directory, to
+  resume, rename, fork, archive, or delete them, with a detail view for
   metadata and parent/subagent navigation.
 
 ### Screenshots
@@ -40,11 +40,6 @@ _Run and manage multiple agents at once._
 
 ![Toggle agent output](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/expandable-codex-output.jpg)
 _Expand or collapse detail within Codex output_
-
-#### View and resume prior Codex sessions
-
-![Manage past sessions](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/view-and-resume-prior-sessions.jpg)
-_Mode for viewing and restoring past Codex sessions._
 
 <!--
 #### Emacs mode-based code rendering
@@ -154,6 +149,9 @@ Delete at the beginning to remove one without leaving a stale path binding.
 Type `/agents` at the active prompt to open the global agents browser. The same
 browser is available as `M-x codex-ide-agents` and from the main menu. Archived
 sessions appear alongside active sessions with `Archived` in the Status column.
+Type `/sessions`, or use `m` (Manage sessions) in the main menu or `M-x
+codex-ide-sessions`, for the same list filtered to the current session's
+directory; `/ /` then shows every session again.
 Type `/subagents` to choose among the current session and its nested subagents.
 Existing Emacs session buffers are reused; stored subagent threads open in a
 normal session buffer when selected.
@@ -262,6 +260,13 @@ Updated, or Directory value. `x` dispatches all mnemonic marks in one confirmed
 batch. Generic `>` marks are ignored and remain marked. Successful action rows
 lose their marks; failed rows retain their original marker and appear in the
 operation error buffer with a recovery tip.
+As in the package menu, `/` filters the list: `/ d` to a directory (sessions
+recorded through a symbolic link to it included), `/ t`, `/ s`, `/ r`, and
+`/ u` by a regexp over Title, Status, Running In, or Updated, and `/ m` to
+the marked rows.  Filters stack, the mode line shows them, and `/ /` clears
+them.  Filtering reuses the fetched sessions, and marks on rows a filter
+hides come back with the rows.  With no session at point in a list
+filtered to a directory, `c` starts a session there.
 The detail view uses clickable parent and subagent names; `^` moves to the
 parent and `o` opens or resumes the displayed session.
 
@@ -380,8 +385,8 @@ Key bindings in `codex-ide-session-log-mode`:
 - `S-TAB` collapses every turn, or expands them all when all are collapsed,
   from any line, as `S-TAB` folds the whole buffer in Magit and Org.
   Collapsed turns still show their prompt and final reply.  `S-TAB` folds
-  every top-level section the same way in the other sectioned buffers: the
-  status buffer, diffs, and the log entry and agent detail pages.
+  every top-level section the same way in the other sectioned buffers:
+  diffs, and the log entry and agent detail pages.
 - `n` and `p` move between visible entries; `M-n` and `M-p` move between turns.
 - `RET` goes to the entry at point in the session transcript: the item itself
   on an item line, or the prompt text (after its `> `) on a turn line.  It
@@ -422,10 +427,6 @@ Key bindings in `codex-ide-session-log-mode`:
 https://github.com/user-attachments/assets/e3e7be19-8774-4ae9-bef4-354ee45f9355
 
 https://github.com/user-attachments/assets/ee21a396-9045-4b65-b0b4-0c17509a2841
-
-#### Manage sessions mode
-
-https://github.com/user-attachments/assets/e82093b9-a93d-408a-93f0-417c1cd69cc7
 
 ## License
 

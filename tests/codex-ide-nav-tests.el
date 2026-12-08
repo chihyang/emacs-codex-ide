@@ -2,19 +2,20 @@
 
 ;;; Commentary:
 
-;; Tests for shared focal-point navigation in status and session buffers.
+;; Tests for shared focal-point navigation in section and session buffers.
 
 ;;; Code:
 
 (require 'ert)
 (require 'codex-ide-test-fixtures)
 (require 'codex-ide)
-(require 'codex-ide-status-mode)
 
-(ert-deftest codex-ide-status-mode-nav-traverses-sections-and-visible-buttons ()
+(ert-deftest codex-ide-nav-traverses-sections-and-visible-buttons ()
   (with-temp-buffer
-    (codex-ide-status-mode)
-    (codex-ide-section-reset)
+    (codex-ide-section-mode)
+    (setq-local codex-ide-nav-focal-point-functions
+                (list #'codex-ide-nav-collect-sections
+                      #'codex-ide-nav-collect-buttons))
     (let ((inhibit-read-only t))
       (insert "Intro\n"))
     (let (top-button-position
@@ -45,20 +46,20 @@
                  (insert "Tail\n"))
                nil)))
 	(goto-char (point-min))
-	(codex-ide-status-mode-nav-forward)
+	(codex-ide-nav-forward)
 	(should (= (point) (codex-ide-section-heading-start top-section)))
-	(codex-ide-status-mode-nav-forward)
+	(codex-ide-nav-forward)
 	(should (= (point) top-button-position))
-	(codex-ide-status-mode-nav-forward)
+	(codex-ide-nav-forward)
 	(should (= (point) (codex-ide-section-heading-start hidden-section)))
-	(codex-ide-status-mode-nav-forward)
+	(codex-ide-nav-forward)
 	(should (= (point) (codex-ide-section-heading-start other-section)))
 	(should (invisible-p hidden-button-position))
-	(codex-ide-status-mode-nav-backward)
+	(codex-ide-nav-backward)
 	(should (= (point) (codex-ide-section-heading-start hidden-section)))
-	(codex-ide-status-mode-nav-backward)
+	(codex-ide-nav-backward)
 	(should (= (point) top-button-position))
-	(codex-ide-status-mode-nav-backward)
+	(codex-ide-nav-backward)
 	(should (= (point) (codex-ide-section-heading-start top-section)))))))
 
 (ert-deftest codex-ide-session-mode-nav-traverses-buttons-then-active-prompt ()

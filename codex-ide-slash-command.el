@@ -27,7 +27,7 @@
 (autoload 'codex-ide-session-buffer-list "codex-ide-session-buffer-list" nil t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view" nil t)
 (autoload 'codex-ide-loop-jump-or-create "codex-ide-loop" nil t)
-(autoload 'codex-ide-status "codex-ide-status-mode" nil t)
+(autoload 'codex-ide-sessions "codex-ide-agents" nil t)
 (autoload 'codex-ide-skills "codex-ide-skills" nil t)
 (autoload 'codex-ide-plugins "codex-ide-plugins" nil t)
 (autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
@@ -103,7 +103,7 @@
     ,codex-ide-slash-command--plugins-entry
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
-    ("sessions" codex-ide-status "Open the Codex session status buffer.")
+    ("sessions" codex-ide-sessions "List this directory's Codex sessions.")
     ,codex-ide-slash-command--skills-entry
     ,codex-ide-slash-command--status-entry
     ,codex-ide-slash-command--subagents-entry)

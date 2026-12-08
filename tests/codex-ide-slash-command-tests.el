@@ -55,7 +55,7 @@
               'codex-ide-plugins))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "sessions"))
-              'codex-ide-status))
+              'codex-ide-sessions))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "skills"))
               'codex-ide-skills))

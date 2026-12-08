@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; Tests for the global tabulated session browser.
+;; Tests for the tabulated session browser, global or for one directory.
 
 ;;; Code:
 
@@ -67,6 +67,91 @@
                entries)
               (list project-a project-b))))
           (should-not (string-match-p "Thread ID" (buffer-string))))))))
+
+(ert-deftest codex-ide-agents-filters-narrow-and-widen-without-refetching ()
+  ;; `codex-ide-sessions' is the agents list filtered to one directory, as
+  ;; package-menu filters with `/'; `/ /' shows every session again.
+  (let* ((root-dir (codex-ide-test--make-temp-project))
+         (project (expand-file-name "alpha" root-dir))
+         (link (expand-file-name "alpha-link" root-dir))
+         (other (expand-file-name "beta" root-dir))
+         (empty (expand-file-name "gamma" root-dir))
+         (fetches 0)
+         created-in)
+    (dolist (directory (list project other empty))
+      (make-directory directory t))
+    (make-symbolic-link project link)
+    (codex-ide-test-with-fixture root-dir
+      (cl-letf (((symbol-function 'codex-ide--prepare-session-operations)
+                 #'ignore)
+                ((symbol-function 'codex-ide--ensure-query-session-for-thread-selection)
+                 (lambda (_directory) 'query-session))
+                ((symbol-function 'codex-ide--list-threads-across-directories)
+                 (lambda (_session &rest args)
+                   (setq fetches (1+ fetches))
+                   (unless (plist-get args :archived)
+                     (list
+                      (codex-ide-agents-test--thread
+                       "thread-a" project "Local task" "notLoaded" 30)
+                      ;; Recorded through a symbolic link to the project.
+                      (codex-ide-agents-test--thread
+                       "thread-l" link "Linked task" "notLoaded" 20)
+                      (codex-ide-agents-test--thread
+                       "thread-b" other "Other task" "active" 10)))))
+                ((symbol-function 'codex-ide)
+                 (lambda (&rest _) (setq created-in default-directory)))
+                ((symbol-function 'pop-to-buffer)
+                 (lambda (buffer &rest _) buffer)))
+        (let ((default-directory (file-name-as-directory project)))
+          (codex-ide-sessions))
+        (with-current-buffer "*Codex Agents*"
+          (cl-flet ((shown ()
+                      (let ((codex-ide-agents--reuse-threads t))
+                        (sort (mapcar (lambda (entry) (car (car entry)))
+                                      (funcall tabulated-list-entries))
+                              #'string<))))
+            (should (equal (shown) '("thread-a" "thread-l")))
+            (should (string-match-p "directory:"
+                                    (codex-ide-agents--mode-line-filters)))
+            (should (= fetches 2))
+            ;; A mark on a row a filter hides comes back with the row.
+            (should (codex-ide-agents--goto-thread-id "thread-a"))
+            (codex-ide-agents-mark)
+            (cl-letf (((symbol-function 'read-regexp)
+                       (lambda (&rest _) "stored")))
+              (codex-ide-agents-filter-by-title))
+            (should (string-match-p "directory:.* title:stored"
+                                    (codex-ide-agents--mode-line-filters)))
+            (codex-ide-agents-clear-filters)
+            (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
+            (should-not (codex-ide-agents--mode-line-filters))
+            (should (equal (codex-ide-agents--marks) '(("thread-a" . ?>))))
+            ;; Filters stack: the other directory's sessions, by status.
+            (cl-letf (((symbol-function 'read-directory-name)
+                       (lambda (&rest _) other))
+                      ((symbol-function 'read-regexp)
+                       (lambda (&rest _) "running")))
+              (codex-ide-agents-filter-by-directory)
+              (codex-ide-agents-filter-by-status))
+            (should (equal (shown) '("thread-b")))
+            ;; Only marked rows.
+            (codex-ide-agents-clear-filters)
+            (codex-ide-agents-filter-marked)
+            (should (equal (shown) '("thread-a")))
+            ;; Narrowing and widening reuse the fetched sessions.
+            (should (= fetches 2))
+            ;; In an empty list filtered by directory, c starts a session
+            ;; in that directory.
+            (codex-ide-agents-clear-filters)
+            (cl-letf (((symbol-function 'read-directory-name)
+                       (lambda (&rest _) empty)))
+              (codex-ide-agents-filter-by-directory))
+            (should-not (shown))
+            (goto-char (point-min))
+            (codex-ide-agents-create)
+            (should (equal created-in
+                           (file-name-as-directory
+                            (codex-ide--normalize-directory empty))))))))))
 
 (ert-deftest codex-ide-agents-shows-archived-rows-in-status-column ()
   (let ((active (codex-ide-agents-test--thread

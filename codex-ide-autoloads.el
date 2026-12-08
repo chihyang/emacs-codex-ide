@@ -351,38 +351,6 @@ for batch callers that already presented a single confirmation.
 (register-definition-prefixes "codex-ide-section" '("codex-ide-section-"))
 
 
-;;; Generated autoloads from codex-ide-status-mode.el
-
-(defvar codex-ide-status-mode-transcript-preview-max-lines 40
-  "Maximum number of transcript lines shown in expanded buffer sections.")
-(custom-autoload 'codex-ide-status-mode-transcript-preview-max-lines "codex-ide-status-mode" t)
-(defvar codex-ide-status-mode-auto-refresh-delay 0.1
-  "Idle delay in seconds before status buffers auto-refresh after session events.")
-(custom-autoload 'codex-ide-status-mode-auto-refresh-delay "codex-ide-status-mode" t)
-(defvar codex-ide-status-mode-stripe-mix 0.12
-  "How strongly status header striping blends toward the default foreground.
-
-This controls the subtle alternating background used for every other session
-header in `codex-ide-status-mode'.  The stripe color is computed by blending
-the default background toward the default foreground by this fraction.
-
-Smaller values produce a subtler stripe with lower contrast.  Larger values
-produce a more visible stripe.  A value of 0 disables the effect entirely,
-while 1 would fully replace the background with the foreground color.")
-(custom-autoload 'codex-ide-status-mode-stripe-mix "codex-ide-status-mode" t)
-(autoload 'codex-ide-status-mode-nav-forward "codex-ide-status-mode"
-  "Move point to the next focal point in a Codex status buffer." t)
-(autoload 'codex-ide-status-mode-nav-backward "codex-ide-status-mode"
-  "Move point to the previous focal point in a Codex status buffer." t)
-(autoload 'codex-ide-status-mode-refresh "codex-ide-status-mode"
-  "Refresh the current Codex status buffer.
-
-(fn &optional IGNORE-AUTO NOCONFIRM)" t)
-(autoload 'codex-ide-status "codex-ide-status-mode"
-  "Show the Codex status buffer for the current project." t)
-(register-definition-prefixes "codex-ide-status-mode" '("codex-ide-status-mode"))
-
-
 ;;; Generated autoloads from codex-ide-nav.el
 
 (autoload 'codex-ide-nav-button-forward "codex-ide-nav"
@@ -693,6 +661,14 @@ events can still schedule automatic refreshes when polling is disabled.")
 (custom-autoload 'codex-ide-agents-minibuffer-title-width "codex-ide-agents" t)
 (autoload 'codex-ide-agents "codex-ide-agents"
   "Show a flat list of Codex sessions across all working directories." t)
+(autoload 'codex-ide-sessions "codex-ide-agents" "\
+Show the Codex sessions of the current directory.
+This is the list of `codex-ide-agents', filtered to the directory of the
+current session or buffer.  There,
+\\<codex-ide-agents-mode-map>\\[codex-ide-agents-clear-filters] shows every session.
+
+\(fn)" t)
+(define-obsolete-function-alias 'codex-ide-status #'codex-ide-sessions "2026-12-08")
 (register-definition-prefixes "codex-ide-agents" '("codex-ide-agents-"))
 
 
