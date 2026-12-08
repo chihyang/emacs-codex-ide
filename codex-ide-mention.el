@@ -12,7 +12,6 @@
 
 (require 'cl-lib)
 (require 'button)
-(require 'project)
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-core)
@@ -369,16 +368,15 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
       (enabled . t))))
 
 (defun codex-ide-mention--path-root (&optional session)
-  "Return the project root used for path mentions in SESSION."
+  "Return the directory path mentions in SESSION are relative to.
+This is the session's directory, where Codex works, not the enclosing
+project: project backends such as Projectile may pick a far larger root,
+like the home directory.  `..' in the file picker reaches above it."
   (setq session (or session (codex-ide-mention--current-session)))
-  (let* ((directory (file-name-as-directory
-                     (expand-file-name
-                      (or (and session
-                               (codex-ide-session-directory session))
-                          default-directory))))
-         (project (ignore-errors (project-current nil directory))))
-    (file-name-as-directory
-     (expand-file-name (if project (project-root project) directory)))))
+  (file-name-as-directory
+   (expand-file-name
+    (or (and session (codex-ide-session-directory session))
+        default-directory))))
 
 (defun codex-ide-mention--buffer-path-entries (root)
   "Return file-backed buffer completion entries relative to ROOT.
@@ -477,7 +475,8 @@ Return `files' when the user presses `@' to switch to file completion."
 (defun codex-ide-mention-read-path (&optional session initial-path)
   "Read a buffer-backed or filesystem mention for SESSION.
 The first picker contains file-backed buffers; pressing `@' there switches to
-native file completion rooted at the project, including `..' navigation.
+native file completion rooted at the session directory, including `..'
+navigation.
 The returned mention name is relative to that root.
 When INITIAL-PATH is non-nil, seed the minibuffer with that path so an existing
 mention can be edited in place."

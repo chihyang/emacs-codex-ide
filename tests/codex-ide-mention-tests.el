@@ -91,10 +91,7 @@ is used as the app-server interface short description."
          (parent (file-name-directory (directory-file-name root)))
          reader-args)
     (unwind-protect
-        (cl-letf (((symbol-function 'project-current)
-                   (lambda (&rest _) 'project))
-                  ((symbol-function 'project-root) (lambda (_) root))
-                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+        (cl-letf (((symbol-function 'codex-ide-mention--buffer-path-entries)
                    (lambda (_) nil))
                   ((symbol-function 'read-file-name)
                    (lambda (prompt directory default must-match &rest _)
@@ -109,16 +106,33 @@ is used as the app-server interface short description."
             (should (equal (plist-get mention :path) parent))))
       (delete-directory root t))))
 
+(ert-deftest codex-ide-mention-file-reader-starts-in-session-directory ()
+  ;; A project backend may claim a far larger root, as Projectile does with
+  ;; a home directory holding a package.json; the picker ignores it.
+  (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
+         (session (make-codex-ide-session :directory root))
+         reader-directory)
+    (unwind-protect
+        (cl-letf (((symbol-function 'project-current)
+                   (lambda (&rest _) (cons 'transient "~/")))
+                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+                   (lambda (_) nil))
+                  ((symbol-function 'read-file-name)
+                   (lambda (_prompt directory &rest _)
+                     (setq reader-directory directory)
+                     "a.el")))
+          (let ((mention (codex-ide-mention-read-path session)))
+            (should (equal reader-directory root))
+            (should (equal (plist-get mention :name) "a.el"))))
+      (delete-directory root t))))
+
 (ert-deftest codex-ide-mention-file-reader-seeds-existing-path ()
   (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
          (session (make-codex-ide-session :directory root))
          (initial-path (expand-file-name "src/old.el" root))
          reader-args)
     (unwind-protect
-        (cl-letf (((symbol-function 'project-current)
-                   (lambda (&rest _) 'project))
-                  ((symbol-function 'project-root) (lambda (_) root))
-                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+        (cl-letf (((symbol-function 'codex-ide-mention--buffer-path-entries)
                    (lambda (_) nil))
                   ((symbol-function 'read-file-name)
                    (lambda (prompt directory default must-match initial)
@@ -145,10 +159,7 @@ is used as the app-server interface short description."
           (with-current-buffer buffer
             (setq-local buffer-file-name (expand-file-name "src/open.el" root))
             (set-buffer-modified-p t))
-          (cl-letf (((symbol-function 'project-current)
-                     (lambda (&rest _) 'project))
-                    ((symbol-function 'project-root) (lambda (_) root))
-                    ((symbol-function 'buffer-list) (lambda () (list buffer)))
+          (cl-letf (((symbol-function 'buffer-list) (lambda () (list buffer)))
                     ((symbol-function 'completing-read)
                      (lambda (actual-prompt collection &rest _)
                        (setq prompt actual-prompt
@@ -186,10 +197,7 @@ is used as the app-server interface short description."
          (initial-path (expand-file-name "src/old.el" root))
          reader-args)
     (unwind-protect
-        (cl-letf (((symbol-function 'project-current)
-                   (lambda (&rest _) 'project))
-                  ((symbol-function 'project-root) (lambda (_) root))
-                  ((symbol-function 'codex-ide-mention--buffer-path-entries)
+        (cl-letf (((symbol-function 'codex-ide-mention--buffer-path-entries)
                    (lambda (_)
                      '((:candidate "open.el" :path "/tmp/open.el"))))
                   ((symbol-function 'codex-ide-mention--read-buffer-entry)
@@ -240,10 +248,7 @@ is used as the app-server interface short description."
         (progn
           (with-current-buffer buffer
             (setq-local buffer-file-name remote-path))
-          (cl-letf (((symbol-function 'project-current)
-                     (lambda (&rest _) 'project))
-                    ((symbol-function 'project-root) (lambda (_) root))
-                    ((symbol-function 'buffer-list) (lambda () (list buffer)))
+          (cl-letf (((symbol-function 'buffer-list) (lambda () (list buffer)))
                     ((symbol-function 'completing-read)
                      (lambda (_prompt collection &rest _)
                        (should (equal collection '("remote.el")))
