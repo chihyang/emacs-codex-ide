@@ -237,6 +237,11 @@ point.
 ;; page became a section buffer.
 (set-keymap-parent codex-ide-session-log-detail-mode-map codex-ide-section-mode-map)
 (define-key codex-ide-session-log-detail-mode-map (kbd "RET") #'codex-ide-session-log-detail-visit)
+;; `j' jumps to the entry in the transcript; `o' would clash with the log's
+;; "open changed file".
+(define-key codex-ide-session-log-detail-mode-map (kbd "j") #'codex-ide-session-log-detail-visit-transcript)
+(define-key codex-ide-session-log-detail-mode-map (kbd "s") #'codex-ide-session-log-detail-session)
+(define-key codex-ide-session-log-detail-mode-map (kbd "l") codex-ide-session-log-view-map)
 
 ;;; Summaries
 
@@ -1267,10 +1272,19 @@ again."
                    'codex-ide-session-log-node)))
     (codex-ide-graph-node codex-ide-session-log--graph id)))
 
+(defun codex-ide-session-log--goto-log ()
+  "From a log entry's detail page, go to its log, on the entry's line.
+Elsewhere, do nothing."
+  (when (derived-mode-p 'codex-ide-session-log-detail-mode)
+    (let ((position (codex-ide-session-log--call-at-entry #'point)))
+      (pop-to-buffer (car codex-ide-session-log--source-buffer))
+      (goto-char position))))
+
 (defun codex-ide-session-log--show-view (all)
   "Show the current log's all view when ALL is non-nil, else its current view.
 The log is only drawn again when it shows the other view; the fork family
 is read only the first time it is shown."
+  (codex-ide-session-log--goto-log)
   (unless (derived-mode-p 'codex-ide-session-log-mode)
     (user-error "Not in a session log"))
   (unless (eq (and all t) (and codex-ide-session-log--all t))
@@ -1282,7 +1296,8 @@ is read only the first time it is shown."
       (codex-ide-session-log--rerender))))
 
 (defun codex-ide-session-log-current ()
-  "Show only this session's history, as one line, like `magit-log-current'."
+  "Show only this session's history, as one line, like `magit-log-current'.
+From a log entry's detail page, go to its log first."
   (interactive)
   (codex-ide-session-log--show-view nil))
 
@@ -1290,7 +1305,8 @@ is read only the first time it is shown."
   "Show the session's whole fork family as lanes, like `magit-log-all'.
 Each session's lane opens below the turn it was forked at and ends at its
 last turn, where its short name is shown.  The family is read the first
-time; \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-refresh] reads it again."
+time; \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-refresh] reads it again.  From a log entry's detail
+page, go to its log first."
   (interactive)
   (codex-ide-session-log--show-view t))
 
@@ -1687,6 +1703,24 @@ TURN."
    (lambda (_section)
      (insert (codex-ide-section-fields-text
               (plist-get doc :fields) 'codex-ide-section-field-label)
+             "\n")
+     ;; As at the top of the session detail page.
+     (insert-text-button
+      "Visit in transcript"
+      'follow-link t
+      'help-echo "Go to this entry in the session transcript"
+      'action (lambda (_button)
+                (codex-ide-session-log-detail-visit-transcript)))
+     (insert "  ")
+     (insert-text-button
+      "Session details"
+      'follow-link t
+      'help-echo "Show the details of this entry's session"
+      'action (lambda (_button) (codex-ide-session-log-detail-session)))
+     (insert "    "
+             (propertize (substitute-command-keys
+                          "\\<codex-ide-session-log-detail-mode-map>\\[codex-ide-help] commands")
+                         'face 'shadow)
              "\n\n")))
   (if node
       (codex-ide-session-log--insert-item-content node)
@@ -1714,6 +1748,56 @@ section heading, fold or unfold the section."
                                          'codex-ide-session-log-location)))
       (codex-ide-session-log--visit-path (car location) (cdr location))
     (codex-ide-section-visit-or-toggle)))
+
+(defun codex-ide-session-log--call-at-entry (function)
+  "Call FUNCTION on the log line of the entry the detail page shows.
+FUNCTION runs in the log buffer with point on that line, so it acts on
+the entry as the log's own commands do."
+  (pcase-let ((`(,log . ,key) codex-ide-session-log--source-buffer))
+    (unless (buffer-live-p log)
+      (user-error "The log of this entry is gone"))
+    (with-current-buffer log
+      (let ((position
+             (or (text-property-any (point-min) (point-max)
+                                    'codex-ide-session-log-node key)
+                 ;; A turn's heading is the first line marked with it.
+                 (text-property-any (point-min) (point-max)
+                                    'codex-ide-session-log-turn key)
+                 (user-error "This entry is no longer in its log"))))
+        (save-excursion
+          (goto-char position)
+          (funcall function))))))
+
+(defun codex-ide-session-log-detail-visit-transcript ()
+  "Go to the entry this detail page shows in its session transcript.
+As \\<codex-ide-session-log-mode-map>\\[codex-ide-session-log-visit] in the log: the item itself, or a turn's prompt
+text, resuming the session first when it is not open."
+  (interactive)
+  (codex-ide-session-log--call-at-entry #'codex-ide-session-log-visit))
+
+(declare-function codex-ide-agent-detail-show "codex-ide-agent-detail"
+                  (thread query-directory))
+
+(defun codex-ide-session-log-session-details ()
+  "Show the details of the session the log line at point belongs to.
+That is the page the agents list shows; in the fork graph, it describes
+the session that owns the turn."
+  (interactive)
+  (let* ((thread-id (codex-ide-session-log--thread-at-point))
+         (thread (codex-ide-graph-thread codex-ide-session-log--graph
+                                         thread-id)))
+    ;; Loaded here: the detail page loads the whole package.
+    (require 'codex-ide-agent-detail)
+    (codex-ide-agent-detail-show
+     (or (and thread (codex-ide-graph-thread-raw thread))
+         `((id . ,thread-id)))
+     codex-ide-session-log--directory)))
+
+(defun codex-ide-session-log-detail-session ()
+  "Show the details of the session of the entry this detail page shows."
+  (interactive)
+  (codex-ide-session-log--call-at-entry
+   #'codex-ide-session-log-session-details))
 
 (defun codex-ide-session-log--entry-key ()
   "Return the key of the entry at point: a node id or a turn id."
@@ -1899,7 +1983,13 @@ Update the detail window when visible."
 (codex-ide-help-define
  'codex-ide-session-log-detail-mode
  '(("Page"
-    (codex-ide-session-log-detail-visit "visit file or link, or fold"))))
+    (codex-ide-session-log-detail-visit "visit file or link, or fold"))
+   ("Entry"
+    (codex-ide-session-log-detail-visit-transcript "visit in transcript")
+    (codex-ide-session-log-detail-session "session details"))
+   ("Log"
+    (codex-ide-session-log-current "show this session")
+    (codex-ide-session-log-all "show all forks"))))
 
 (provide 'codex-ide-session-log)
 

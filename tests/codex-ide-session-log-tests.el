@@ -850,6 +850,21 @@
         (should (string-match-p "2 sessions" (buffer-string)))
         ;; g reads it again.
         (codex-ide-session-log-refresh)
+        (should (= reads 2))
+        ;; From the SPC page, l l goes to the log, on the entry's line.
+        (codex-ide-session-log-test--goto "Run the full suite")
+        (codex-ide-session-log-show-or-scroll-up)
+        (let ((log (current-buffer)))
+          (goto-char (point-min))
+          (with-current-buffer (get-buffer
+                                codex-ide-session-log--detail-buffer-name)
+            (should (eq (key-binding (kbd "l l"))
+                        #'codex-ide-session-log-current))
+            (save-window-excursion
+              (codex-ide-session-log-current)
+              (should (eq (current-buffer) log))
+              (should-not codex-ide-session-log--all)
+              (should (looking-at "turn2   \\* > Run the full suite")))))
         (should (= reads 2))))))
 
 (ert-deftest codex-ide-session-log-draws-lone-lane ()
@@ -917,6 +932,49 @@
     (codex-ide-session-log-next-turn)
     (should (looking-at "turn1   \\* > Fix the refresh race"))))
 
+(ert-deftest codex-ide-session-log-entry-page-visits-and-shows-session ()
+  ;; From the page SPC shows, `j' jumps to the entry in the transcript and
+  ;; `s' shows its session's details, as the log's own commands would.
+  (codex-ide-session-log-test--with-log
+    (codex-ide-section-toggle-all)
+    (codex-ide-session-log-test--goto "| | $ make test")
+    (codex-ide-session-log-show-or-scroll-up)
+    (let ((detail (get-buffer codex-ide-session-log--detail-buffer-name))
+          visited shown)
+      (cl-letf (((symbol-function 'codex-ide-session-log-visit)
+                 (lambda ()
+                   (setq visited
+                         (codex-ide-session-log--line-property
+                          'codex-ide-session-log-node))))
+                ((symbol-function 'codex-ide-agent-detail-show)
+                 (lambda (thread directory)
+                   (setq shown (list (alist-get 'id thread) directory)))))
+        (with-current-buffer detail
+          (should (eq (key-binding (kbd "j"))
+                      #'codex-ide-session-log-detail-visit-transcript))
+          (should (eq (key-binding (kbd "s"))
+                      #'codex-ide-session-log-detail-session))
+          (codex-ide-session-log-detail-visit-transcript)
+          (should (equal visited "t1/c1"))
+          ;; The buttons at the top do the same.
+          (goto-char (point-min))
+          (search-forward "Session details")
+          (push-button (match-beginning 0))
+          (should (equal shown (list "t1" default-directory)))))
+      ;; A turn's page goes to the turn.
+      (codex-ide-session-log-test--goto "> Run the full suite")
+      (codex-ide-session-log-show-or-scroll-up)
+      (let (turn)
+        (cl-letf (((symbol-function 'codex-ide-session-log-visit)
+                   (lambda ()
+                     (setq turn (list (codex-ide-session-log--line-property
+                                       'codex-ide-session-log-turn)
+                                      (codex-ide-session-log--line-property
+                                       'codex-ide-session-log-node))))))
+          (with-current-buffer detail
+            (codex-ide-session-log-detail-visit-transcript)))
+        (should (equal turn '("turn-2" nil)))))))
+
 (ert-deftest codex-ide-session-log-shows-entries ()
   (codex-ide-session-log-test--with-log
     (codex-ide-session-log-test--goto "> Fix the refresh race")
@@ -933,6 +991,8 @@
                          "Command: make test\n"
                          "Status:  completed\n"
                          "Id:      c1\n"
+                         "Visit in transcript  Session details    "
+                         "? commands\n"
                          "\n"
                          "Output\n"
                          "all passed")

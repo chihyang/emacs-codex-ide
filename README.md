@@ -407,7 +407,9 @@ Key bindings in `codex-ide-session-log-mode`:
   a message's text, a command's output, each changed file with its diff, a
   tool call's arguments and result.  On a turn heading it shows the whole
   turn, one section per item.  Paths are links: `RET` or a click visits a
-  file, and `RET` on a diff line visits that line of the file.
+  file, and `RET` on a diff line visits that line of the file.  `j` there
+  jumps to the entry in the transcript, like `RET` in the log, and `s`
+  shows the session's detail page; the buttons at the top do the same.
   While that window is visible, `n` and `p` update it.
 - `g` re-reads the session, keeping expanded turns and point.
 - `w` copies the entry at point: a turn's prompt, or an item's content (a
@@ -431,7 +433,8 @@ Key bindings in `codex-ide-session-log-mode`:
   `magit-log-all`; `l l` goes back to this session alone, like
   `magit-log-current`.  The family is read the first time it is shown;
   switching back and forth after that reads nothing, and `g` reads it
-  again.  See below.
+  again.  On an entry's `SPC` page, `l l` and `l a` go to its log, on the
+  entry's line.  See below.
 - `C-c C-a` opens the agents list, as in a session buffer.
 - `q` quits the window.
 
