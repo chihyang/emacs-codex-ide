@@ -4,10 +4,15 @@
 
 ;; Commands and small helpers for attaching local image files to the current
 ;; Codex prompt.  The regular prompt submit path sends them as app-server
-;; `localImage' input items.
+;; `localImage' input items.  Clipboard images are saved to a temporary file
+;; first: on macOS with a Swift helper, elsewhere with Emacs's own clipboard
+;; access, as `yank-media' uses, or `wl-paste' or `xclip' when Emacs has none.
+;; An image file copied in a file manager is attached as it is.
 
 ;;; Code:
 
+(require 'dnd)
+(require 'seq)
 (require 'subr-x)
 (require 'codex-ide-session)
 
@@ -165,17 +170,112 @@ pasteboard contains file URLs."
                             details)))))
       (kill-buffer buffer))))
 
+(defconst codex-ide--clipboard-image-types
+  '((image/png . ".png")
+    (image/jpeg . ".jpg")
+    (image/webp . ".webp")
+    (image/gif . ".gif"))
+  "Clipboard image types to ask for, in order, with their file extensions.")
+
+(defconst codex-ide--clipboard-file-types
+  '(text/uri-list x-special/gnome-copied-files)
+  "Clipboard types naming copied files, as file managers offer them.")
+
+(defun codex-ide--clipboard-from-emacs (types)
+  "Return (TYPE . DATA) for the first of TYPES the clipboard has, or nil.
+This uses Emacs's own clipboard access, as on X and pgtk."
+  (let* ((targets (ignore-errors (gui-get-selection 'CLIPBOARD 'TARGETS)))
+         ;; When the clipboard lists its types, ask only for those offered.
+         (types (if (and (vectorp targets) (> (length targets) 0))
+                    (seq-filter (lambda (type) (seq-contains-p targets type))
+                                types)
+                  types)))
+    (seq-some
+     (lambda (type)
+       (let ((data (ignore-errors (gui-get-selection 'CLIPBOARD type))))
+         (when (and (stringp data) (> (length data) 0))
+           (cons type data))))
+     types)))
+
+(defun codex-ide--clipboard-programs ()
+  "Return a function giving the command that reads a clipboard type, or nil.
+`wl-paste' serves Wayland and `xclip' X, for Emacs without a graphic frame."
+  (cond
+   ((and (getenv "WAYLAND_DISPLAY") (executable-find "wl-paste"))
+    (lambda (type) (list "wl-paste" "--no-newline" "--type" type)))
+   ((and (getenv "DISPLAY") (executable-find "xclip"))
+    (lambda (type) (list "xclip" "-selection" "clipboard" "-target" type "-out")))))
+
+(defun codex-ide--clipboard-from-program (types)
+  "Return (TYPE . DATA) for the first of TYPES a clipboard program reads."
+  (when-let* ((command-for (codex-ide--clipboard-programs)))
+    (seq-some
+     (lambda (type)
+       (with-temp-buffer
+         (set-buffer-multibyte nil)
+         (let* ((command (funcall command-for (symbol-name type)))
+                (coding-system-for-read 'binary)
+                (status (ignore-errors
+                          (apply #'call-process (car command) nil
+                                 (list t nil) nil (cdr command)))))
+           (when (and (eql status 0) (> (buffer-size) 0))
+             (cons type (buffer-string))))))
+     types)))
+
+(defun codex-ide--clipboard-get (types)
+  "Return (TYPE . DATA) for the first of TYPES in the clipboard, or nil."
+  (or (codex-ide--clipboard-from-emacs types)
+      (codex-ide--clipboard-from-program types)))
+
+(defun codex-ide--clipboard-image-file-p (file)
+  "Return non-nil when FILE is a readable image Codex can take."
+  (and (file-regular-p file)
+       (file-readable-p file)
+       (string-match-p "\\.\\(?:png\\|jpe?g\\|webp\\|gif\\)\\'"
+                       (downcase file))))
+
+(defun codex-ide--clipboard-copied-image-file ()
+  "Return the first image file a file manager copied to the clipboard, or nil."
+  (when-let* ((files (cdr (codex-ide--clipboard-get
+                           codex-ide--clipboard-file-types))))
+    (seq-some
+     (lambda (line)
+       ;; GNOME's list starts with a "copy" or "cut" line, not a file.
+       (when-let* ((file (dnd-get-local-file-name (string-trim line) t)))
+         (and (codex-ide--clipboard-image-file-p file) file)))
+     (split-string (decode-coding-string files 'utf-8) "[\r\n]+" t))))
+
 (defun codex-ide--save-clipboard-image (session)
-  "Save the macOS clipboard image for SESSION and return its path."
-  (unless (eq system-type 'darwin)
-    (user-error "Clipboard image submission currently supports macOS only"))
-  (unless (executable-find "swift")
-    (user-error
-     "Clipboard image submission requires the macOS Swift command line tool"))
-  (let ((path (make-temp-file (codex-ide--local-image-temp-prefix session)
-                              nil
-                              ".png")))
-    (codex-ide--save-clipboard-image-with-swift path)))
+  "Save the clipboard image for SESSION and return its path.
+When the clipboard holds a copied image file rather than image data, return
+that file instead."
+  (if (eq system-type 'darwin)
+      (progn
+        (unless (executable-find "swift")
+          (user-error
+           "Clipboard image submission requires the macOS Swift command line tool"))
+        (codex-ide--save-clipboard-image-with-swift
+         (make-temp-file (codex-ide--local-image-temp-prefix session)
+                         nil
+                         ".png")))
+    (let ((image (codex-ide--clipboard-get
+                  (mapcar #'car codex-ide--clipboard-image-types))))
+      (cond
+       (image
+        (let ((path (make-temp-file
+                     (codex-ide--local-image-temp-prefix session)
+                     nil
+                     (alist-get (car image) codex-ide--clipboard-image-types)))
+              (coding-system-for-write 'no-conversion))
+          (write-region (cdr image) nil path nil 'silent)
+          path))
+       ((codex-ide--clipboard-copied-image-file))
+       (t
+        (user-error
+         (if (or (display-graphic-p) (codex-ide--clipboard-programs))
+             "Clipboard does not contain an image"
+           (concat "Clipboard does not contain an image, or Emacs cannot "
+                   "read it here; install wl-paste or xclip"))))))))
 
 (defun codex-ide--attach-image (path)
   "Attach local image PATH to the current Codex prompt."
@@ -193,7 +293,7 @@ pasteboard contains file URLs."
 
 ;;;###autoload
 (defun codex-ide-submit-clipboard-image ()
-  "Attach the macOS clipboard image to the current Codex prompt."
+  "Attach the clipboard image to the current Codex prompt."
   (interactive)
   (let ((session (codex-ide--ensure-session-for-current-project)))
     (codex-ide--attach-image (codex-ide--save-clipboard-image session))))

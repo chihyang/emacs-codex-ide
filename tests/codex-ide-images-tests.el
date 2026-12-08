@@ -8,6 +8,7 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'url-util)
 (require 'codex-ide-test-fixtures)
 (require 'codex-ide)
 
@@ -210,6 +211,110 @@
         (should (string-match-p
                  "requires the macOS Swift command line tool"
                  (error-message-string error)))))))
+
+(ert-deftest codex-ide-save-clipboard-image-reads-the-emacs-clipboard ()
+  ;; Outside macOS, Emacs reads the clipboard itself, asking only for the
+  ;; image types the clipboard offers.
+  (let ((system-type 'gnu/linux)
+        (bytes (unibyte-string #x89 ?P ?N ?G 0 #xff))
+        asked
+        path)
+    (cl-letf (((symbol-function 'codex-ide--local-image-temp-prefix)
+               (lambda (_session)
+                 (expand-file-name "codex-ide-clipboard-test-"
+                                   temporary-file-directory)))
+              ((symbol-function 'gui-get-selection)
+               (lambda (_selection type)
+                 (push type asked)
+                 (pcase type
+                   ('TARGETS [TARGETS text/plain image/jpeg])
+                   ('image/jpeg bytes))))
+              ((symbol-function 'codex-ide--clipboard-from-program)
+               (lambda (_types) (ert-fail "Emacs read the clipboard already"))))
+      (unwind-protect
+          (progn
+            (setq path (codex-ide--save-clipboard-image nil))
+            (should (string-suffix-p ".jpg" path))
+            (should (equal (with-temp-buffer
+                             (set-buffer-multibyte nil)
+                             (insert-file-contents-literally path)
+                             (buffer-string))
+                           bytes))
+            (should (equal (nreverse asked) '(TARGETS image/jpeg))))
+        (when path (delete-file path))))))
+
+(ert-deftest codex-ide-save-clipboard-image-falls-back-to-a-program ()
+  ;; With no image from Emacs, as in a terminal frame, xclip reads it.
+  (let ((system-type 'gnu/linux)
+        (process-environment (append '("WAYLAND_DISPLAY" "DISPLAY=:0")
+                                     process-environment))
+        path)
+    (cl-letf (((symbol-function 'codex-ide--local-image-temp-prefix)
+               (lambda (_session)
+                 (expand-file-name "codex-ide-clipboard-test-"
+                                   temporary-file-directory)))
+              ((symbol-function 'gui-get-selection) #'ignore)
+              ((symbol-function 'executable-find)
+               (lambda (command) (and (equal command "xclip") "/usr/bin/xclip")))
+              ((symbol-function 'call-process)
+               (lambda (program _infile _destination _display &rest args)
+                 (should (equal program "xclip"))
+                 (if (equal (nth 3 args) "image/png")
+                     (progn (insert "png-bytes") 0)
+                   1))))
+      (unwind-protect
+          (progn
+            (setq path (codex-ide--save-clipboard-image nil))
+            (should (string-suffix-p ".png" path))
+            (should (equal (with-temp-buffer
+                             (insert-file-contents-literally path)
+                             (buffer-string))
+                           "png-bytes")))
+        (when path (delete-file path))))))
+
+(ert-deftest codex-ide-save-clipboard-image-attaches-a-copied-image-file ()
+  ;; A file manager copies a file as a URI, not as image data, and GNOME
+  ;; starts its list with "copy".  The file itself is attached.
+  (let* ((directory (make-temp-file "codex-ide-clipboard-" t))
+         (image (expand-file-name "screen shot 1.PNG" directory))
+         (text (expand-file-name "notes.txt" directory))
+         (uri (lambda (file)
+                (concat "file://"
+                        (url-hexify-string
+                         (encode-coding-string file 'utf-8)
+                         (cons ?/ url-unreserved-chars)))))
+         (system-type 'gnu/linux))
+    (unwind-protect
+        (progn
+          (write-region "png" nil image nil 'silent)
+          (write-region "text" nil text nil 'silent)
+          (cl-letf (((symbol-function 'gui-get-selection)
+                     (lambda (_selection type)
+                       (pcase type
+                         ('TARGETS [TARGETS x-special/gnome-copied-files])
+                         ('x-special/gnome-copied-files
+                          (encode-coding-string
+                           (concat "copy\n" (funcall uri text) "\n"
+                                   (funcall uri image))
+                           'utf-8)))))
+                    ((symbol-function 'make-temp-file)
+                     (lambda (&rest _) (ert-fail "The file is attached as is"))))
+            (should (equal (codex-ide--save-clipboard-image nil) image))))
+      (delete-directory directory t))))
+
+(ert-deftest codex-ide-save-clipboard-image-without-an-image ()
+  (let ((system-type 'gnu/linux)
+        (process-environment (append '("WAYLAND_DISPLAY" "DISPLAY")
+                                     process-environment)))
+    (cl-letf (((symbol-function 'gui-get-selection)
+               (lambda (_selection type)
+                 (when (eq type 'TARGETS) [TARGETS text/plain])))
+              ((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'make-temp-file)
+               (lambda (&rest _) (ert-fail "No image, so no temp file"))))
+      (should (equal (cadr (should-error (codex-ide--save-clipboard-image nil)
+                                         :type 'user-error))
+                     "Clipboard does not contain an image")))))
 
 (ert-deftest codex-ide-delete-backward-keeps-temporary-clipboard-image-file ()
   (let* ((project-dir (codex-ide-test--make-temp-project))
