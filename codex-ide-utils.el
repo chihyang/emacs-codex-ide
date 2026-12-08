@@ -85,6 +85,35 @@ TURN-ID is not a non-empty string."
        (t
         (format-time-string "%Y-%m-%d" time))))))
 
+(defcustom codex-ide-disable-line-numbers t
+  "Whether to turn off line numbers in Codex buffers that are not text.
+With `global-display-line-numbers-mode', `global-linum-mode', or
+`global-nlinum-mode' on, line numbers number nothing useful in lists,
+logs, and detail pages, and in sectioned buffers they sit between the
+fringe, which shows whether a section is folded, and its heading.  Like `magit-section-disable-line-numbers', this turns them off
+there; session and prompt buffers keep them."
+  :type 'boolean
+  :group 'codex-ide)
+
+(defun codex-ide-disable-line-numbers ()
+  "Turn off line numbers here, as `codex-ide-disable-line-numbers' says.
+Only the modes whose global mode is on are turned off, so a buffer still
+gets line numbers when its mode hook or the user turns them on.
+Call it from a major mode's body: turning the minor mode off there also
+keeps the global mode from turning it back on after the mode's hooks."
+  ;; As `magit-section-mode' does: each mode only when its global mode is
+  ;; on, and `linum' and `nlinum' only when present.
+  (when codex-ide-disable-line-numbers
+    (when (and (fboundp 'linum-mode)
+               (bound-and-true-p global-linum-mode))
+      (linum-mode -1))
+    (when (and (fboundp 'nlinum-mode)
+               (bound-and-true-p global-nlinum-mode))
+      (nlinum-mode -1))
+    (when (and (fboundp 'display-line-numbers-mode)
+               (bound-and-true-p global-display-line-numbers-mode))
+      (display-line-numbers-mode -1))))
+
 (provide 'codex-ide-utils)
 
 ;;; codex-ide-utils.el ends here

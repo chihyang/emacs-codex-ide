@@ -20,6 +20,7 @@
 (require 'codex-ide)
 (require 'codex-ide-session-list)
 (require 'codex-ide-help)
+(require 'codex-ide-utils)
 
 (defconst codex-ide-skills--buffer-name "*Codex Skills*")
 (defconst codex-ide-skills--detail-buffer-name "*Codex Skill Detail*")
@@ -102,7 +103,8 @@
 
 (define-derived-mode codex-ide-skills-detail-mode special-mode
   "Codex-Skill-Detail"
-  "Mode for inspecting a Codex skill or discovery error.")
+  "Mode for inspecting a Codex skill or discovery error."
+  (codex-ide-disable-line-numbers))
 
 (defun codex-ide-skills--as-list (value)
   "Return VALUE as a list."

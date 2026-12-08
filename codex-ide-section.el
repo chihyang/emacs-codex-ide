@@ -10,6 +10,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-help)
+(require 'codex-ide-utils)
 
 (cl-defstruct (codex-ide-section
                (:constructor codex-ide-section--create))
@@ -102,7 +103,8 @@
   (setq-local line-move-visual t)
   (make-local-variable 'text-property-default-nonsticky)
   (push (cons 'keymap t) text-property-default-nonsticky)
-  (add-hook 'post-command-hook #'codex-ide-section-post-command-hook nil t))
+  (add-hook 'post-command-hook #'codex-ide-section-post-command-hook nil t)
+  (codex-ide-disable-line-numbers))
 
 (defun codex-ide-section-reset ()
   "Clear section state in the current buffer."

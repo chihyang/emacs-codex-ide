@@ -17,6 +17,7 @@
 (require 'codex-ide)
 (require 'codex-ide-session-list)
 (require 'codex-ide-help)
+(require 'codex-ide-utils)
 
 (defconst codex-ide-plugins--buffer-name "*Codex Plugins*")
 (defconst codex-ide-plugins--detail-buffer-name "*Codex Plugin Detail*")
@@ -99,7 +100,8 @@
 (define-derived-mode codex-ide-plugins-detail-mode special-mode
   "Codex-Plugin-Detail"
   "Mode for inspecting a Codex plugin or marketplace error."
-  (setq-local revert-buffer-function #'codex-ide-plugins-detail--revert))
+  (setq-local revert-buffer-function #'codex-ide-plugins-detail--revert)
+  (codex-ide-disable-line-numbers))
 
 (defun codex-ide-plugins--as-list (value)
   "Return VALUE as a list."

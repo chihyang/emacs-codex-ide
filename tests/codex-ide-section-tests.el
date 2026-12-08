@@ -382,6 +382,22 @@
     (should-not (seq-some #'codex-ide-section-hidden
                           codex-ide-section--root-sections))))
 
+(ert-deftest codex-ide-section-mode-turns-off-global-line-numbers ()
+  (let ((was-on global-display-line-numbers-mode))
+    (unwind-protect
+        (progn
+          (global-display-line-numbers-mode 1)
+          ;; Like Magit, section buffers drop the global line numbers ...
+          (with-temp-buffer
+            (codex-ide-section-mode)
+            (should-not display-line-numbers-mode))
+          ;; ... unless the user wants them everywhere.
+          (let ((codex-ide-disable-line-numbers nil))
+            (with-temp-buffer
+              (codex-ide-section-mode)
+              (should display-line-numbers-mode))))
+      (global-display-line-numbers-mode (if was-on 1 -1)))))
+
 (provide 'codex-ide-section-tests)
 
 ;;; codex-ide-section-tests.el ends here

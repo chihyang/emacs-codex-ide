@@ -115,6 +115,9 @@ turn that off.
 In detail pages, such as a log entry or an agent, `RET` on a section's
 heading folds it, as on an ibuffer filter group, unless the heading names
 a file to visit.
+Lists, logs, diffs, and detail pages hide the line numbers of
+`global-display-line-numbers-mode`, like Magit's buffers; set
+`codex-ide-disable-line-numbers` to nil to keep them.
 
 ### `codex-ide-session-mode`
 

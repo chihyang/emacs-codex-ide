@@ -10,6 +10,7 @@
 (require 'hl-line)
 (require 'tabulated-list)
 (require 'codex-ide-help)
+(require 'codex-ide-utils)
 
 (defvar codex-ide-display-buffer-pop-up-action)
 (defvar codex-ide--display-buffer-other-window-pop-up-action)
@@ -71,7 +72,8 @@
             #'codex-ide-session-list-display-session-at-point-other-window)
 
 (define-derived-mode codex-ide-session-list-mode tabulated-list-mode "Codex-Session-List"
-  "Parent mode for Codex session list buffers.")
+  "Parent mode for Codex session list buffers."
+  (codex-ide-disable-line-numbers))
 
 (defun codex-ide-session-list-cell (text face)
   "Return TEXT propertized with FACE for a tabulated list cell."

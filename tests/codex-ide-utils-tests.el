@@ -48,6 +48,29 @@
                       (format-time-string "%Y-%m-%dT%H:%M:%S%z" five-minutes-ago))
                      (codex-ide-human-time-ago five-minutes-ago))))))
 
+(defvar global-linum-mode)
+(defvar global-nlinum-mode)
+
+(ert-deftest codex-ide-disable-line-numbers-follows-magit ()
+  ;; Like Magit, each line-number mode is turned off only when its global
+  ;; mode is on, and only when it exists.
+  (let ((global-linum-mode nil)
+        (global-nlinum-mode t)
+        (codex-ide-disable-line-numbers t)
+        calls)
+    (cl-letf (((symbol-function 'linum-mode)
+               (lambda (arg) (push (list 'linum arg) calls)))
+              ((symbol-function 'nlinum-mode)
+               (lambda (arg) (push (list 'nlinum arg) calls))))
+      (with-temp-buffer
+        (codex-ide-disable-line-numbers))
+      (should (equal calls '((nlinum -1))))
+      (setq calls nil)
+      (let ((codex-ide-disable-line-numbers nil))
+        (with-temp-buffer
+          (codex-ide-disable-line-numbers)))
+      (should-not calls))))
+
 (provide 'codex-ide-utils-tests)
 
 ;;; codex-ide-utils-tests.el ends here
