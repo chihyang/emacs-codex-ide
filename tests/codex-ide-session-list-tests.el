@@ -157,19 +157,20 @@
         (forward-line 1)))
     (nreverse ids)))
 
-(ert-deftest codex-ide-session-list-filters-stack-and-reuse-entries ()
+(ert-deftest codex-ide-session-list-filter-replaces-and-reuses-entries ()
   (codex-ide-session-list-test--with-filterable-list
     (should (= fetches 1))
     (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "FRUIT")))
       (codex-ide-session-list-filter-by-column "Kind"))
     ;; Matching ignores case.
     (should (equal (codex-ide-session-list-test--shown) '("apple" "banana")))
-    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "^b")))
+    (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "^c")))
       (codex-ide-session-list-filter-by-column "Name"))
-    (should (equal (codex-ide-session-list-test--shown) '("banana")))
+    ;; A new filter applies to all fetched rows, not only the visible ones.
+    (should (equal (codex-ide-session-list-test--shown) '("carrot")))
     (should (equal (substring-no-properties
                     (codex-ide-session-list-mode-line-filters))
-                   " [kind:FRUIT name:^b]"))
+                   " [name:^c]"))
     (codex-ide-session-list-clear-filters)
     (should (equal (codex-ide-session-list-test--shown)
                    '("apple" "banana" "carrot")))
@@ -178,6 +179,27 @@
     (should (= fetches 1))
     (tabulated-list-print t)
     (should (= fetches 2))))
+
+(ert-deftest codex-ide-session-list-filter-completes-values-or-accepts-regexp ()
+  (codex-ide-session-list-test--with-filterable-list
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (prompt choices _predicate require-match &rest _)
+                 (should (equal prompt
+                                "Filter by Kind (choose or regexp): "))
+                 (should (equal choices '("fruit" "vegetable")))
+                 (should-not require-match)
+                 "fruit")))
+      (codex-ide-session-list-filter-by-column "Kind" t))
+    (should (equal (codex-ide-session-list-test--shown) '("apple" "banana")))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (&rest _) "^veg")))
+      (codex-ide-session-list-filter-by-column "Kind" t))
+    (should (equal (codex-ide-session-list-test--shown) '("carrot")))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (&rest _) "[")))
+      (should-error (codex-ide-session-list-filter-by-column "Kind" t)
+                    :type 'user-error))
+    (should (equal (codex-ide-session-list-test--shown) '("carrot")))))
 
 (ert-deftest codex-ide-session-list-hidden-marks-come-back-with-their-rows ()
   (codex-ide-session-list-test--with-filterable-list

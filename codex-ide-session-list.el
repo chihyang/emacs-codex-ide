@@ -83,10 +83,9 @@
   (propertize (or text "") 'face face))
 
 (defvar-local codex-ide-session-list-filters nil
-  "Filters applied to the list, in the order they were added.
-Each is a plist with `:label' and `:value', shown in the mode line, and
-`:predicate', called with a `tabulated-list-entries' element (ID COLS).  A
-row is shown when every predicate returns non-nil.")
+  "The list's active filter, represented as a zero- or one-element list.
+The filter is a plist with `:label' and `:value', shown in the mode line, and
+`:predicate', called with a `tabulated-list-entries' element (ID COLS).")
 
 (defvar-local codex-ide-session-list--all-entries nil
   "Every entry the entries function last returned, whether shown or not.")
@@ -345,12 +344,14 @@ longer exist are dropped."
                       codex-ide-session-list--all-entries)
            (length codex-ide-session-list--all-entries)))
 
-(defun codex-ide-session-list-add-filter (filter)
-  "Narrow the list with FILTER, on top of the filters already active.
+(defun codex-ide-session-list-set-filter (filter)
+  "Replace the list's active filter with FILTER.
 FILTER is a plist as described in `codex-ide-session-list-filters'."
-  (setq codex-ide-session-list-filters
-        (append codex-ide-session-list-filters (list filter)))
+  (setq codex-ide-session-list-filters (list filter))
   (codex-ide-session-list--refilter))
+
+(define-obsolete-function-alias 'codex-ide-session-list-add-filter
+  #'codex-ide-session-list-set-filter "2026-12-08")
 
 (defun codex-ide-session-list--column-index (column)
   "Return the index of the column named COLUMN in `tabulated-list-format'."
@@ -363,20 +364,54 @@ FILTER is a plist as described in `codex-ide-session-list-filters'."
   (let ((cell (aref (cadr entry) index)))
     (or (if (consp cell) (car cell) cell) "")))
 
-(defun codex-ide-session-list-filter-by-column (column)
-  "Read a regexp and show only rows whose COLUMN matches it.
+(defun codex-ide-session-list--column-filter-choices (index)
+  "Return distinct non-empty values from column INDEX of all fetched rows."
+  (sort
+   (delete-dups
+    (delq nil
+          (mapcar
+           (lambda (entry)
+             (let ((text (substring-no-properties
+                          (codex-ide-session-list--cell-text entry index))))
+               (unless (string-empty-p text) text)))
+           codex-ide-session-list--all-entries)))
+   #'string<))
+
+(defun codex-ide-session-list--validate-regexp (regexp)
+  "Return REGEXP, or signal `user-error' when it is invalid."
+  (condition-case error-data
+      (progn (string-match-p regexp "") regexp)
+    (invalid-regexp
+     (user-error "%s" (error-message-string error-data)))))
+
+(defun codex-ide-session-list-filter-by-column (column &optional complete)
+  "Read a value and show only rows whose COLUMN matches it.
 COLUMN is a column name of `tabulated-list-format'.  Matching ignores case
-and sees a cell's full text, not the truncated text the list displays."
-  (let ((index (codex-ide-session-list--column-index column))
-        (regexp (read-regexp (format "Filter by %s regexp: " column))))
-    (codex-ide-session-list-add-filter
+and sees a cell's full text, not the truncated text the list displays.
+
+With COMPLETE non-nil, offer all fetched values in COLUMN as completion
+candidates.  Choosing one matches it exactly; any other input is a regexp."
+  (let* ((index (codex-ide-session-list--column-index column))
+         (choices (and complete
+                       (codex-ide-session-list--column-filter-choices index)))
+         (value (if complete
+                    (completing-read
+                     (format "Filter by %s (choose or regexp): " column)
+                     choices nil nil nil 'regexp-history)
+                  (read-regexp (format "Filter by %s regexp: " column))))
+         (exact (and complete (member value choices))))
+    (unless exact
+      (codex-ide-session-list--validate-regexp value))
+    (codex-ide-session-list-set-filter
      (list :label (downcase column)
-           :value regexp
+           :value value
            :predicate
            (lambda (entry)
-             (let ((case-fold-search t))
-               (string-match-p
-                regexp (codex-ide-session-list--cell-text entry index))))))))
+             (let ((text (codex-ide-session-list--cell-text entry index)))
+               (if exact
+                   (string= value text)
+                 (let ((case-fold-search t))
+                   (string-match-p value text)))))))))
 
 (defun codex-ide-session-list-filter-marked ()
   "Show only the marked rows."
@@ -384,7 +419,7 @@ and sees a cell's full text, not the truncated text the list displays."
   (let ((ids (mapcar #'car (codex-ide-session-list--row-marks))))
     (unless ids
       (user-error "No marked rows"))
-    (codex-ide-session-list-add-filter
+    (codex-ide-session-list-set-filter
      (list :label "marked"
            :value (number-to-string (length ids))
            :predicate (lambda (entry) (member (car entry) ids))))))
