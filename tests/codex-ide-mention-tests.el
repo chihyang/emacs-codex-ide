@@ -153,7 +153,7 @@ is used as the app-server interface short description."
   (let* ((root (file-name-as-directory (make-temp-file "codex-paths-" t)))
          (session (make-codex-ide-session :directory root))
          (buffer (generate-new-buffer "open.el"))
-         prompt candidates sorted annotation)
+         prompt candidates category sorted annotation)
     (unwind-protect
         (progn
           (with-current-buffer buffer
@@ -163,7 +163,10 @@ is used as the app-server interface short description."
                     ((symbol-function 'completing-read)
                      (lambda (actual-prompt collection &rest _)
                        (setq prompt actual-prompt
-                             candidates collection
+                             candidates (all-completions "" collection)
+                             category (completion-metadata-get
+                                       (completion-metadata "" collection nil)
+                                       'category)
                              sorted
                              (funcall
                               (plist-get completion-extra-properties
@@ -178,6 +181,8 @@ is used as the app-server interface short description."
             (let ((mention (codex-ide-mention-read-path session)))
               (should (equal prompt "Mention buffer (@ for files): "))
               (should (equal candidates '("open.el")))
+              ;; Candidates are buffer names, for UIs that act by category.
+              (should (eq category 'buffer))
               (should (equal sorted '("other.el" "open.el")))
               (should (equal annotation "  [src/open.el, modified]"))
               (should (eq (plist-get mention :kind) 'file))
@@ -251,7 +256,8 @@ is used as the app-server interface short description."
           (cl-letf (((symbol-function 'buffer-list) (lambda () (list buffer)))
                     ((symbol-function 'completing-read)
                      (lambda (_prompt collection &rest _)
-                       (should (equal collection '("remote.el")))
+                       (should (equal (all-completions "" collection)
+                                      '("remote.el")))
                        "remote.el"))
                     ((symbol-function 'file-directory-p)
                      (lambda (path)

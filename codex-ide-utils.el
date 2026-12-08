@@ -9,15 +9,28 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(cl-defun codex-ide-read-entry (prompt entries &key name annotation default setup)
+(cl-defun codex-ide-read-entry
+    (prompt entries &key name annotation category default setup)
   "Read one of ENTRIES with PROMPT and return it.
 This is the picker behind `@' mentions: NAME returns an entry's candidate
-string and ANNOTATION, when non-nil, its annotation.  Candidates keep the
-order of ENTRIES, and the answer must match one of them.  DEFAULT is the
-entry offered by default, and SETUP, when non-nil, runs in the minibuffer.
-Return nil when the minibuffer is left without a matching answer."
+string and ANNOTATION, when non-nil, its annotation.  CATEGORY, when
+non-nil, is the completion category of the candidates, such as `buffer',
+so that completion UIs and packages that act by category, like Marginalia
+and Embark, treat them as they treat other completions of that category.
+Candidates keep the order of ENTRIES, and the answer must match one of
+them.  DEFAULT is the entry offered by default, and SETUP, when non-nil,
+runs in the minibuffer.  Return nil when the minibuffer is left without a
+matching answer."
   (let* ((table (mapcar (lambda (entry) (cons (funcall name entry) entry))
                         entries))
+         (names (mapcar #'car table))
+         (collection
+          (if category
+              (lambda (string predicate action)
+                (if (eq action 'metadata)
+                    `(metadata (category . ,category))
+                  (complete-with-action action names string predicate)))
+            names))
          (completion-extra-properties
           (list :annotation-function
                 (and annotation
@@ -27,7 +40,7 @@ Return nil when the minibuffer is left without a matching answer."
                 :display-sort-function #'identity
                 :cycle-sort-function #'identity))
          (selected (minibuffer-with-setup-hook (or setup #'ignore)
-                     (completing-read prompt (mapcar #'car table) nil t nil nil
+                     (completing-read prompt collection nil t nil nil
                                       (and default (funcall name default))))))
     (cdr (assoc selected table))))
 

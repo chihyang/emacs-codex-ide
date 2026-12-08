@@ -431,6 +431,7 @@ Return `files' when the user presses `@' to switch to file completion."
                  "Mention buffer (@ for files): " entries
                  :name (lambda (entry) (buffer-name (plist-get entry :buffer)))
                  :annotation #'codex-ide-mention--buffer-path-annotation
+                 :category 'buffer
                  :default (and initial-path
                                (seq-find (lambda (entry)
                                            (equal initial-path
