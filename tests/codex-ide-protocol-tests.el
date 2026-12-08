@@ -257,6 +257,38 @@
 (ert-deftest codex-ide-delete-thread-rejects-empty-id ()
   (should-error (codex-ide--delete-thread 'query-session "") :type 'error))
 
+(defun codex-ide-protocol-test--read-thread (preview)
+  "Read a thread whose turns Codex cannot list, with metadata PREVIEW.
+Return (RESULT-OR-ERROR . REQUESTED-PARAMS)."
+  (let (requests)
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (_session _method params)
+                 (push params requests)
+                 (if (alist-get 'includeTurns params)
+                     (error "Codex app-server request thread/read failed: \
+list_turns is not supported yet")
+                   `((thread (id . "thread-1") (preview . ,preview)
+                             (turns)))))))
+      (cons (condition-case err
+                (codex-ide--read-thread 'session "thread-1" t)
+              (error (error-message-string err)))
+            (nreverse requests)))))
+
+(ert-deftest codex-ide-read-thread-returns-no-turns-before-first-message ()
+  ;; Before its first message, Codex cannot list a thread's turns.
+  (pcase-let ((`(,result . ,requests)
+               (codex-ide-protocol-test--read-thread "")))
+    (should (equal result '((thread (id . "thread-1") (preview . "")
+                                    (turns)))))
+    (should (equal requests '(((threadId . "thread-1") (includeTurns . t))
+                              ((threadId . "thread-1")))))))
+
+(ert-deftest codex-ide-read-thread-keeps-turn-errors-of-started-threads ()
+  (pcase-let ((`(,result . ,_)
+               (codex-ide-protocol-test--read-thread "Fix the bug")))
+    (should (stringp result))
+    (should (string-match-p "list_turns" result))))
+
 (ert-deftest codex-ide-fork-thread-sends-official-request ()
   (let (request)
     (cl-letf (((symbol-function 'codex-ide--request-sync)

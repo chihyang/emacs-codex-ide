@@ -314,18 +314,39 @@ When FORCE-RELOAD is non-nil, ask app-server to bypass its skills cache."
             ,@(when force-reload
                 '((forceReload . t)))))))
 
+(defun codex-ide--thread-read-unstarted-p (response)
+  "Return non-nil when `thread/read' RESPONSE is a thread with no message yet.
+Codex gives such a thread an empty preview, its first user message."
+  (let ((preview (alist-get 'preview
+                            (codex-ide--thread-read-response-thread response))))
+    (or (null preview)
+        (and (stringp preview) (string-empty-p preview)))))
+
 (defun codex-ide--read-thread (&optional session thread-id include-turns)
-  "Read stored metadata for THREAD-ID using SESSION."
+  "Read stored metadata for THREAD-ID using SESSION.
+With INCLUDE-TURNS, include the thread's turns.  Codex cannot list the
+turns of a thread nobody has sent a message to yet, so when that request
+fails for such a thread, return its metadata, which has no turns."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
   (unless (and (stringp thread-id)
                (not (string-empty-p thread-id)))
     (error "Invalid thread id: %S" thread-id))
-  (codex-ide--request-sync
-   session
-   "thread/read"
-   (codex-ide--thread-read-params thread-id include-turns)))
+  (cl-flet ((request (include-turns)
+              (codex-ide--request-sync
+               session
+               "thread/read"
+               (codex-ide--thread-read-params thread-id include-turns))))
+    (if (not include-turns)
+        (request nil)
+      (condition-case err
+          (request t)
+        (error
+         (let ((response (ignore-errors (request nil))))
+           (if (and response (codex-ide--thread-read-unstarted-p response))
+               response
+             (signal (car err) (cdr err)))))))))
 
 (defun codex-ide--thread-read-response-thread (response)
   "Return thread metadata from a `thread/read' RESPONSE."
