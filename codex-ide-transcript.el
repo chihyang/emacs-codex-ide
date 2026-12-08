@@ -7009,6 +7009,10 @@ Read and cache the effective app-server config on the first Plan turn."
                      (codex-ide-config-effective-value
                       'approval-policy session)))
           `((approvalPolicy . ,approval-policy)))
+      ,@(when-let* ((reviewer
+                     (codex-ide-config-effective-value
+                      'approvals-reviewer session)))
+          `((approvalsReviewer . ,reviewer)))
       ,@(when-let* ((sandbox-policy
                      (codex-ide--turn-start-sandbox-policy session)))
           `((sandboxPolicy . ,sandbox-policy)))
@@ -7032,6 +7036,7 @@ Read and cache the effective app-server config on the first Plan turn."
                   (when-let* ((value (alist-get key params)))
                     (cons key value)))
                 '(approvalPolicy
+                  approvalsReviewer
                   sandboxPolicy
                   model
                   serviceTier
@@ -7082,6 +7087,11 @@ Read and cache the effective app-server config on the first Plan turn."
                        payload
                        'approvalPolicy)))
            (cons 'approvalPolicy approval-policy))
+         (when-let* ((reviewer
+                      (codex-ide--nested-reported-config-value
+                       payload
+                       'approvalsReviewer)))
+           (cons 'approvalsReviewer reviewer))
          (when-let* ((sandbox-policy
                       (codex-ide--nested-reported-config-value
                        payload

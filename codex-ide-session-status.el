@@ -72,6 +72,8 @@
               (codex-ide-config-effective-value 'fast session))
       (format "Approval: %s"
               (codex-ide-config-effective-value 'approval-policy session))
+      (format "Approvals reviewer: %s"
+              (codex-ide-config-effective-value 'approvals-reviewer session))
       (format "Sandbox: %s"
               (codex-ide-config-effective-value 'sandbox-mode session)))
      (codex-ide-session-status--token-lines usage)

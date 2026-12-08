@@ -97,6 +97,9 @@ When nil, inline diffs never start folded.")
 (defvar codex-ide-approval-policy "on-request"
   "Approval policy for new or resumed Codex threads and later turns.")
 (custom-autoload 'codex-ide-approval-policy "codex-ide" t)
+(defvar codex-ide-approvals-reviewer "user"
+  "Who answers Codex's approval requests in new or resumed threads and later turns.")
+(custom-autoload 'codex-ide-approvals-reviewer "codex-ide" t)
 (defvar codex-ide-sandbox-mode "workspace-write"
   "Sandbox mode for new or resumed Codex threads and later turns.")
 (custom-autoload 'codex-ide-sandbox-mode "codex-ide" t)

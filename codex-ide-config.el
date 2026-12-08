@@ -30,6 +30,7 @@
 (defvar codex-ide-reasoning-effort)
 (defvar codex-ide-approval-policy)
 (defvar codex-ide-sandbox-mode)
+(defvar codex-ide-approvals-reviewer)
 (defvar codex-ide-personality)
 
 (defconst codex-ide-config--other-choice "Other..."
@@ -59,6 +60,13 @@
      :global-var codex-ide-approval-policy
      :applies-to-live-session t
      :protocol-key approvalPolicy)
+    (approvals-reviewer
+     :label "approvals reviewer"
+     :prompt "Approvals reviewer"
+     :choices ("user" "auto_review")
+     :global-var codex-ide-approvals-reviewer
+     :applies-to-live-session t
+     :protocol-key approvalsReviewer)
     (sandbox-mode
      :label "sandbox mode"
      :prompt "Sandbox mode"
@@ -121,6 +129,10 @@ apply operation.")
                   fast "off"))
     ("Read-only" . ( approval-policy "on-request"
                      sandbox-mode "read-only"))
+    ;; As `codex --approve-for-me'.
+    ("Auto-review" . ( approval-policy "on-request"
+                       approvals-reviewer "auto_review"
+                       sandbox-mode "workspace-write"))
     ("Danger".  ( approval-policy "never"
                   sandbox-mode "danger-full-access")))
   "Named config presets.

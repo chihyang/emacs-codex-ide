@@ -49,6 +49,7 @@
 (defvar codex-ide-fast)
 (defvar codex-ide-approval-policy)
 (defvar codex-ide-sandbox-mode)
+(defvar codex-ide-approvals-reviewer)
 (defvar codex-ide-personality)
 (defvar codex-ide-thread-list-default-limit)
 
@@ -172,6 +173,9 @@
             (approvalPolicy . ,(codex-ide-config-effective-value
                                 'approval-policy
                                 session))
+            (approvalsReviewer . ,(codex-ide-config-effective-value
+                                   'approvals-reviewer
+                                   session))
             (sandbox . ,(codex-ide-config-effective-value 'sandbox-mode session))
             (personality . ,(codex-ide-config-effective-value 'personality session))
             ,@(when config
@@ -208,6 +212,9 @@
             (approvalPolicy . ,(codex-ide-config-effective-value
                                 'approval-policy
                                 session))
+            (approvalsReviewer . ,(codex-ide-config-effective-value
+                                   'approvals-reviewer
+                                   session))
             (sandbox . ,(codex-ide-config-effective-value 'sandbox-mode session))
             (personality . ,(codex-ide-config-effective-value 'personality session))
             ,@(when config

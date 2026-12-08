@@ -245,6 +245,16 @@ When nil, inline diffs never start folded."
   :group 'codex-ide)
 
 ;;;###autoload
+(defcustom codex-ide-approvals-reviewer "user"
+  "Who answers Codex's approval requests in new or resumed threads and later turns.
+\"user\" asks you.  \"auto_review\" has a reviewer subagent approve or deny
+each request instead, weighing its risk; requests are only made when the
+approval policy asks for them, so pair it with \"on-request\"."
+  :type '(choice (const :tag "Ask me" "user")
+                 (const :tag "Auto-review" "auto_review"))
+  :group 'codex-ide)
+
+;;;###autoload
 (defcustom codex-ide-sandbox-mode "workspace-write"
   "Sandbox mode for new or resumed Codex threads and later turns."
   :type '(choice (const "read-only")

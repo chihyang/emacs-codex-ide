@@ -96,6 +96,14 @@ Use `M-x codex-ide-menu` as the main entry point. It opens a transient menu for 
 (`P`), and skill (`$`) browsers, and adjusting configuration.  In a session
 buffer, `C-c C-o` opens it.
 
+Its Agent configuration submenu (`C`) sets the model, reasoning, approval
+policy, sandbox, and personality, for the current session or for all of
+them.  `v` there sets who answers approval requests: you, or Codex's
+auto-review, where a reviewer subagent approves or denies each request by
+its risk, as Claude Code's auto mode does.  The Auto-review preset turns it
+on with the `on-request` policy and a workspace-write sandbox, as `codex
+--approve-for-me` does.
+
 ![The main menu is the recommended starting point for everyday Codex IDE commands.](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/codex-ide-menu.png)
 
 ### Commands in each buffer: `?`
