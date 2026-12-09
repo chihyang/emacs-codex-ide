@@ -86,19 +86,21 @@ registers it, so this layer never calls session code.")
 (defvar codex-ide-personality)
 (defvar codex-ide-thread-list-default-limit)
 
+(defun codex-ide--require-id (value description)
+  "Signal an error unless VALUE is a non-empty string.
+DESCRIPTION names VALUE in the error, such as \"thread id\"."
+  (unless (and (stringp value) (not (string-empty-p value)))
+    (error "Invalid %s: %S" description value)))
+
 (defun codex-ide--next-request-id (&optional session)
   "Return the next request id for SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (setf (codex-ide-session-request-counter session)
         (1+ (or (codex-ide-session-request-counter session) 0))))
 
 (defun codex-ide--jsonrpc-send (&optional session payload)
   "Send PAYLOAD to SESSION as newline-delimited JSON."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((process (codex-ide-session-process session))
          (encoded (json-encode payload)))
     (unless (process-live-p process)
@@ -125,9 +127,7 @@ registers it, so this layer never calls session code.")
 
 (defun codex-ide--request-sync (&optional session method params)
   "Send METHOD with PARAMS to SESSION and wait for the response."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((id (codex-ide--next-request-id session))
          (done nil)
          (result nil)
@@ -172,9 +172,7 @@ registers it, so this layer never calls session code.")
 
 (defun codex-ide--request-async (session method params callback)
   "Send METHOD with PARAMS to SESSION and invoke CALLBACK on response."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((id (codex-ide--next-request-id session))
          (pending (codex-ide-session-pending-requests session)))
     (codex-ide-log-message session "Starting asynchronous request %s (id=%s)" method id)
@@ -236,27 +234,10 @@ registers it, so this layer never calls session code.")
        (error "Unsupported Codex sandbox mode: %S" mode)))))
 
 (defun codex-ide--thread-resume-params (thread-id &optional session)
-  "Build `thread/resume` params for THREAD-ID in SESSION's current working directory."
-  (let ((working-dir (codex-ide--get-working-directory))
-        (config (codex-ide--thread-config session)))
-    (delq nil
-          `((threadId . ,thread-id)
-            (cwd . ,working-dir)
-            (approvalPolicy . ,(codex-ide-config-effective-value
-                                'approval-policy
-                                session))
-            (approvalsReviewer . ,(codex-ide-config-effective-value
-                                   'approvals-reviewer
-                                   session))
-            (sandbox . ,(codex-ide-config-effective-value 'sandbox-mode session))
-            (personality . ,(codex-ide-config-effective-value 'personality session))
-            ,@(when config
-                `((config . ,config)))
-            ,@(when-let* ((model (codex-ide-config-effective-value 'model session)))
-                `((model . ,model)))
-            ,@(when-let* ((service-tier
-                           (codex-ide--fast-service-tier session)))
-                `((serviceTier . ,service-tier)))))))
+  "Build `thread/resume` params for THREAD-ID in SESSION's current working directory.
+They are the `thread/start' params with the thread's id."
+  `((threadId . ,thread-id)
+    ,@(codex-ide--thread-start-params session)))
 
 (defun codex-ide--thread-read-params (thread-id &optional include-turns)
   "Build `thread/read` params for THREAD-ID."
@@ -268,15 +249,9 @@ registers it, so this layer never calls session code.")
 (defun codex-ide--set-thread-name (&optional session thread-id name)
   "Set THREAD-ID's explicit NAME using SESSION.
 NAME must be a non-empty string."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
-  (unless (and (stringp name)
-               (not (string-empty-p name)))
-    (error "Invalid thread name: %S" name))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
+  (codex-ide--require-id name "thread name")
   (codex-ide--request-sync
    session
    "thread/name/set"
@@ -285,12 +260,8 @@ NAME must be a non-empty string."
 
 (defun codex-ide--delete-thread (&optional session thread-id)
   "Permanently delete THREAD-ID through the app server using SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
   (codex-ide--request-sync
    session
    "thread/delete"
@@ -301,12 +272,8 @@ NAME must be a non-empty string."
 When DIRECTORY is non-nil, use it as the forked thread's working directory.
 When LAST-TURN-ID is non-nil, fork through the end of that turn and leave out
 the turns after it; the turn must not be in progress."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
   (codex-ide--request-sync
    session
    "thread/fork"
@@ -333,12 +300,8 @@ DIRECTORY and LAST-TURN-ID are as in `codex-ide--fork-thread'."
 (defun codex-ide--set-thread-archived (&optional session thread-id archived)
   "Set THREAD-ID's archive state through SESSION.
 When ARCHIVED is non-nil, archive it; otherwise unarchive it."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
   (codex-ide--request-sync
    session
    (if archived "thread/archive" "thread/unarchive")
@@ -367,12 +330,8 @@ Codex gives such a thread an empty preview, its first user message."
 With INCLUDE-TURNS, include the thread's turns.  Codex cannot list the
 turns of a thread nobody has sent a message to yet, so when that request
 fails for such a thread, return its metadata, which has no turns."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
   (cl-flet ((request (include-turns)
               (codex-ide--request-sync
                session
@@ -394,12 +353,8 @@ fails for such a thread, return its metadata, which has no turns."
 
 (defun codex-ide--start-thread-compaction (&optional session thread-id)
   "Start first-class context compaction for THREAD-ID using SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp thread-id)
-               (not (string-empty-p thread-id)))
-    (error "Invalid thread id: %S" thread-id))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id thread-id "thread id")
   (codex-ide--request-sync
    session
    "thread/compact/start"
@@ -519,9 +474,7 @@ codex-ide-protocol-payloads.el, and an error, as for
 (defun codex-ide--list-skills (&optional session force-reload)
   "List available skills using SESSION.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide-protocol-payloads-skills
    (codex-ide--request-sync
     session
@@ -530,11 +483,8 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
 
 (defun codex-ide--set-skill-enabled (session path enabled)
   "Set the skill at PATH to ENABLED through SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp path) (not (string-empty-p path)))
-    (error "Invalid skill path: %S" path))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id path "skill path")
   (codex-ide--request-sync
    session
    "skills/config/write"
@@ -562,9 +512,7 @@ error, as request callbacks do."
   "List available plugins using SESSION.
 When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.  The
 listing is as `codex-ide-protocol-payloads-plugins' returns it."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide-protocol-payloads-plugins
    (codex-ide--request-sync
     session "plugin/list"
@@ -575,9 +523,7 @@ listing is as `codex-ide-protocol-payloads-plugins' returns it."
 When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.
 CALLBACK is called with the listing, as `codex-ide--list-plugins' returns
 it, and an error."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide--request-async
    session
    "plugin/list"
@@ -595,9 +541,7 @@ it, and an error."
 (defun codex-ide--installed-plugins (&optional session)
   "List installed plugins for SESSION and wait for the response.
 The listing is as `codex-ide-protocol-payloads-plugins' returns it."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide-protocol-payloads-plugins
    (codex-ide--request-sync
     session "plugin/installed"
@@ -608,9 +552,7 @@ The listing is as `codex-ide-protocol-payloads-plugins' returns it."
 CALLBACK is called with the listing, as `codex-ide--installed-plugins'
 returns it, and an error.  The response is small, so this is a cheap way to
 learn installed and enabled state without the full catalog."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide--request-async
    session "plugin/installed"
    (codex-ide--installed-plugins-params session)
@@ -661,28 +603,29 @@ an error."
 
 (defun codex-ide--uninstall-plugin (session plugin-id)
   "Uninstall PLUGIN-ID using SESSION."
-  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
-    (error "Invalid plugin id: %S" plugin-id))
+  (codex-ide--require-id plugin-id "plugin id")
   (codex-ide--request-sync
    session "plugin/uninstall" `((pluginId . ,plugin-id))))
 
 (defun codex-ide--uninstall-plugin-async (session plugin-id callback)
   "Uninstall PLUGIN-ID asynchronously via CALLBACK."
-  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
-    (error "Invalid plugin id: %S" plugin-id))
+  (codex-ide--require-id plugin-id "plugin id")
   (codex-ide--request-async
    session "plugin/uninstall" `((pluginId . ,plugin-id)) callback))
 
+(defun codex-ide--set-plugin-enabled-params (plugin-id enabled)
+  "Build `config/value/write' params setting PLUGIN-ID to ENABLED."
+  (codex-ide--require-id plugin-id "plugin id")
+  `((keyPath . ,(format "plugins.%s.enabled" plugin-id))
+    (value . ,(if enabled t :json-false))
+    (mergeStrategy . "replace")))
+
 (defun codex-ide--set-plugin-enabled (session plugin-id enabled)
   "Set PLUGIN-ID to ENABLED in the user configuration using SESSION."
-  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
-    (error "Invalid plugin id: %S" plugin-id))
   (let ((response
          (codex-ide--request-sync
           session "config/value/write"
-          `((keyPath . ,(format "plugins.%s.enabled" plugin-id))
-            (value . ,(if enabled t :json-false))
-            (mergeStrategy . "replace")))))
+          (codex-ide--set-plugin-enabled-params plugin-id enabled))))
     (unless (equal (alist-get 'status response) "ok")
       (error "Plugin setting was overridden: %S"
              (alist-get 'overriddenMetadata response)))
@@ -691,13 +634,9 @@ an error."
 (defun codex-ide--set-plugin-enabled-async
     (session plugin-id enabled callback)
   "Set PLUGIN-ID to ENABLED asynchronously via CALLBACK."
-  (unless (and (stringp plugin-id) (not (string-empty-p plugin-id)))
-    (error "Invalid plugin id: %S" plugin-id))
   (codex-ide--request-async
    session "config/value/write"
-   `((keyPath . ,(format "plugins.%s.enabled" plugin-id))
-     (value . ,(if enabled t :json-false))
-     (mergeStrategy . "replace"))
+   (codex-ide--set-plugin-enabled-params plugin-id enabled)
    (lambda (result error)
      (if (or error (equal (alist-get 'status result) "ok"))
          (funcall callback result error)
@@ -709,9 +648,7 @@ an error."
 (defun codex-ide--list-collaboration-modes (&optional session)
   "Return collaboration mode presets advertised for SESSION.
 They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((response
           (codex-ide--request-sync
            session "collaborationMode/list" (make-hash-table)))
@@ -725,9 +662,7 @@ They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk.
 CALLBACK is called with the skills, converted as in
 codex-ide-protocol-payloads.el, and an error."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide--request-async
    session
    "skills/list"
@@ -772,20 +707,15 @@ codex-ide-protocol-payloads.el, and an error."
      (lambda (value)
        (and (stringp value)
             (not (string-empty-p value))))
-     (list (and (listp payload) (alist-get 'model payload))
-           (and (listp payload) (alist-get 'modelName payload))
-           (and (listp thread) (alist-get 'model thread))
-           (and (listp thread) (alist-get 'modelName thread))
-           (and (listp turn) (alist-get 'model turn))
-           (and (listp turn) (alist-get 'modelName turn))
-           (and (listp item) (alist-get 'model item))
-           (and (listp item) (alist-get 'modelName item))
-           (and (listp result) (alist-get 'model result))
-           (and (listp result) (alist-get 'modelName result))
-           (and (listp thread-settings) (alist-get 'model thread-settings))
-           (and (listp thread-settings) (alist-get 'modelName thread-settings))
-           (and (listp root) (codex-ide--alist-get-safe 'model root))
-           (and (listp settings) (codex-ide--alist-get-safe 'model settings))))))
+     (append
+      (mapcan (lambda (container)
+                (and (listp container)
+                     (list (alist-get 'model container)
+                           (alist-get 'modelName container))))
+              (list payload thread turn item result thread-settings))
+      (list (and (listp root) (codex-ide--alist-get-safe 'model root))
+            (and (listp settings)
+                 (codex-ide--alist-get-safe 'model settings)))))))
 
 (defun codex-ide--set-session-model-name (session model)
   "Store MODEL as SESSION's effective model."
@@ -872,9 +802,7 @@ CWD requests threads across all directories.  PARENT-THREAD-ID restricts the
 result to direct children of that thread.  LIMIT controls the page size,
 SORT-KEY defaults to `updated_at', and CURSOR continues a previous page.
 When ARCHIVED is non-nil, request archived threads."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((limit (or limit codex-ide-thread-list-default-limit))
          (sort-key (or sort-key "updated_at"))
          (params
@@ -888,14 +816,33 @@ When ARCHIVED is non-nil, request archived threads."
                   ,(when cursor `(cursor . ,cursor))))))
     (codex-ide--request-sync session "thread/list" params)))
 
+(defun codex-ide--list-all-thread-pages (listing session &rest page-args)
+  "Return the threads of every page SESSION lists with PAGE-ARGS.
+PAGE-ARGS are keyword arguments of `codex-ide--list-threads-page',
+without :cursor.  LISTING names the listing in the error signaled when
+Codex repeats a pagination cursor."
+  (let ((cursor nil)
+        (threads nil)
+        (seen-cursors (make-hash-table :test #'equal)))
+    (while
+        (let ((page (apply #'codex-ide--list-threads-page
+                           session :cursor cursor page-args)))
+          (setq threads
+                (nconc threads (append (alist-get 'data page) nil)))
+          (setq cursor (alist-get 'nextCursor page))
+          (when cursor
+            (when (gethash cursor seen-cursors)
+              (error "Codex %s returned a repeated pagination cursor" listing))
+            (puthash cursor t seen-cursors))
+          cursor))
+    threads))
+
 (cl-defun codex-ide--list-threads (&optional session &key limit sort-key)
   "List threads for the current working directory using SESSION.
 
 When LIMIT is nil, use `codex-ide-thread-list-default-limit'.  When
 SORT-KEY is nil, sort by `updated_at'."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let* ((result
           (codex-ide--list-threads-page
            session
@@ -912,33 +859,12 @@ SORT-KEY is nil, sort by `updated_at'."
 LIMIT is the page size and defaults to `codex-ide-thread-list-default-limit'.
 SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor.
 When ARCHIVED is non-nil, list archived threads instead of active threads."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (let ((cursor nil)
-        (threads nil)
-        (seen-cursors (make-hash-table :test #'equal))
-        page
-        next-cursor)
-    (while
-        (progn
-          (setq page
-                (codex-ide--list-threads-page
-                 session
-                 :limit limit
-                 :sort-key sort-key
-                 :archived archived
-                 :cursor cursor))
-          (setq threads
-                (nconc threads (append (alist-get 'data page) nil)))
-          (setq next-cursor (alist-get 'nextCursor page))
-          (when (and next-cursor (gethash next-cursor seen-cursors))
-            (error "Codex thread listing returned a repeated pagination cursor"))
-          (when next-cursor
-            (puthash next-cursor t seen-cursors))
-          (setq cursor next-cursor))
-      cursor)
-    threads))
+  (codex-ide--list-all-thread-pages
+   "thread listing"
+   (codex-ide--require-session session)
+   :limit limit
+   :sort-key sort-key
+   :archived archived))
 
 (cl-defun codex-ide--list-thread-turns (session thread-id &key until limit)
   "Return THREAD-ID's turns with their full items, oldest first, using SESSION.
@@ -1024,42 +950,18 @@ fork can run in another directory than its source."
 
 LIMIT is the page size and defaults to `codex-ide-thread-list-default-limit'.
 SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
-  (unless (and (stringp parent-thread-id)
-               (not (string-empty-p parent-thread-id)))
-    (error "Invalid parent thread id: %S" parent-thread-id))
-  (let ((cursor nil)
-        (threads nil)
-        (seen-cursors (make-hash-table :test #'equal))
-        page
-        next-cursor)
-    (while
-        (progn
-          (setq page
-                (codex-ide--list-threads-page
-                 session
-                 :parent-thread-id parent-thread-id
-                 :limit limit
-                 :sort-key sort-key
-                 :cursor cursor))
-          (setq threads
-                (nconc threads (append (alist-get 'data page) nil)))
-          (setq next-cursor (alist-get 'nextCursor page))
-          (when (and next-cursor (gethash next-cursor seen-cursors))
-            (error "Codex child thread listing returned a repeated pagination cursor"))
-          (when next-cursor
-            (puthash next-cursor t seen-cursors))
-          (setq cursor next-cursor))
-      cursor)
-    threads))
+  (setq session (codex-ide--require-session session))
+  (codex-ide--require-id parent-thread-id "parent thread id")
+  (codex-ide--list-all-thread-pages
+   "child thread listing"
+   session
+   :parent-thread-id parent-thread-id
+   :limit limit
+   :sort-key sort-key))
 
 (defun codex-ide--list-models (&optional session)
   "List available models using SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let ((cursor nil)
         (models nil)
         (page nil))
@@ -1087,9 +989,7 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
 
 (defun codex-ide--config-read (&optional session)
   "Read the effective app-server configuration using SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (codex-ide--request-sync
    session
    "config/read"
@@ -1111,9 +1011,7 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
 
 (defun codex-ide--server-model-name (&optional session)
   "Return the cached session model name for SESSION, if known."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (let ((cached (codex-ide--session-metadata-get session :model-name)))
     (cond
      ((eq cached :unknown) "unknown")

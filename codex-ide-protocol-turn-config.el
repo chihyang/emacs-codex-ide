@@ -50,51 +50,26 @@
          (settings (and (listp root)
                         (or (alist-get 'settings root)
                             (alist-get 'config root)))))
-    (seq-find
-     (lambda (value)
-       (not (null value)))
-     (list (and (listp payload) (alist-get key payload))
-           (and (listp thread) (alist-get key thread))
-           (and (listp turn) (alist-get key turn))
-           (and (listp item) (alist-get key item))
-           (and (listp result) (alist-get key result))
-           (and (listp thread-settings) (alist-get key thread-settings))
-           (and (listp root) (alist-get key root))
-           (and (listp settings) (alist-get key settings))))))
+    (seq-some (lambda (container)
+                (and (listp container) (alist-get key container)))
+              (list payload thread turn item result thread-settings
+                    root settings))))
 
 (defun codex-ide--reported-turn-config (payload)
   "Extract config settings reported by app-server PAYLOAD."
   (delq nil
-        (list
-         (when-let* ((model (codex-ide--extract-model-name payload)))
-           (cons 'model model))
-         (when-let* ((service-tier
-                      (codex-ide--nested-reported-config-value
-                       payload
-                       'serviceTier)))
-           (cons 'serviceTier service-tier))
-         (when-let* ((effort (codex-ide--extract-reasoning-effort payload)))
-           (cons 'effort effort))
-         (when-let* ((approval-policy
-                      (codex-ide--nested-reported-config-value
-                       payload
-                       'approvalPolicy)))
-           (cons 'approvalPolicy approval-policy))
-         (when-let* ((reviewer
-                      (codex-ide--nested-reported-config-value
-                       payload
-                       'approvalsReviewer)))
-           (cons 'approvalsReviewer reviewer))
-         (when-let* ((sandbox-policy
-                      (codex-ide--nested-reported-config-value
-                       payload
-                       'sandboxPolicy)))
-           (cons 'sandboxPolicy sandbox-policy))
-         (when-let* ((personality
-                      (codex-ide--nested-reported-config-value
-                       payload
-                       'personality)))
-           (cons 'personality personality)))))
+        (mapcar
+         (lambda (key)
+           (when-let* ((value
+                        (pcase key
+                          ('model (codex-ide--extract-model-name payload))
+                          ('effort
+                           (codex-ide--extract-reasoning-effort payload))
+                          (_ (codex-ide--nested-reported-config-value
+                              payload key)))))
+             (cons key value)))
+         '(model serviceTier effort approvalPolicy approvalsReviewer
+                 sandboxPolicy personality))))
 
 (defun codex-ide--normalize-sandbox-policy-path (path)
   "Return a canonical string for sandbox policy PATH."

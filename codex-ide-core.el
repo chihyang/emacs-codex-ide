@@ -516,6 +516,13 @@ current buffer's project directory."
   (or (codex-ide--session-for-current-buffer)
       (codex-ide--get-session)))
 
+(defun codex-ide--require-session (&optional session)
+  "Return SESSION, or the current buffer's session when SESSION is nil.
+Signal an error when there is none."
+  (or session
+      (codex-ide--get-default-session-for-current-buffer)
+      (error "No Codex session available")))
+
 (defun codex-ide--session-for-thread-id (thread-id &optional directory)
   "Return the live session for THREAD-ID in DIRECTORY, if any."
   (seq-find
@@ -534,9 +541,7 @@ current buffer's project directory."
 
 (defun codex-ide--set-session (&optional session)
   "Register SESSION in the global session list."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (setq codex-ide--sessions (delq session codex-ide--sessions))
   (push session codex-ide--sessions)
   session)
@@ -611,9 +616,7 @@ current buffer's project directory."
 
 (defun codex-ide--put-item-state (&optional session item-id state)
   "Store STATE for ITEM-ID in SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (unless session
-    (error "No Codex session available"))
+  (setq session (codex-ide--require-session session))
   (puthash item-id state (codex-ide-session-item-states session)))
 
 (defun codex-ide--clear-item-state (&optional session item-id)

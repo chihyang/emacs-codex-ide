@@ -231,6 +231,62 @@
   (should (equal (codex-ide--user-input-items nil) []))
   (should-error (codex-ide--user-input-items '((:type video)))))
 
+(ert-deftest codex-ide-thread-listings-follow-every-page ()
+  (let ((session (make-codex-ide-session))
+        calls)
+    (cl-letf (((symbol-function 'codex-ide--list-threads-page)
+               (lambda (_session &rest args)
+                 (push args calls)
+                 (pcase (plist-get args :cursor)
+                   ('nil '((data . [((id . "a"))]) (nextCursor . "c1")))
+                   ("c1" '((data . [((id . "b"))]) (nextCursor . nil)))))))
+      (should (equal (mapcar (lambda (thread) (alist-get 'id thread))
+                             (codex-ide--list-threads-across-directories
+                              session :limit 5 :archived t))
+                     '("a" "b")))
+      (should (equal (plist-get (car calls) :cursor) "c1"))
+      (should (equal (plist-get (car calls) :limit) 5))
+      (should (plist-get (car calls) :archived))
+      (setq calls nil)
+      (should (= (length (codex-ide--list-child-threads session "parent"))
+                 2))
+      (should (equal (plist-get (car calls) :parent-thread-id) "parent")))))
+
+(ert-deftest codex-ide-thread-listings-stop-on-a-repeated-cursor ()
+  (let ((session (make-codex-ide-session)))
+    (cl-letf (((symbol-function 'codex-ide--list-threads-page)
+               (lambda (&rest _) '((data . []) (nextCursor . "same")))))
+      (should (string-match-p
+               "Codex thread listing returned a repeated pagination cursor"
+               (cadr (should-error
+                      (codex-ide--list-threads-across-directories session)))))
+      (should (string-match-p
+               "Codex child thread listing returned a repeated"
+               (cadr (should-error
+                      (codex-ide--list-child-threads session "p")))))
+      (should-error (codex-ide--list-child-threads session "")))))
+
+(ert-deftest codex-ide-thread-resume-params-are-start-params-with-the-thread ()
+  (let ((session (make-codex-ide-session :directory "/tmp/w/")))
+    (cl-letf (((symbol-function 'codex-ide--get-working-directory)
+               (lambda () "/tmp/w/"))
+              ((symbol-function 'codex-ide-config-effective-value)
+               (lambda (setting _session)
+                 (pcase setting
+                   ('approval-policy "never")
+                   ('sandbox-mode "read-only")
+                   ('model "m")
+                   ('fast "on"))))
+              ((symbol-function 'codex-ide-config-effective-reasoning-effort)
+               (lambda (_session) "high"))
+              ((symbol-function 'codex-ide-mcp-bridge-thread-config)
+               #'ignore))
+      (let ((start (codex-ide--thread-start-params session)))
+        (should (equal (alist-get 'model start) "m"))
+        (should (equal (alist-get 'serviceTier start) "priority"))
+        (should (equal (codex-ide--thread-resume-params "t" session)
+                       (cons '(threadId . "t") start)))))))
+
 (ert-deftest codex-ide-resolved-model-name-tells-the-ui ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (buffer (generate-new-buffer " *codex model test*"))

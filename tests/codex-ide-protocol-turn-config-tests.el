@@ -139,6 +139,46 @@ Return what recording returned."
     (should (string-match-p "Codex header summary failed" (cadr messages)))
     (should (string-match-p "Codex config mismatch" (car messages)))))
 
+(ert-deftest codex-ide-reported-turn-config-reads-nested-containers ()
+  ;; Keys come out in a fixed order; the payload itself wins over a
+  ;; nested container, and containers are searched in order.
+  (should (equal (codex-ide--reported-turn-config
+                  '((personality . "terse")
+                    (turn . ((model . "gpt-turn")
+                             (personality . "chatty")
+                             (reasoningEffort . "high")))
+                    (config . ((settings . ((serviceTier . "priority")))))
+                    (threadSettings . ((approvalPolicy . "never")
+                                       (sandboxPolicy . ((type . "readOnly")))))
+                    (item . ((approvalsReviewer . "user")))))
+                 '((model . "gpt-turn")
+                   (serviceTier . "priority")
+                   (effort . "high")
+                   (approvalPolicy . "never")
+                   (approvalsReviewer . "user")
+                   (sandboxPolicy . ((type . "readOnly")))
+                   (personality . "terse"))))
+  (should-not (codex-ide--reported-turn-config '((unrelated . 1))))
+  (should-not (codex-ide--reported-turn-config nil)))
+
+(ert-deftest codex-ide-extract-model-name-prefers-outer-containers ()
+  (should (equal (codex-ide--extract-model-name
+                  '((thread . ((modelName . "from-thread")))
+                    (turn . ((model . "from-turn")))))
+                 "from-thread"))
+  ;; Empty names are skipped.
+  (should (equal (codex-ide--extract-model-name
+                  '((model . "") (item . ((model . "from-item")))))
+                 "from-item"))
+  ;; Without a config container, the payload's settings are read.
+  (should (equal (codex-ide--extract-model-name
+                  '((settings . ((model . "from-settings")))))
+                 "from-settings"))
+  (should (equal (codex-ide--extract-model-name
+                  '((effectiveConfig . ((config . ((model . "deep")))))))
+                 "deep"))
+  (should-not (codex-ide--extract-model-name '((model . 3)))))
+
 (provide 'codex-ide-protocol-turn-config-tests)
 
 ;;; codex-ide-protocol-turn-config-tests.el ends here
