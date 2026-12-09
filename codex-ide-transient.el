@@ -242,11 +242,14 @@
     (while (and presets (< index codex-ide--config-menu-preset-limit))
       (let ((index index)
             (preset (car presets)))
+        ;; The command is a lambda form, not a closure: transient
+        ;; evaluates it, and before Emacs 30 a closure from uncompiled
+        ;; code is a list that evaluates as a call to `closure'.
         (push (list (codex-ide--config-menu-preset-key index)
                     (codex-ide--config-menu-preset-label index)
-                    (lambda ()
-                      (interactive)
-                      (codex-ide--config-menu-apply-preset preset))
+                    `(lambda ()
+                       (interactive)
+                       (codex-ide--config-menu-apply-preset ',preset))
                     :transient t)
               specs))
       (setq index (1+ index)

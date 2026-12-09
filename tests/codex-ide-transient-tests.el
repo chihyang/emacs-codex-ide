@@ -151,6 +151,18 @@
                  'codex-ide-agent-config-menu "5"))
     (should-error (transient-get-suffix 'codex-ide-agent-config-menu "P"))))
 
+;; Before Emacs 30, a closure from uncompiled code is a list, and
+;; transient evaluates the command: it must be a lambda form.
+(ert-deftest codex-ide-agent-config-menu-preset-commands-are-lambda-forms ()
+  (let ((codex-ide-config-presets '(("Max" . (reasoning-effort "xhigh"))))
+        applied)
+    (cl-letf (((symbol-function 'codex-ide--config-menu-apply-preset)
+               (lambda (preset) (setq applied preset))))
+      (let ((command (nth 2 (car (codex-ide--config-menu-preset-suffix-specs)))))
+        (should (eq (car-safe command) 'lambda))
+        (call-interactively (eval command t))
+        (should (equal applied '("Max" . (reasoning-effort "xhigh"))))))))
+
 (ert-deftest codex-ide-agent-config-menu-shows-at-most-nine-preset-suffixes ()
   (let ((codex-ide-config-presets
          (cl-loop for index from 1 to 10
