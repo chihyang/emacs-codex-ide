@@ -20,6 +20,12 @@ For whoever picks up or audits the next commit.
   tests/fixtures/golden` is empty).  Never record snapshots on this
   branch.  To check that the snapshots catch a change, alter a visible
   string, see them fail, and restore it.
+- **Extending the snapshots:** record new scenario content from code
+  that behaves like `main`, never from refactored code: check out the
+  step-0 commit (`670c812`, whose production code equals `main`'s) in a
+  temporary worktree, copy the new test file in, record there with
+  `CODEX_IDE_GOLDEN_UPDATE=1`, copy the snapshots back, then confirm
+  the branch's head reproduces them.
 - **Auditing a step:** the commit message says what moved where; check
   that bodies moved verbatim (`git diff -w --color-moved` helps) and
   that nothing a user or the app server sees changed.
@@ -195,6 +201,6 @@ this branch (the snapshots record them as they are):
 - `codex-ide-mcp-bridge-get-current-context-describes-selected-window`
   fails now and then in full runs, finding `/tmp/` as the project root of
   a fresh temporary directory.  It failed on the step-0 code too, and
-  the same code passes on rerun (six full runs in a row after step 1);
-  no test or production code creates a VC marker there, so its cause is
-  outside the tested code.
+  the same code passes on rerun, and Codex's audit reproduced it with
+  that test file alone; no test or production code creates a VC marker
+  there, so its cause is outside the tested code.

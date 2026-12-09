@@ -358,6 +358,16 @@ Bind `messages' to the list of echo-area messages, newest first."
      (content . [((type . "text") (text . "Now review it"))]))
     ((id . "v1") (type . "enteredReviewMode") (review . "current changes"))
     ((id . "k1") (type . "contextCompaction"))
+    ((id . "h1") (type . "hookPrompt")
+     (fragments . [((hookRunId . "hook-1") (text . "Run the linter first"))]))
+    ((id . "o1") (type . "functionCallOutput") (name . "lint")
+     (namespace . "local") (output . "no warnings"))
+    ((id . "g1") (type . "subAgentActivity") (agentPath . "reviewer")
+     (agentThreadId . "thr-child-2") (kind . "started") (model . "gpt-5.4"))
+    ((id . "z1") (type . "sleep") (durationMs . 1500))
+    ((id . "n1") (type . "imageGeneration") (status . "completed")
+     (generationId . "gen-1") (revisedPrompt . "a parser diagram")
+     (savedPath . "/golden/project/diagram.png"))
     ((id . "v2") (type . "exitedReviewMode") (review . "current changes"))
     ((id . "a2") (type . "agentMessage") (text . "Looks good."))))
 
@@ -604,14 +614,19 @@ Bind `session', `process', `project', `messages', and `requests', the
           (params . ((threadId . ,thread)
                      (turn . ((id . "turn-2") (status . "failed"))))))
          ((method . "mcpServer/elicitation/complete")
-          (params . ((elicitationId . "el-9") (serverName . "emacs"))))))
+          (params . ((elicitationId . "el-9") (serverName . "emacs"))))
+         ;; The legacy method name for an elicitation's completion.
+         ((method . "notifications/elicitation/complete")
+          (params . ((elicitationId . "el-10") (serverName . "emacs"))))
+         ((method . "thread/deleted")
+          (params . ((threadId . "thr-old"))))))
       (codex-ide-golden--check
        "live-turn-stream"
        (codex-ide-golden--session-snapshot session process messages
                                            requests)))))
 
 (ert-deftest codex-ide-golden-server-requests ()
-  "Approvals, an elicitation, and a question, rendered and answered."
+  "Approvals, elicitations, and a question, rendered and answered."
   (codex-ide-golden--with-session
     (let ((thread codex-ide-golden--thread-id)
           (buffer (codex-ide-session-buffer session)))
@@ -669,6 +684,17 @@ Bind `session', `process', `project', `messages', and `requests', the
                                       (description . "Inspect core"))
                                      ((label . "TUI")
                                       (description . "Inspect TUI"))]))])))))
+      (codex-ide-golden--push-button-labeled buffer "[Core]")
+      (codex-ide-golden--push-button-labeled buffer "[submit]")
+      ;; The legacy method name for an elicitation request.
+      (codex-ide-golden--deliver
+       session
+       '((id . 47) (method . "elicitation/create")
+         (params . ((serverName . "docs")
+                    (request . ((mode . "url")
+                                (message . "Sign in again")
+                                (url . "https://example.com/again")))))))
+      (codex-ide-golden--push-button-labeled buffer "[decline]")
       (codex-ide-golden--deliver
        session
        '((id . 46) (method . "item/unknown/request") (params . nil)))
