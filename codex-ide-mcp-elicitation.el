@@ -53,10 +53,9 @@ Return a result alist suitable for a JSON-RPC success response."
               message)))
      ": ")))
 
-(defun codex-ide-mcp-elicitation-format-completion (params)
-  "Return a short human-readable completion summary for elicitation PARAMS."
-  (setq params (codex-ide-mcp-elicitation-normalize-completion params))
-  (if-let* ((elicitation-id (alist-get 'elicitationId params)))
+(defun codex-ide-mcp-elicitation-format-completion (elicitation-id)
+  "Return a short human-readable completion summary for ELICITATION-ID."
+  (if elicitation-id
       (format "MCP elicitation completed: %s" elicitation-id)
     "MCP elicitation completed"))
 

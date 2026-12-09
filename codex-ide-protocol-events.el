@@ -23,23 +23,26 @@
 ;;   message-delta              :item-id :delta
 ;;   command-output-delta       :item-id :delta
 ;;   file-change-output-delta   :item-id :delta
-;;   plan-delta                 (none)
-;;   reasoning-summary-delta    (none)
+;;   plan-delta                 :item-id :delta
+;;   reasoning-summary-delta    :item-id :delta :summary-index
 ;;   turn-completed             (none)
-;;   error                      (none)
-;;   elicitation-completed      :elicitation-id
+;;   error                      :error-info, normalized by
+;;                              `codex-ide--notification-error-info'
+;;   elicitation-completed      :elicitation-id; :completed-elicitation-id,
+;;                              read inside a `completion' wrapper
 ;;
 ;; EVENT is nil for a notification the client does not handle.  Every DATA
 ;; also has `:method', the notification's method, for diagnostics only;
 ;; `:thread-id', the thread the notification names, if any; `:any-thread',
 ;; non-nil when the event concerns threads other than the session's own; and
-;; `:params', the raw notification params, for handlers that still read
-;; Codex's own payloads.  Items, token usage, and rate limits are still in
-;; Codex's shape.
+;; `:params', the raw notification params, for logs only: handlers read the
+;; fields above.  Items are in codex-ide's item model (codex-ide-items.el).
 
 ;;; Code:
 
 (require 'codex-ide-core)
+(require 'codex-ide-errors)
+(require 'codex-ide-mcp-elicitation)
 
 (defconst codex-ide-protocol-events--methods
   '(("thread/started" . thread-started)
@@ -92,11 +95,22 @@
                         (alist-get 'turnId params))))
     ((or 'item-started 'item-completed)
      (list :item (alist-get 'item params)))
-    ((or 'message-delta 'command-output-delta 'file-change-output-delta)
+    ((or 'message-delta 'command-output-delta 'file-change-output-delta
+         'plan-delta)
      (list :item-id (alist-get 'itemId params)
            :delta (or (alist-get 'delta params) "")))
+    ('reasoning-summary-delta
+     (list :item-id (alist-get 'itemId params)
+           :delta (or (alist-get 'delta params) (alist-get 'text params) "")
+           :summary-index (or (alist-get 'summaryIndex params) 0)))
+    ('error
+     (list :error-info (codex-ide--notification-error-info params)))
     ('elicitation-completed
-     (list :elicitation-id (alist-get 'elicitationId params)))))
+     (list :elicitation-id (alist-get 'elicitationId params)
+           :completed-elicitation-id
+           (alist-get 'elicitationId
+                      (codex-ide-mcp-elicitation-normalize-completion
+                       params))))))
 
 (defun codex-ide-protocol-events-translate (method params)
   "Translate the Codex notification METHOD with PARAMS into a session event.

@@ -87,6 +87,31 @@
     ;; Unknown notifications still name their thread, for filtering.
     (should (equal (plist-get (cdr event) :thread-id) "thr-1"))))
 
+(ert-deftest codex-ide-protocol-events-convert-delta-error-and-completion-params ()
+  (let ((data (cdr (codex-ide-protocol-events-translate
+                    "item/plan/delta" '((threadId . "t") (delta . "Step"))))))
+    (should (equal (plist-get data :delta) "Step")))
+  (let ((data (cdr (codex-ide-protocol-events-translate
+                    "item/reasoning/summaryTextDelta"
+                    '((threadId . "t") (itemId . "r") (text . "Hm"))))))
+    (should (equal (plist-get data :item-id) "r"))
+    (should (equal (plist-get data :delta) "Hm"))
+    (should (equal (plist-get data :summary-index) 0)))
+  (let ((info (plist-get (cdr (codex-ide-protocol-events-translate
+                               "error"
+                               '((threadId . "t")
+                                 (error . ((message . "Boom")))
+                                 (willRetry . t))))
+                         :error-info)))
+    (should (equal (alist-get 'message info) "Boom"))
+    (should (alist-get 'will-retry info)))
+  ;; A completion wrapped in `completion' is unwrapped for display only.
+  (let ((data (cdr (codex-ide-protocol-events-translate
+                    "mcpServer/elicitation/complete"
+                    '((completion . ((elicitationId . "e"))))))))
+    (should-not (plist-get data :elicitation-id))
+    (should (equal (plist-get data :completed-elicitation-id) "e"))))
+
 (provide 'codex-ide-protocol-events-tests)
 
 ;;; codex-ide-protocol-events-tests.el ends here

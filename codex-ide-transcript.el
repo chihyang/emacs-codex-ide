@@ -4640,11 +4640,10 @@ When COMPLETION is non-nil, render completion-specific state details."
          session
          "Reasoning...\n")))))
 
-(defun codex-ide--render-plan-delta (&optional session params)
-  "Render a plan delta PARAMS for SESSION."
+(defun codex-ide--render-plan-delta (session delta)
+  "Render plan text DELTA for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (let ((delta (or (alist-get 'delta params) ""))
-        (buffer (codex-ide-session-buffer session)))
+  (let ((buffer (codex-ide-session-buffer session)))
     (let ((codex-ide--current-agent-item-type "plan"))
       (unless (string-empty-p delta)
         (unless (codex-ide-session-output-prefix-inserted session)
@@ -4708,15 +4707,11 @@ When COMPLETION is non-nil, render completion-specific state details."
              (when moving
                (goto-char (point-max)))))))))))
 
-(defun codex-ide--render-reasoning-delta (&optional session params)
-  "Render a reasoning summary delta PARAMS for SESSION."
+(defun codex-ide--render-reasoning-delta (session item-id summary-index delta)
+  "Render reasoning summary text DELTA for SESSION.
+ITEM-ID is the reasoning item, and SUMMARY-INDEX the summary part."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (let* ((delta (or (alist-get 'delta params)
-                    (alist-get 'text params)
-                    ""))
-         (item-id (alist-get 'itemId params))
-         (summary-index (or (alist-get 'summaryIndex params) 0))
-         (buffer (codex-ide-session-buffer session)))
+  (let* ((buffer (codex-ide-session-buffer session)))
     (let ((codex-ide--current-agent-item-type "reasoning"))
       (unless (string-empty-p delta)
         (unless (codex-ide-session-output-prefix-inserted session)
@@ -6548,8 +6543,7 @@ KIND is described in `codex-ide-protocol-requests.el'."
   "Update SESSION's transcript and state for EVENT with DATA.
 EVENT and DATA are described in `codex-ide-protocol-events.el' and
 `codex-ide-protocol-receive.el'."
-  (let ((params (plist-get data :params))
-        (buffer (codex-ide-session-buffer session)))
+  (let ((buffer (codex-ide-session-buffer session)))
       (pcase event
 	('unparsed-output
 	 (codex-ide-transcript-append-to-buffer
@@ -6742,17 +6736,19 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
            (codex-ide-log-message
             session
             "Plan delta (%d chars)"
-            (length (or (alist-get 'delta params) ""))))
-	 (codex-ide--render-plan-delta session params))
+            (length (plist-get data :delta))))
+	 (codex-ide--render-plan-delta session (plist-get data :delta)))
 	('reasoning-summary-delta
 	 (when codex-ide-log-stream-deltas
            (codex-ide-log-message
             session
             "Reasoning summary delta (%d chars)"
-            (length (or (alist-get 'delta params)
-			(alist-get 'text params)
-			""))))
-	 (codex-ide--render-reasoning-delta session params))
+            (length (plist-get data :delta))))
+	 (codex-ide--render-reasoning-delta
+	  session
+	  (plist-get data :item-id)
+	  (plist-get data :summary-index)
+	  (plist-get data :delta)))
 	('item-completed
 	 (when-let* ((item (plist-get data :item)))
            (codex-ide-log-message
@@ -6790,7 +6786,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
               "Ignoring duplicate turn/completed notification for an already-closed turn"))))
 	('error
 	 (let* ((codex-ide--current-agent-item-type "error")
-		(info (codex-ide--notification-error-info params))
+		(info (plist-get data :error-info))
 		(message (codex-ide--notification-error-message info))
 		(details (codex-ide--notification-error-additional-details info))
 		(detail (codex-ide--notification-error-display-detail info))
@@ -6798,7 +6794,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		 (codex-ide--classify-session-error
                   detail
                   (alist-get 'http-status info))))
-           (codex-ide-log-message session "Error notification: %S" params)
+           (codex-ide-log-message
+            session "Error notification: %S" (plist-get data :params))
            (if (alist-get 'will-retry info)
                (codex-ide--handle-retryable-notification-error session info)
              (progn
@@ -6816,7 +6813,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	 (codex-ide--append-to-buffer
           buffer
           (format "\n[%s]\n"
-                  (codex-ide-mcp-elicitation-format-completion params))
+                  (codex-ide-mcp-elicitation-format-completion
+                   (plist-get data :completed-elicitation-id)))
           'shadow))
         (_ nil))))
 
@@ -7493,13 +7491,15 @@ When FACE is non-nil, use it for the inserted line."
   "Render a newly started ITEM for SESSION."
   (codex-ide--render-item-start session item))
 
-(defun codex-ide-transcript-render-plan-delta (&optional session params)
-  "Render a plan delta PARAMS for SESSION."
-  (codex-ide--render-plan-delta session params))
+(defun codex-ide-transcript-render-plan-delta (session delta)
+  "Render plan text DELTA for SESSION."
+  (codex-ide--render-plan-delta session delta))
 
-(defun codex-ide-transcript-render-reasoning-delta (&optional session params)
-  "Render a reasoning summary delta PARAMS for SESSION."
-  (codex-ide--render-reasoning-delta session params))
+(defun codex-ide-transcript-render-reasoning-delta
+    (session item-id summary-index delta)
+  "Render reasoning summary text DELTA for SESSION.
+ITEM-ID is the reasoning item, and SUMMARY-INDEX the summary part."
+  (codex-ide--render-reasoning-delta session item-id summary-index delta))
 
 (defun codex-ide-transcript-render-item-completion (&optional session item)
   "Render any completion-only details for ITEM in SESSION."
