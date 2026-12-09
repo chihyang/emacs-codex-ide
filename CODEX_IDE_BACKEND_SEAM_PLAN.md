@@ -101,10 +101,14 @@ commit audited by Codex):
 - Backend bookkeeping runs before events reach the transcript.
 - Every backend operation is one protocol function; no UI module sends
   a request or names a Codex method.
+- Every incoming message is received in the protocol layer
+  (`codex-ide-protocol-receive.el`), which hands the UI session events
+  and request kinds through functions the UI registers; the UI never
+  sees a JSON-RPC message.
 - `AGENTS.md` states these as rules.
 
-Size: about +340 production lines, most of them documentation of the
-models and the API; the transcript shrank by about 360 lines.
+Size: about +405 production lines, most of them documentation of the
+models and the API; the transcript shrank by about 390 lines.
 
 Still Codex-shaped in the UI, for a second backend to settle:
 

@@ -50,6 +50,7 @@
 (require 'codex-ide-protocol-events)
 (require 'codex-ide-protocol-requests)
 (require 'codex-ide-protocol-turn-config)
+(require 'codex-ide-protocol-receive)
 (require 'codex-ide-plan)
 (require 'codex-ide-diff-data)
 (require 'codex-ide-diff-view)
@@ -6500,31 +6501,23 @@ still records LABEL."
      (codex-ide-protocol-requests-fail
       session id 'user-input (error-message-string err)))))
 
-(defun codex-ide--handle-server-request (&optional session message)
-  "Handle a server-initiated request MESSAGE for SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (let ((id (alist-get 'id message))
-        (method (alist-get 'method message))
-        (params (alist-get 'params message)))
-    (codex-ide-log-message session "Received server request %s (id=%s)" method id)
-    (pcase (codex-ide-protocol-requests-kind method)
-      ('elicitation
-       (codex-ide--handle-elicitation-request session id params))
-      ('user-input
-       (codex-ide--handle-request-user-input session id params))
-      ('command
-       (codex-ide--handle-command-approval session id params))
-      ('file-change
-       (codex-ide--handle-file-change-approval session id params))
-      ('permissions
-       (codex-ide--handle-permissions-approval session id params))
-      (_
-       (codex-ide-log-message session "Unsupported server request %s" method)
-       (codex-ide--append-to-buffer
-        (codex-ide-session-buffer session)
-        (format "\n[Codex requested unsupported method %s]\n" method)
-        'warning)
-       (codex-ide-protocol-requests-reject session id method)))))
+(defun codex-ide--handle-session-request (session kind id params)
+  "Show the request ID of KIND with PARAMS in SESSION's transcript.
+KIND is described in `codex-ide-protocol-requests.el'."
+  (pcase kind
+    ('elicitation
+     (codex-ide--handle-elicitation-request session id params))
+    ('user-input
+     (codex-ide--handle-request-user-input session id params))
+    ('command
+     (codex-ide--handle-command-approval session id params))
+    ('file-change
+     (codex-ide--handle-file-change-approval session id params))
+    ('permissions
+     (codex-ide--handle-permissions-approval session id params))))
+
+(setq codex-ide-protocol-receive-request-function
+      #'codex-ide--handle-session-request)
 
 (defun codex-ide--append-notification-additional-details (session details)
   "Append notification DETAILS to SESSION."
@@ -6551,46 +6544,24 @@ still records LABEL."
                "\n")
        'shadow))))
 
-(defun codex-ide--event-belongs-to-session-p (session notification-thread-id)
-  "Return non-nil when an event naming NOTIFICATION-THREAD-ID may mutate SESSION.
-Events that name no thread are treated as session-scoped, for backward
-compatibility with older app-server payloads and global notifications."
-  (let ((session-thread-id (codex-ide-session-thread-id session)))
-    (or (null notification-thread-id)
-        (and (null session-thread-id)
-             (not (codex-ide--query-only-session-p session)))
-        (equal notification-thread-id session-thread-id))))
-
-(defun codex-ide--handle-notification (&optional session message)
-  "Handle a notification MESSAGE for SESSION.
-The notification is translated into a session event, which
-`codex-ide--handle-session-event' handles when it concerns SESSION."
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (let* ((method (alist-get 'method message))
-         (event (codex-ide-protocol-events-translate
-                 method (alist-get 'params message)))
-         (data (cdr event)))
-    (codex-ide-log-message session "Received notification %s" method)
-    (if (and (not (plist-get data :any-thread))
-             (not (codex-ide--event-belongs-to-session-p
-                   session (plist-get data :thread-id))))
-        (codex-ide-log-message
-         session
-         "Ignoring notification %s for thread %s (session thread %s)"
-         method
-         (plist-get data :thread-id)
-         (codex-ide-session-thread-id session))
-      (when (codex-ide-protocol-turn-config-record session (car event) data)
-        (codex-ide--update-header-line session))
-      (codex-ide-protocol-turn-config-check session (car event) data)
-      (codex-ide--handle-session-event session (car event) data))))
-
 (defun codex-ide--handle-session-event (session event data)
   "Update SESSION's transcript and state for EVENT with DATA.
-EVENT and DATA are described in `codex-ide-protocol-events.el'."
+EVENT and DATA are described in `codex-ide-protocol-events.el' and
+`codex-ide-protocol-receive.el'."
   (let ((params (plist-get data :params))
         (buffer (codex-ide-session-buffer session)))
       (pcase event
+	('unparsed-output
+	 (codex-ide-transcript-append-to-buffer
+	  buffer (concat (plist-get data :text) "\n") 'shadow))
+	('unsupported-request
+	 (codex-ide--append-to-buffer
+	  buffer
+	  (format "\n[Codex requested unsupported method %s]\n"
+		  (plist-get data :method))
+	  'warning))
+	('model-changed
+	 (codex-ide--update-header-line session))
 	('thread-started
 	 (when-let* ((thread-id (plist-get data :new-thread-id)))
 	   (setf (codex-ide-session-thread-id session) thread-id)
@@ -6848,6 +6819,10 @@ EVENT and DATA are described in `codex-ide-protocol-events.el'."
                   (codex-ide-mcp-elicitation-format-completion params))
           'shadow))
         (_ nil))))
+
+
+(setq codex-ide-protocol-receive-event-function
+      #'codex-ide--handle-session-event)
 
 (defun codex-ide--queued-prompts (session)
   "Return SESSION's queued prompt entries."

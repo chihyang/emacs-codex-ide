@@ -19,7 +19,7 @@ The architecture of this project is evolving. Some things to follow when making 
 ### UI and backend
 
 The UI is kept apart from the Codex backend so that another agent backend can be added later. Keep to these rules:
-- The backend tells the UI what happened through session events: `codex-ide-protocol-events.el` translates notifications, and the transcript handles events, never Codex method names.
+- Everything Codex sends is received in `codex-ide-protocol-receive.el`, which parses, classifies, logs, and filters it, then hands the UI session events and request kinds through the two functions the UI registers there. The transcript handles events and kinds, never JSON-RPC messages or Codex method names; `codex-ide-protocol-events.el` translates notifications into events.
 - Server requests are mapped to kinds and answered in `codex-ide-protocol-requests.el`; UI code never builds a JSON-RPC response.
 - The UI asks the backend for things only through the protocol layer's functions, one per operation, listed in `codex-ide-protocol.el`'s commentary. UI modules never call `codex-ide--request-sync`, `codex-ide--request-async`, or `codex-ide--jsonrpc-send`, and never name a Codex method. A new operation gets a new protocol function.
 - Items and threads are codex-ide's own models, documented in `codex-ide-items.el` and `codex-ide-threads.el`: Codex's schemas adopted as codex-ide's, read with `alist-get`. When a backend's shapes differ, the backend translates; views are not changed for them. Fields a view starts reading are added to the model's documentation.
@@ -37,6 +37,7 @@ Following summarizes the intended module structure:
 - `codex-ide-window.el`: buffer/window display policy. This owns reuse, split, focus, and presentation decisions when showing Codex buffers.
 - `codex-ide-context.el`: prompt context extraction and payload composition. This owns Emacs/session context formatting and prompt payload assembly.
 - `codex-ide-protocol.el`: JSON-RPC transport helpers plus thread/config/model request helpers. This owns app-server request/response formatting and protocol-level bookkeeping, not transcript mutations. Its functions are the backend API, listed in its commentary: one function per operation, and UI modules never name a Codex method or build request params.
+- `codex-ide-protocol-receive.el`: receives every message Codex sends: parses and classifies each line, completes responses, and passes notifications (as session events) and server requests (as kinds) to the functions the UI registers, so the protocol layer never calls UI code.
 - `codex-ide-protocol-events.el`: translates Codex app-server notifications into backend-neutral session events (a symbol and a plist), purely. The transcript handles events in `codex-ide--handle-session-event`, never Codex method names.
 - `codex-ide-protocol-requests.el`: Codex's server requests (approvals, elicitations, questions): maps their methods to request kinds and sends every answer. The transcript never builds JSON-RPC responses itself.
 - `codex-ide-protocol-turn-config.el`: turn start (params and request) and backend bookkeeping run for each session event before the transcript handles it, in two phases: recording remembers the model and reasoning effort Codex reports and syncs plan mode; checking warns when the reported turn config differs from what was submitted.

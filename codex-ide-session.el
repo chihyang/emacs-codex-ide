@@ -42,6 +42,7 @@
 (require 'codex-ide-mcp-elicitation)
 (require 'codex-ide-plan)
 (require 'codex-ide-protocol)
+(require 'codex-ide-protocol-receive)
 (require 'codex-ide-renderer)
 (require 'codex-ide-session-mode)
 (require 'codex-ide-threads)
@@ -59,7 +60,6 @@
 (defvar codex-ide-select-window-on-open)
 (defvar codex-ide--cli-available nil
   "Whether the Codex CLI has been detected successfully.")
-(defvar codex-ide--current-transcript-log-marker)
 
 (declare-function codex-ide-delete-session-thread "codex-ide-delete-session-thread"
                   (thread-id &optional skip-confirmation))
@@ -809,18 +809,6 @@ header, and generated buffer name."
          (codex-ide--cleanup-session created-session))
        (signal 'quit nil)))))
 
-(defun codex-ide--log-incoming-json (session label line)
-  "Log incoming JSON LINE for SESSION after LABEL with a bounded preview."
-  (let ((limit 8192))
-    (codex-ide-log-message
-     session "%s%s"
-     label
-     (if (> (length line) limit)
-         (format "%s... <%d chars omitted>"
-                 (substring line 0 limit)
-                 (- (length line) limit))
-       line))))
-
 (defun codex-ide--process-message (&optional session line)
   "Process a single JSON LINE for SESSION.
 Garbage collection is deferred while a large LINE is parsed and handled."
@@ -828,36 +816,6 @@ Garbage collection is deferred while a large LINE is parsed and handled."
   (codex-ide--with-deferred-gc
       (> (length line) codex-ide--large-payload-chars)
     (codex-ide--process-message-1 session line)))
-
-(defun codex-ide--process-message-1 (session line)
-  "Parse and dispatch JSON LINE for SESSION."
-  (let ((message (ignore-errors
-                   (json-parse-string line
-                                      :object-type 'alist
-                                      :array-type 'list
-                                      :null-object nil
-                                      :false-object :json-false))))
-    (cond
-     ((null message)
-      (codex-ide--log-incoming-json session "Processing incoming line: " line)
-      (codex-ide-log-message session "Received non-JSON output")
-      (codex-ide-transcript-append-to-buffer
-       (codex-ide-session-buffer session)
-       (concat line "\n")
-       'shadow))
-     ((alist-get 'method message)
-      (if (alist-get 'id message)
-          (progn
-            (codex-ide--log-incoming-json
-             session "Processing incoming line: " line)
-            (codex-ide--handle-server-request session message))
-        (let ((codex-ide--current-transcript-log-marker
-               (codex-ide--log-incoming-json
-                session "Processing incoming notification line: " line)))
-          (codex-ide--handle-notification session message))))
-     ((alist-get 'id message)
-      (codex-ide--log-incoming-json session "Processing incoming line: " line)
-      (codex-ide--handle-response session message)))))
 
 (defun codex-ide--join-process-line (fragments partial piece)
   "Join reversed FRAGMENTS, PARTIAL, and final PIECE into one line."
