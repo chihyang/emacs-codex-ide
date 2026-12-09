@@ -231,6 +231,42 @@
   (should (equal (codex-ide--user-input-items nil) []))
   (should-error (codex-ide--user-input-items '((:type video)))))
 
+(ert-deftest codex-ide-resolved-model-name-tells-the-ui ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (buffer (generate-new-buffer " *codex model test*"))
+        events)
+    (unwind-protect
+        (let ((session (make-codex-ide-session :buffer buffer))
+              (codex-ide-protocol-receive-event-function
+               (lambda (_session event data) (push (cons event data) events))))
+          (cl-letf (((symbol-function 'codex-ide-log-message) #'ignore))
+            (codex-ide--handle-server-model-name-resolved session "gpt-x")
+            (should (equal events '((model-changed :model "gpt-x"))))
+            (should (equal (codex-ide--server-model-name session) "gpt-x"))
+            ;; Without a live buffer there is nothing to show it in.
+            (kill-buffer buffer)
+            (codex-ide--handle-server-model-name-resolved session nil)
+            (should (= (length events) 1))
+            (should (equal (codex-ide--server-model-name session) "unknown"))))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(ert-deftest codex-ide-available-models-ask-the-registered-session ()
+  (let ((codex-ide--model-list-interaction-cache (make-hash-table :test 'equal))
+        asked)
+    (cl-letf (((symbol-function 'codex-ide--list-models)
+               (lambda (session) (list (list (cons 'model session))))))
+      (let ((codex-ide-protocol-query-session-function
+             (lambda (directory) (setq asked directory) 'query-session)))
+        (should (equal (codex-ide--available-models
+                        (make-codex-ide-session :directory "/tmp/p/"))
+                       '(((model . query-session)))))
+        (should (equal asked "/tmp/p/")))
+      ;; Without a session to ask there are no models.
+      (clrhash codex-ide--model-list-interaction-cache)
+      (let ((codex-ide-protocol-query-session-function #'ignore))
+        (should-not (codex-ide--available-models
+                     (make-codex-ide-session :directory "/tmp/q/")))))))
+
 (ert-deftest codex-ide-plugin-location-params-support-local-and-remote ()
   (should
    (equal (codex-ide--plugin-location-params

@@ -68,12 +68,12 @@
 (require 'codex-ide-websocket)
 
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
-(declare-function codex-ide--ensure-cli "codex-ide-session" ())
-(declare-function codex-ide--cleanup-dead-sessions "codex-ide-core" ())
-(declare-function codex-ide--ensure-active-buffer-tracking "codex-ide-core" ())
-(declare-function codex-ide--query-session-for-thread-selection "codex-ide-session" (&optional directory))
-(declare-function codex-ide--ensure-query-session-for-thread-selection "codex-ide-session" (&optional directory))
-(declare-function codex-ide--update-header-line "codex-ide-header" (&optional session))
+(defvar codex-ide-protocol-receive-event-function)
+
+(defvar codex-ide-protocol-query-session-function #'ignore
+  "Function called with a directory to get a live session to ask there.
+It returns nil when there is none to be had.  The session module
+registers it, so this layer never calls session code.")
 
 (defvar codex-ide-request-timeout)
 (defvar codex-ide-model)
@@ -1125,14 +1125,15 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
   (not (stringp (codex-ide--session-metadata-get session :model-name))))
 
 (defun codex-ide--handle-server-model-name-resolved (session model)
-  "Store MODEL for SESSION and refresh the header line."
+  "Store MODEL for SESSION and tell the UI its model changed."
   (codex-ide--session-metadata-put session :model-name (or model :unknown))
   (codex-ide-log-message
    session
    "Server model resolved as %s"
    (or model "unknown"))
   (when (buffer-live-p (codex-ide-session-buffer session))
-    (codex-ide--update-header-line session)))
+    (funcall codex-ide-protocol-receive-event-function
+             session 'model-changed (list :model model))))
 
 (defun codex-ide--request-server-model-name (&optional session)
   "Request SESSION's server-derived model name without blocking."
@@ -1184,17 +1185,10 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
      (t
       (let ((models
              (condition-case nil
-                 (progn
-                   (unless (codex-ide--ensure-cli)
-                     (error "Codex CLI not available"))
-                   (codex-ide--cleanup-dead-sessions)
-                   (codex-ide--ensure-active-buffer-tracking)
-                   (let ((query-session
-                          (or (codex-ide--query-session-for-thread-selection
-                               working-dir)
-                              (codex-ide--ensure-query-session-for-thread-selection
-                               working-dir))))
-                     (codex-ide--list-models query-session)))
+                 (when-let* ((query-session
+                              (funcall codex-ide-protocol-query-session-function
+                                       working-dir)))
+                   (codex-ide--list-models query-session))
                (error nil))))
         (when (hash-table-p cache)
           (puthash working-dir models cache))

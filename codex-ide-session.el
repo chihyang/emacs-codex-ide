@@ -490,6 +490,18 @@ protocol requests such as thread listing."
       (codex-ide--retire-query-session-for-directory directory))
     session))
 
+(defun codex-ide--query-session-for-directory (directory)
+  "Return a live session to ask Codex about DIRECTORY, starting one if needed.
+Return nil when the Codex CLI is not available."
+  (when (codex-ide--ensure-cli)
+    (codex-ide--cleanup-dead-sessions)
+    (codex-ide--ensure-active-buffer-tracking)
+    (or (codex-ide--query-session-for-thread-selection directory)
+        (codex-ide--ensure-query-session-for-thread-selection directory))))
+
+(setq codex-ide-protocol-query-session-function
+      #'codex-ide--query-session-for-directory)
+
 (defun codex-ide--reusable-idle-session-for-directory (&optional directory)
   "Return an idle live session without a thread in DIRECTORY, if any."
   (let ((directory (codex-ide--normalize-directory

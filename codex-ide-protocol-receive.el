@@ -12,12 +12,14 @@
 ;;
 ;; - `codex-ide-protocol-receive-event-function', called with SESSION,
 ;;   EVENT, and DATA.  Besides the events of codex-ide-protocol-events.el,
-;;   it receives `model-changed' (an item reported a new model; DATA is the
-;;   item's event data), `unparsed-output' (:text, a line that is not
-;;   JSON), and `unsupported-request' (:method).
+;;   it receives `model-changed' (the session's model changed: an item
+;;   reported a new one, DATA being the item's event data, or Codex
+;;   answered a request for it, DATA being (:model MODEL)),
+;;   `unparsed-output' (:text, a line that is not JSON), and
+;;   `unsupported-request' (:method).
 ;; - `codex-ide-protocol-receive-request-function', called with SESSION,
-;;   KIND, ID, and PARAMS.  ID identifies the request when answering it
-;;   with codex-ide-protocol-requests.el.
+;;   KIND, ID, and REQUEST, what its prompt shows.  ID identifies the
+;;   request when answering it with codex-ide-protocol-requests.el.
 
 ;;; Code:
 
@@ -34,7 +36,7 @@
   "Function called with SESSION, EVENT, and DATA for each session event.")
 
 (defvar codex-ide-protocol-receive-request-function #'ignore
-  "Function called with SESSION, KIND, ID, and PARAMS for each server request.")
+  "Function called with SESSION, KIND, ID, and REQUEST for each server request.")
 
 (defun codex-ide--log-incoming-json (session label line)
   "Log incoming JSON LINE for SESSION after LABEL with a bounded preview."

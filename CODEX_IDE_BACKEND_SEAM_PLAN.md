@@ -119,31 +119,27 @@ commit audited by Codex):
 - User input is codex-ide's own (text, image, and skill parts as
   plists), turned into Codex's input items when a turn starts or is
   steered.
+- The backend never calls UI code: a resolved model name is a
+  `model-changed` event, and the session module registers the function
+  the protocol calls for a session to ask about models.
 - Every other payload the UI reads (token usage, rate limits, skills,
   plugins, collaboration modes) is converted into a documented plist
   by `codex-ide-protocol-payloads.el`; protocol functions return the
   converted values.
 - `AGENTS.md` states these as rules.
 
-Size: about +650 production lines, about +405 of them by step 6, most
+Size: about +740 production lines, about +405 of them by step 6, most
 of them documentation of the models and the API; the transcript shrank
-by about 390 lines.  The payload conversions added the rest, mostly
-the 290-line payloads module, while the views lost their own
+by about 410 lines.  The payload conversions added most of the rest,
+chiefly the 300-line payloads module, while the views lost their own
 flatteners.
 
-Still Codex-shaped in the UI, for a second backend to settle:
+Left for a second backend to settle:
 
 - Codex-only features (plugins, skills, the approvals reviewer, plan
   mode presets) have no capability flags.
 - How a second backend dispatches: inside each protocol function, or a
   facade added then.
-- The protocol layer still calls UI code at run time, without requiring
-  it: `codex-ide--handle-server-model-name-resolved` refreshes the header
-  line, and `codex-ide--available-models` uses session-owned
-  helpers (`codex-ide--ensure-cli` and the query-session functions) to
-  get a session to ask.  These calls run against the dependency
-  direction; they would become session events or move up to the
-  callers.
 
 ## Where it stood
 
