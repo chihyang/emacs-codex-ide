@@ -487,7 +487,13 @@
          (file-path (codex-ide-test--make-project-file project-dir "context.el" "alpha\nbeta\n")))
     (codex-ide-test-with-fixture project-dir
 				 (save-window-excursion
-				   (let ((buffer (find-file-noselect file-path)))
+				   (let ((buffer (find-file-noselect file-path))
+					 ;; The project is the temporary directory itself,
+					 ;; whatever projects enclose it on this machine.
+					 (project-find-functions
+					  (list (lambda (_directory)
+						  (cons 'transient
+							(file-name-as-directory project-dir))))))
 				     (set-window-buffer (selected-window) buffer)
 				     (with-current-buffer buffer
 				       (goto-char (point-min))
@@ -498,9 +504,8 @@
 				       (should (equal (alist-get 'buffer buffer-info) (buffer-name buffer)))
 				       (should (= (alist-get 'line point) 2))
 				       (should (alist-get 'visible result))
-				       (should (member (alist-get 'project-root result)
-						       (list :json-null
-							     (file-name-as-directory project-dir))))))))))
+				       (should (equal (alist-get 'project-root result)
+						      (file-name-as-directory project-dir)))))))))
 
 (ert-deftest codex-ide-mcp-bridge-get-buffer-slice-returns-line-range ()
   (let ((buffer (generate-new-buffer " *codex-ide-slice*")))
