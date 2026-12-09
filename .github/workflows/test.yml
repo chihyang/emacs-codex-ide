@@ -6,6 +6,7 @@ on:
 
 jobs:
   test:
+    name: Emacs ${{ matrix.emacs-version }}${{ matrix.transient && format(', transient {0}', matrix.transient) || '' }}
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.experimental }}
     strategy:
@@ -14,18 +15,23 @@ jobs:
         emacs-version: ['28.2', '29.4', '30.2', '31.1']
         experimental: [false]
         include:
+          # The minimum versions codex-ide declares.
+          - emacs-version: '28.1'
+            transient: '0.9.0'
+            experimental: false
           - emacs-version: snapshot
             experimental: true
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned to commits; the comments name what they were.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: purcell/setup-emacs@master
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master, 2026-12-09
         with:
           version: ${{ matrix.emacs-version }}
 
       - name: Install dependencies
         run: |
-          load_path=$(emacs -Q --batch -l bin/ci-install-deps.el "$RUNNER_TEMP/elpa")
+          load_path=$(emacs -Q --batch -l bin/ci-install-deps.el "$RUNNER_TEMP/elpa" "${{ matrix.transient }}")
           echo "EMACSLOADPATH=$load_path" >> "$GITHUB_ENV"
 
       - name: Run tests

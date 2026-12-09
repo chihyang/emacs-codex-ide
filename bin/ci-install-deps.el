@@ -2,38 +2,63 @@
 
 ;;; Commentary:
 
-;; Installs the packages codex-ide requires that this Emacs does not
-;; provide in a recent enough version, into the directory named by the
-;; first command line argument, and prints the `EMACSLOADPATH' that puts
-;; them ahead of the built-in ones.  The tests run with -Q, so they find
-;; the packages through that variable.
+;; Installs the packages codex-ide requires into DIRECTORY and prints the
+;; `EMACSLOADPATH' that puts them ahead of the built-in ones.  The tests
+;; run with -Q, so they find the packages through that variable.
 ;;
-;;   emacs -Q --batch -l bin/ci-install-deps.el DIRECTORY
+;;   emacs -Q --batch -l bin/ci-install-deps.el DIRECTORY [TRANSIENT-VERSION]
+;;
+;; Without TRANSIENT-VERSION, transient is installed from GNU ELPA only
+;; when this Emacs's own is older than codex-ide requires.  With it, that
+;; exact release is installed from its tag in transient's repository (GNU
+;; ELPA keeps old releases only as lzip archives), so CI can test the
+;; minimum version codex-ide declares.
 
 ;;; Code:
 
 (require 'package)
 (require 'seq)
+(require 'url)
 
 (defconst ci-install-deps-requirements '((transient (0 9 0)))
   "Packages codex-ide requires, with their minimum versions.")
 
+(defun ci-install-deps-transient-release (version)
+  "Install transient release VERSION from its tag in transient's repository."
+  (let ((file (expand-file-name "transient.el"
+                                (make-temp-file "transient-" t))))
+    (url-copy-file
+     (format "https://raw.githubusercontent.com/magit/transient/v%s/lisp/transient.el"
+             version)
+     file)
+    (message "Installing transient %s" version)
+    ;; Installs the file's own requirements from the archives too.
+    (package-install-file file)))
+
 (let ((directory (expand-file-name (or (pop command-line-args-left)
-                                       (error "No directory given")))))
+                                       (error "No directory given"))))
+      ;; An empty version means none, as in a CI matrix entry without one.
+      (transient-version (let ((version (pop command-line-args-left)))
+                           (and (not (equal version "")) version))))
   (setq package-user-dir directory
         package-archives '(("gnu" . "https://elpa.gnu.org/packages/")
                            ("nongnu" . "https://elpa.nongnu.org/nongnu/")))
   (package-initialize)
   (let ((missing (seq-remove (lambda (requirement)
-                               (apply #'package-installed-p requirement))
+                               (and (not (and transient-version
+                                              (eq (car requirement)
+                                                  'transient)))
+                                    (apply #'package-installed-p requirement)))
                              ci-install-deps-requirements)))
     (when missing
       (package-refresh-contents)
       (dolist (requirement missing)
-        (message "Installing %s" (car requirement))
-        ;; A package description installs even over a built-in package.
-        (package-install
-         (cadr (assq (car requirement) package-archive-contents))))))
+        (if (and transient-version (eq (car requirement) 'transient))
+            (ci-install-deps-transient-release transient-version)
+          (message "Installing %s" (car requirement))
+          ;; A package description installs even over a built-in package.
+          (package-install
+           (cadr (assq (car requirement) package-archive-contents)))))))
   (princ (concat (mapconcat #'identity
                             ;; Each package's directory, without the
                             ;; archive cache and keyring.
