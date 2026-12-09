@@ -16,6 +16,16 @@ The architecture of this project is evolving. Some things to follow when making 
 - Within reason, write code in a DRY way.
 - Look for code reuse opportunities to factor out duplicative functionality.
 
+### UI and backend
+
+The UI is kept apart from the Codex backend so that another agent backend can be added later. Keep to these rules:
+- The backend tells the UI what happened through session events: `codex-ide-protocol-events.el` translates notifications, and the transcript handles events, never Codex method names.
+- Server requests are mapped to kinds and answered in `codex-ide-protocol-requests.el`; UI code never builds a JSON-RPC response.
+- The UI asks the backend for things only through the protocol layer's functions, one per operation, listed in `codex-ide-protocol.el`'s commentary. UI modules never call `codex-ide--request-sync`, `codex-ide--request-async`, or `codex-ide--jsonrpc-send`, and never name a Codex method. A new operation gets a new protocol function.
+- Items and threads are codex-ide's own models, documented in `codex-ide-items.el` and `codex-ide-threads.el`: Codex's schemas adopted as codex-ide's, read with `alist-get`. When a backend's shapes differ, the backend translates; views are not changed for them. Fields a view starts reading are added to the model's documentation.
+- Backend bookkeeping (remembering reported config, syncing plan mode) runs before the transcript handles an event, in `codex-ide-protocol-turn-config.el`, not in the transcript's handlers.
+- Backend-side modules (`codex-ide-protocol*.el`, `codex-ide-items.el`) never require UI modules (transcript, renderer, session, header, or views).
+
 ### Directory structure
 
 Following summarizes the intended module structure:
@@ -35,7 +45,7 @@ Following summarizes the intended module structure:
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
 - `codex-ide-session.el`: session/process lifecycle. This owns CLI startup, process filters/sentinels, session creation/teardown, and primary interactive session commands.
 - `codex-ide-renderer.el`: view-oriented rendering helpers. This should focus on buffer presentation, markdown rendering, text properties, overlays, and other logic that acts on explicit inputs plus buffer state. It should not depend on other `codex-ide-*.el` files.
-- `codex-ide-transcript.el`: transcript controller logic. This owns the orchestration that maps Codex session state and protocol events into transcript updates, prompt submission flow, approvals, elicitation rendering, and transcript-specific state transitions. It should use `codex-ide-renderer.el` for rendering primitives rather than duplicating renderer policy.
+- `codex-ide-transcript.el`: transcript controller logic. This owns the orchestration that maps session state and session events into transcript updates, prompt submission flow, approvals, elicitation rendering, and transcript-specific state transitions. It should use `codex-ide-renderer.el` for rendering primitives rather than duplicating renderer policy.
 - `codex-ide-transient.el`: transient-based command menus and configuration UI. Treat this as command-surface glue, not the home for core business logic.
 - `codex-ide-mcp-bridge.el`: Emacs-side bridge helpers. Owns optional bridge configuration, server readiness checks, tool dispatch, and context reporting for the external bridge process.
 - `codex-ide-mcp-elicitation.el`: MCP elicitation payload normalization and formatting helpers shared by bridge/transcript code.

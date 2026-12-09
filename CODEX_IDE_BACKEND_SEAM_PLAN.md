@@ -22,7 +22,10 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
   protocol layer, listed in `codex-ide-protocol.el`'s commentary; no UI
   module names a Codex method.  The thread model is documented in
   `codex-ide-threads.el`.
-- Step 6 next.
+- Step 6 done: `AGENTS.md` states the seam's rules under "UI and
+  backend"; this plan records the result.
+
+The branch is complete.  See "Result" below.
 
 ## Working notes
 
@@ -83,9 +86,42 @@ sent, and state.  Each commit:
   the way are noted under "Found along the way" and fixed on `main`
   separately.
 
-## Where it stands
+## Result
 
-Measured per top-level definition, excluding tests (33,200 lines):
+What the branch delivered, every commit behavior-preserving (full suite
+plus unchanged golden snapshots, each audited by Codex):
+
+- Notifications become session events; the transcript handles events.
+- Server requests are mapped to kinds and answered in one module.
+- Items and threads are codex-ide's own documented models (Codex's
+  schemas, adopted), so a second backend has a target to translate
+  into.
+- Backend bookkeeping runs before events reach the transcript.
+- Every backend operation is one protocol function; no UI module sends
+  a request or names a Codex method.
+- `AGENTS.md` states these as rules.
+
+Size: about +340 production lines, most of them documentation of the
+models and the API; the transcript shrank by about 360 lines.
+
+Still Codex-shaped in the UI, for a second backend to settle:
+
+- The transcript reads raw notification params for reasoning and plan
+  deltas, errors, and elicitation details.
+- Request params and answer values (decision strings such as
+  `"acceptForSession"`, elicitation actions, question answers) are
+  Codex's; they may be adopted as a model like items.
+- `codex-ide-session.el` remembers reported model and effort after
+  thread start and resume itself.
+- Codex-only features (plugins, skills, the approvals reviewer, plan
+  mode presets) have no capability flags.
+- How a second backend dispatches: inside each protocol function, or a
+  facade added then.
+
+## Where it stood
+
+Before the branch, measured per top-level definition, excluding tests
+(33,200 lines):
 
 | | Lines | Share |
 | --- | --- | --- |
@@ -239,8 +275,9 @@ the open question for step 5's facade.
 
 - A Claude Code backend, or any second backend.
 - Renaming the package.
-- Generic functions or backend objects: the facade forwards directly
-  until a second backend exists to shape the interface.
+- Generic functions, backend objects, or a facade module: the protocol
+  functions are called directly until a second backend exists to shape
+  the interface.
 - Capability flags for Codex-only features.
 
 ## Found along the way
