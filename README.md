@@ -144,151 +144,219 @@ Key bindings:
 - `M-p` and `M-n` cycle prompt history while point is in the active prompt.
 - `TAB` and `S-TAB` move between clickable buttons and file links.
 
-Typing `@` at a prompt boundary first opens completion for file-backed Emacs
-buffers, ordered by buffer recency and annotated with their paths. Press `@`
-again in that picker to switch to native file-name completion. If there are no
-file-backed buffers, file-name completion opens directly. Path mentions are
-highlighted immediately. Type `@` again while point is on a path mention, or
-use `C-c C-e`, to edit its existing target without deleting it. Editing starts
-with the buffer picker too; switching from there with `@` seeds file completion
-with the mention's current path.
-Path mentions are read-only tokens; use `C-c C-r`, Backspace at the end, or
-Delete at the beginning to remove one without leaving a stale path binding.
+#### Mentioning buffers and files: `@`
 
-Type `/agents` at the active prompt to open the global agents browser. The same
-browser is available as `M-x codex-ide-agents` and from the main menu. Archived
-sessions appear alongside active sessions with `Archived` in the Status column.
-Type `/sessions`, or use `m` (Manage sessions) in the main menu or `M-x
-codex-ide-sessions`, for the same list filtered to the current session's
-directory; `/ /` then shows every session again.
-Type `/subagents` to choose among the current session and its nested subagents.
-Existing Emacs session buffers are reused; stored subagent threads open in a
-normal session buffer when selected.
-Type `/compact` to ask the Codex app server to compact the current session's
-conversation context while preserving the state needed by later turns.
-Type `/cd` to choose a new working directory without losing the conversation.
-As in Codex CLI, this forks the stored history into the selected directory;
-the same Emacs session buffer follows it and updates its buffer-local working
-directory, generated name, and displayed project path.  The command is also
-available as `M-x codex-ide-change-working-directory`.
-Type `/fork` to confirm and fork the current session's complete stored history;
-the new thread opens in the same working directory.
-Type `/plan` to toggle Plan mode for the current session.  The next submitted
-turn uses the selected Plan or Default collaboration mode; `/status` shows the
-current mode, and the session header keeps it visible as `Mode: Plan` or
-`Mode: Default`.  Reopened threads restore their persisted collaboration mode
-from the app server.  Model and reasoning-effort presets for both modes are
-discovered from `collaborationMode/list` and reused for later turns.  An
-explicit `plan_mode_reasoning_effort` in the effective Codex config overrides
-the Plan preset, including the explicit value `none`; it does not affect
-Default mode.  When Plan mode asks a `request_user_input` question, the choices
-and any permitted free-form answer are shown inline in the session buffer.
-Type `/skills` to open the skills browser for the current project; it is also
-available as `M-x codex-ide-skills`.  The browser lists discovered skills with
-their availability, scope, description, and location.  `RET` opens
-details, and `SPC` shows them in another window (`DEL` scrolls back),
-including metadata, dependencies, discovery errors, and locally
-available `SKILL.md` instructions; `v` visits the local source.  `e` and `d`
-place enable and disable marks for `x` to execute; capital `E` and `D` act on
-generic `>` marks, or the current row when no generic marks exist.  `u` clears
-one mark, `U` clears all marks, and `g` forces app-server to rescan skills.
-Mark keys always move to the next line and only mark skills the operation
-applies to, as in `package-menu-mode`.
-`% n`, `% a`,
-`% c`, `% d`, and `% l` generically mark rows by Name, Availability, Scope,
-Description, and Location respectively.  As in the agents list, `/`
-filters by the same columns (`/ n`, `/ a`, `/ c`, `/ d`, `/ l`), `/ m`
-shows the marked rows, and `/ /` shows every skill again.  Skill changes
-automatically refresh `$skill` completion.
-Type `/plugins` to open one package-list-style plugin browser for the current
-project; it is also available as `M-x codex-ide-plugins`.  Installed and
-available marketplace plugins appear together with Name,
+- Typing `@` at a prompt boundary opens completion over file-backed Emacs
+  buffers, most recent first, annotated with their paths.  Press `@` again
+  in that picker to switch to native file-name completion.  With no
+  file-backed buffers, file-name completion opens directly.
+- Path mentions are highlighted immediately and are read-only tokens.
+- To change a mention's target, type `@` on it or press `C-c C-e`.  Editing
+  starts with the buffer picker too; switching to file completion with `@`
+  starts from the mention's current path.
+- To remove a mention, press `C-c C-r`, Backspace at its end, or Delete at
+  its beginning; this leaves no stale path binding.
+
+#### Slash commands
+
+Type these at the active prompt:
+
+| Command | What it does |
+| --- | --- |
+| `/agents` | Open the agents list of every session (see [Managing sessions](#managing-sessions-the-agents-list)) |
+| `/sessions` | Open the agents list filtered to this session's directory |
+| `/subagents` | Choose among this session and its nested subagents |
+| `/compact` | Ask the app server to compact the conversation context, keeping what later turns need |
+| `/cd` | Move the session to another working directory without losing the conversation |
+| `/fork` | Fork the session's complete stored history, after confirming |
+| `/plan` | Toggle Plan mode (see below) |
+| `/status` | Show the session's status, including its collaboration mode |
+| `/skills` | Open the [skills browser](#skills-browser) |
+| `/plugins` | Open the [plugin browser](#plugin-browser) |
+
+Details:
+
+- `/subagents` reuses existing session buffers; a stored subagent thread
+  opens in a normal session buffer.
+- `/cd`, like Codex CLI, forks the stored history into the chosen
+  directory.  The same Emacs buffer follows it and updates its working
+  directory, generated name, and displayed project path.  It is also
+  `M-x codex-ide-change-working-directory`.
+- `/fork` opens the new thread in the same working directory.
+
+#### Plan mode
+
+`/plan` toggles Plan mode for the current session:
+
+- The next submitted turn uses the selected Plan or Default collaboration
+  mode.  `/status` shows the mode, and the header shows `Mode: Plan` or
+  `Mode: Default`.
+- Reopened threads restore their collaboration mode from the app server.
+- Model and reasoning-effort presets for both modes come from
+  `collaborationMode/list` and are reused for later turns.
+- An explicit `plan_mode_reasoning_effort` in the effective Codex config
+  overrides the Plan preset, including the value `none`; it does not
+  affect Default mode.
+- When Plan mode asks a `request_user_input` question, the choices and any
+  permitted free-form answer are shown inline in the session buffer.
+
+### Managing sessions: the agents list
+
+The agents list shows every session, with archived ones alongside active
+ones (`Archived` in the Status column).  Open it with `/agents`, `C-c C-a`
+in a session buffer, `M-x codex-ide-agents`, or the main menu.  `/sessions`,
+`m` (Manage sessions) in the main menu, or `M-x codex-ide-sessions` open it
+filtered to the current session's directory.
+
+Keys:
+
+- `RET` opens or resumes the session at point.
+- `SPC` shows its detail view in another window, scrolling it when already
+  shown; `DEL` scrolls back.  While the view is visible, `n` and `p`
+  update it, as in the session log.
+- `l` opens the session log, and `e` renames the session through the app
+  server.
+- `c` starts a new session in the row's working directory.  In a list
+  filtered to a directory, with no session at point, it starts one there.
+- `g` refreshes now, and `t` turns automatic refreshing off or on for this
+  buffer.
+
+The detail view has foldable Overview, Relationships, and Preview sections:
+
+- Relationships links the parent and subagents, and the session it was
+  forked from and its forks, with a fork's directory when `/cd` moved it
+  elsewhere.  A link shows that session's detail in place.
+- `^` moves to the parent.  `o` opens or resumes the displayed session and
+  `l` opens its log, as do the buttons at the top.
+
+#### Marks and actions
+
+Session operations use `ibuffer`-style marks:
+
+| Mark key | Marker | Action | Marks only | Acts on `>` marks |
+| --- | --- | --- | --- | --- |
+| `d` | `D` | delete | any session | `D` |
+| `k` | `K` | close | sessions running in this Emacs | `K` |
+| `a` | `A` | archive | unarchived sessions | `A` |
+| `r` | `R` | restore | archived sessions | `R` |
+| `f` | `F` | fork | sessions whose directory exists | `F` |
+
+- `x` runs every mnemonic mark in one confirmed batch.  Generic `>` marks
+  are ignored and stay marked.
+- `m` places a generic `>` mark.  The capital keys act, after confirming,
+  on every `>` mark, or on the current row when there is none, and say why
+  when they cannot act.
+- `% t`, `% s`, `% r`, `% u`, and `% d` add `>` marks by a case-insensitive
+  regexp over the full Title, Status, Running In, Updated, or Directory.
+- `u` removes one mark, and `U` clears all marks.
+- As in the plugin and skill lists, mark keys always move to the next line
+  and only mark sessions the action applies to.
+- Rows that succeed lose their marks.  Rows that fail keep them and appear
+  in the operation error buffer with a recovery tip.
+- A fork copies the complete stored conversation, stays in the same
+  directory, and opens as a normal Codex session.
+
+#### Filters
+
+As in the package menu, `/` filters the list:
+
+- `/ d` shows one directory, including sessions recorded through a symbolic
+  link to it; `/ t`, `/ s`, `/ r`, and `/ u` filter by Title, Status,
+  Running In, or Updated; `/ m` shows the marked rows; `/ /` shows every
+  session again.
+- `/ d`, `/ s`, and `/ r` complete from the fetched values: choosing one
+  matches it exactly, and anything else typed is a regexp.  `/ t` and `/ u`
+  read a regexp.
+- A new filter replaces the current one, including the directory
+  `M-x codex-ide-sessions` starts with.  The mode line shows it.
+- Filtering reuses the fetched sessions, and marks on rows a filter hides
+  come back with the rows.
+
+#### Automatic refresh
+
+While the agents buffer is visible, local session events and a five-second
+fallback timer update it.  Customize `codex-ide-agents-auto-refresh-interval`
+to change or disable the timer, or press `t` to turn all automatic refreshes
+off for the current buffer.
+
+### Skills browser
+
+Open it with `/skills` or `M-x codex-ide-skills`.  It lists the current
+project's discovered skills with their availability, scope, description,
+and location.
+
+- `RET` opens a skill's details, and `SPC` shows them in another window
+  (`DEL` scrolls back): metadata, dependencies, discovery errors, and the
+  locally available `SKILL.md` instructions.  While they are visible, `n`
+  and `p` update them.  `v` visits the local source.
+- `e` and `d` place enable and disable marks for `x` to run.  Capital `E`
+  and `D` act on generic `>` marks, or the current row when there are none.
+- `u` clears one mark and `U` clears all marks.
+- `% n`, `% a`, `% c`, `% d`, and `% l` add `>` marks by Name,
+  Availability, Scope, Description, and Location.
+- `/ n`, `/ a`, `/ c`, `/ d`, and `/ l` filter by the same columns, `/ m`
+  shows the marked rows, and `/ /` shows every skill again.
+- `g` asks the app server to rescan skills.
+
+As in `package-menu-mode`, mark keys always move to the next line and only
+mark skills the operation applies to.  Skill changes refresh `$skill`
+completion automatically.
+
+### Plugin browser
+
+Open it with `/plugins` or `M-x codex-ide-plugins`.  Like the package list,
+it shows installed and available marketplace plugins together, with Name,
 Version, Installed, Enabled, Available, Marketplace, and Description
-columns, sorted with installed plugins first and by name within each group.
-`RET` opens details, and `SPC` shows them in another window (`DEL` scrolls
-back).  `i`, `k`, `e`, and `d` place install, remove,
-enable, and disable marks for `x` to execute; `m` places a generic `>` mark, and
-capital `I`, `K`, `E`, and `D` act on generic `>` marks, or the current row when
-no generic marks exist.  `u` clears one mark and `U` clears all marks.  `g` asks
-for confirmation and then refreshes from app-server caches; `C-u g` asks and
-then forces remote catalog refetching.  `% i`, `% e`, `% a`, `% n`, `% m`,
-`% v`, and `% d` generically mark rows by Installed, Enabled, Available, Name,
-Marketplace, Version, and Description.  Like `package-menu-mode`, mark keys
-always move to the next line and only mark rows the operation applies to.
-`/ i`, `/ e`, `/ a`, `/ n`, `/ M`, `/ v`, and `/ d` filter by the same
-columns (Marketplace is on `/ M`, since `/ m` shows the marked rows in every
-list), and `/ /` shows every plugin again.  A new filter replaces the
-current one; it shows in the mode line and reuses the loaded catalog.
-Opening the browser loads the full catalog from Codex's local catalog cache
-via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
-the current rows visible while it reloads from that cache, with progress in
-the mode line, and `C-u g` asks Codex to refetch the remote catalog and update
-its cache.  Plugin detail
-reads and marked operations run asynchronously.  After an operation, only the
-changed rows are updated in place with the operation's outcome (Codex's
-installed list can lag behind remote installs), and plugin changes refresh
-`$skill` completion in live sessions.
-Without opening the browser, `M-x codex-ide-plugin-install`,
-`codex-ide-plugin-uninstall`, `codex-ide-plugin-enable`, and
-`codex-ide-plugin-disable` read one plugin with completion, offering only
-plugins the operation applies to, annotated with version, marketplace, and
-description.  Uninstall, enable, and disable complete over the small
-`plugin/installed` response; install reuses an open browser's catalog, or
-reads Codex's cached catalog first.  An open browser updates the changed row.
-`M-x codex-ide-describe-plugin` describes one installed or installable plugin
-(every plugin with a prefix argument), defaulting to the row at point in the
-browser.  Like `RET` in the browser, it shows the catalog record at once and
-fills in skills, apps, MCP servers, and hooks when `plugin/read` answers.
-The view shows whether the plugin is installed, enabled, and available, with
-`Install`, `Uninstall`, `Enable`, and `Disable` buttons for the operations
-that apply, as in `describe-package`, and `g` reloads it;
-after any plugin operation an open view shows the new state.
-In the agents list, `RET` opens or resumes a session, and `SPC` shows its
-detail view in another window, scrolling it when already shown (`DEL`
-scrolls back); while it is visible, `n` and `p` update it, as in the
-session log, and the plugin and skill lists do the same.  The view has
-foldable Overview, Relationships, and Preview
-sections.  Relationships links the parent and subagents, and the session it
-was forked from and its forks, with a fork's directory when `/cd` moved it
-elsewhere; a link shows that session's detail in place.  `o` there opens the session
-and `l` its log, as do the buttons at the top.  `l` opens the session log,
-and `e` renames it through the Codex app server. `c` starts a new session in the
-selected row's working directory. `f` marks a session for forking and `F` forks
-generic marks, or the current row when none exist. A fork copies the complete
-stored conversation, stays in the same directory, and opens as a normal Codex
-session.  As in the plugin and skill lists, mark keys always move to the next
-line and only mark sessions the action applies to: `k` marks only sessions
-running in this Emacs, `a` only unarchived ones, `r` only archived ones, and
-`f` only sessions whose directory exists.  Capital keys say why when they
-cannot act. While the agents buffer is visible, local
-session events and a five-second fallback timer update it automatically;
-`g` remains available for an immediate manual refresh. Customize
-`codex-ide-agents-auto-refresh-interval` to change or disable timer polling,
-or press `t` to toggle all automatic refreshes for the current agents buffer.
-Session operations use `ibuffer`-style marks. `m` uses the generic `>` marker;
-`d`, `k`, `a`, `r`, and `f` use the mnemonic `D`, `K`, `A`, `R`, and `F`
-markers. Capital `D`, `K`, `A`, `R`, and `F` respectively delete, close,
-archive, restore, or fork all generic `>` marks after confirmation; if there
-are no generic marks, they act on the current row. `u` removes one mark and
-`U` clears all marks. `% t`,
-`% s`, `% r`, `% u`, and `% d` add generic
-`>` marks by a case-insensitive regexp over the full Title, Status, Running In,
-Updated, or Directory value. `x` dispatches all mnemonic marks in one confirmed
-batch. Generic `>` marks are ignored and remain marked. Successful action rows
-lose their marks; failed rows retain their original marker and appear in the
-operation error buffer with a recovery tip.
-As in the package menu, `/` filters the list: `/ d` to a directory (sessions
-recorded through a symbolic link to it included), `/ t`, `/ s`, `/ r`, and
-`/ u` by Title, Status, Running In, or Updated, and `/ m` to the marked
-rows.  `/ d`, `/ s`, and `/ r` complete from the fetched values: choosing
-one matches it exactly, and anything else typed is a regexp; `/ t` and
-`/ u` read a regexp.  As in the package menu, a new filter replaces the
-current one, including the directory `M-x codex-ide-sessions` starts with;
-the mode line shows it, and `/ /` clears it.  Filtering reuses the fetched sessions, and marks on rows a filter
-hides come back with the rows.  With no session at point in a list
-filtered to a directory, `c` starts a session there.
-The detail view uses clickable parent and subagent names; `^` moves to the
-parent and `o` opens or resumes the displayed session.
+columns, installed plugins first and by name within each group.
+
+- `RET` opens a plugin's details, and `SPC` shows them in another window
+  (`DEL` scrolls back).  While they are visible, `n` and `p` update them.
+- `i`, `k`, `e`, and `d` place install, remove, enable, and disable marks
+  for `x` to run.  `m` places a generic `>` mark, and capital `I`, `K`,
+  `E`, and `D` act on `>` marks, or the current row when there are none.
+- `u` clears one mark and `U` clears all marks.
+- `% i`, `% e`, `% a`, `% n`, `% m`, `% v`, and `% d` add `>` marks by
+  Installed, Enabled, Available, Name, Marketplace, Version, and
+  Description.
+- `/ i`, `/ e`, `/ a`, `/ n`, `/ M`, `/ v`, and `/ d` filter by the same
+  columns (Marketplace is on `/ M`, since `/ m` shows the marked rows in
+  every list), and `/ /` shows every plugin again.  A new filter replaces
+  the current one, shows in the mode line, and reuses the loaded catalog.
+- `g` asks, then reloads from Codex's catalog cache, keeping the current
+  rows visible with progress in the mode line.  `C-u g` asks, then has
+  Codex refetch the remote catalog and update its cache.
+
+As in `package-menu-mode`, mark keys always move to the next line and only
+mark rows the operation applies to.
+
+How it loads and updates:
+
+- Opening the browser loads the full catalog from Codex's local catalog
+  cache through `plugin/list` and shows it once complete; there is no
+  paging.
+- Plugin detail reads and marked operations run asynchronously.
+- After an operation, only the changed rows update in place, with the
+  operation's outcome (Codex's installed list can lag behind remote
+  installs).  Plugin changes refresh `$skill` completion in live sessions.
+
+Without opening the browser:
+
+- `M-x codex-ide-plugin-install`, `codex-ide-plugin-uninstall`,
+  `codex-ide-plugin-enable`, and `codex-ide-plugin-disable` read one
+  plugin with completion, offering only plugins the operation applies to,
+  annotated with version, marketplace, and description.  Uninstall, enable,
+  and disable complete over the small `plugin/installed` response; install
+  reuses an open browser's catalog, or reads Codex's cached catalog first.
+  An open browser updates the changed row.
+- `M-x codex-ide-describe-plugin` describes one installed or installable
+  plugin (every plugin with a prefix argument), defaulting to the row at
+  point in the browser.  Like `RET` in the browser, it shows the catalog
+  record at once and fills in skills, apps, MCP servers, and hooks when
+  `plugin/read` answers.  The view shows whether the plugin is installed,
+  enabled, and available, with `Install`, `Uninstall`, `Enable`, and
+  `Disable` buttons for the operations that apply, as in
+  `describe-package`; `g` reloads it, and after any plugin operation an
+  open view shows the new state.
 
 ### Session diff buffer
 
