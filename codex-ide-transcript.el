@@ -6902,103 +6902,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el'."
              (buffer-name session-buffer)
            "its session buffer"))))))
 
-(defun codex-ide--collaboration-mode-preset-for-turn (session)
-  "Return SESSION's cached preset, loading app-server presets when needed."
-  (when (codex-ide-plan-mode-selected-p session)
-    (unless (codex-ide-plan-presets-loaded-p session)
-      (condition-case err
-          (codex-ide-plan-set-presets
-           (codex-ide--list-collaboration-modes session)
-           session)
-        (error
-         (codex-ide-log-message
-          session
-          "Could not load collaboration mode presets; using current settings: %s"
-          (error-message-string err))
-         (codex-ide-plan-set-presets nil session))))
-    (codex-ide-plan-preset session (codex-ide-plan-mode session))))
-
-(defun codex-ide--plan-reasoning-effort-override-for-turn (session)
-  "Return SESSION's configured Plan reasoning effort override.
-Read and cache the effective app-server config on the first Plan turn."
-  (when (codex-ide-plan-mode-p session)
-    (unless (codex-ide-plan-reasoning-effort-override-loaded-p session)
-      (condition-case err
-          (codex-ide-plan-set-reasoning-effort-override
-           (codex-ide--config-read session)
-           session)
-        (error
-         (codex-ide-log-message
-          session
-          "Could not read Plan reasoning effort override; using preset: %s"
-          (error-message-string err))
-         (codex-ide-plan-set-reasoning-effort-override nil session))))
-    (codex-ide-plan-reasoning-effort-override session)))
-
-(defun codex-ide--turn-start-params (session thread-id payload)
-  "Build `turn/start` params for SESSION THREAD-ID using PAYLOAD."
-  (let* ((preset (codex-ide--collaboration-mode-preset-for-turn session))
-         (configured-model
-          (codex-ide-config-effective-value 'model session))
-         (server-model (codex-ide--server-model-name session))
-         (server-model (unless (equal server-model "unknown") server-model))
-         (model (or (codex-ide-plan-preset-model preset)
-                    configured-model
-                    server-model
-                    (and (codex-ide-plan-mode-selected-p session)
-                         (codex-ide--default-model-name session))))
-         (reasoning-effort
-          (or (codex-ide--plan-reasoning-effort-override-for-turn session)
-              (codex-ide-plan-preset-reasoning-effort preset)
-              (codex-ide-config-effective-reasoning-effort session)))
-         (collaboration-mode
-          (codex-ide-plan-collaboration-mode
-           session model reasoning-effort)))
-    `((threadId . ,thread-id)
-      ,@(when-let* ((approval-policy
-                     (codex-ide-config-effective-value
-                      'approval-policy session)))
-          `((approvalPolicy . ,approval-policy)))
-      ,@(when-let* ((reviewer
-                     (codex-ide-config-effective-value
-                      'approvals-reviewer session)))
-          `((approvalsReviewer . ,reviewer)))
-      ,@(when-let* ((sandbox-policy
-                     (codex-ide--turn-start-sandbox-policy session)))
-          `((sandboxPolicy . ,sandbox-policy)))
-      ,@(when model
-          `((model . ,model)))
-      ,@(when-let* ((service-tier
-                     (codex-ide--fast-service-tier session)))
-          `((serviceTier . ,service-tier)))
-      (effort . ,reasoning-effort)
-      ,@(when collaboration-mode
-          `((collaborationMode . ,collaboration-mode)))
-      ,@(when-let* ((personality
-                     (codex-ide-config-effective-value 'personality session)))
-          `((personality . ,personality)))
-      (input . ,(alist-get 'input payload)))))
-
-(defun codex-ide--send-turn-start (session thread-id payload)
-  "Send a `turn/start` request for SESSION THREAD-ID using PAYLOAD."
-  (let ((params (codex-ide--turn-start-params session thread-id payload)))
-    (codex-ide--session-metadata-put
-     session
-     :reasoning-effort
-     (alist-get 'effort params))
-    (codex-ide--session-metadata-put
-     session
-     :submitted-turn-config
-     (codex-ide--turn-config-snapshot params))
-    (codex-ide--session-metadata-put
-     session
-     :submitted-turn-config-mismatch
-     nil)
-    (codex-ide--request-sync
-     session
-     "turn/start"
-     params)))
-
 (defun codex-ide--after-turn-start-submitted (session payload)
   "Update SESSION state after successfully submitting PAYLOAD."
   (when-let* ((model (codex-ide-config-effective-value 'model session)))
@@ -7181,12 +7084,8 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the app-server input payload."
      (length prompt-to-send))
     (condition-case err
         (progn
-          (codex-ide--request-sync
-           session
-           "turn/steer"
-           `((threadId . ,thread-id)
-             (expectedTurnId . ,turn-id)
-             (input . ,(alist-get 'input payload))))
+          (codex-ide--steer-turn
+           session thread-id turn-id (alist-get 'input payload))
           (codex-ide--mark-session-prompt-submitted session)
           (when (alist-get 'included-session-context payload)
             (codex-ide--session-metadata-put session :session-context-sent t))

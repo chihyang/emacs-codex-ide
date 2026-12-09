@@ -18,7 +18,11 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
 - Step 4 done: `codex-ide-protocol-turn-config.el` holds the config
   report checks and the bookkeeping, recording then checking, run for
   each event before the transcript handles it.
-- Step 5 next.
+- Step 5 done: every backend operation is one named function in the
+  protocol layer, listed in `codex-ide-protocol.el`'s commentary; no UI
+  module names a Codex method.  The thread model is documented in
+  `codex-ide-threads.el`.
+- Step 6 next.
 
 ## Working notes
 
@@ -133,10 +137,13 @@ Measured per top-level definition, excluding tests (33,200 lines):
   backend strains it.)
 - **Threads:** likewise, thread metadata (title, cwd, updated time,
   status, fork source, parent, git info) as a documented model.
-- **Calls:** a backend facade with the operations the UI needs (start,
-  resume, fork, read, list threads and turns, send a turn, interrupt,
-  archive, rename, delete, compact, list models).  At first each one
-  forwards to today's protocol helper.
+- **Calls:** the protocol layer's functions are the backend API, one per
+  operation the UI needs (start, resume, fork, read, list threads and
+  turns, send a turn, steer, interrupt, archive, rename, delete,
+  compact, list models).  No facade module: it would only forward calls
+  today.  A second backend dispatches inside these functions, or a
+  facade is added then; either is mechanical, since each operation has
+  one function.  (Decided 2026-12-08.)
 - **Codex-only features** (plugins, skills, the approvals reviewer, plan
   mode presets) stay as they are; marking them as backend capabilities
   is later work.
@@ -191,10 +198,12 @@ Each step is one or more commits; each commit obeys the rule above.
    reasoning effort, checking reported turn config, and syncing plan
    mode move to the Codex side, run before an event is dispatched, only
    where the order of visible effects is provably unchanged.
-5. **Thread model and the backend facade.**  The thread metadata the
-   agents list, agent detail, header, and usage read, documented as a
-   model like items; a `codex-ide-backend.el` facade that the UI calls
-   instead of protocol helpers.
+5. **Thread model and backend functions.**  The thread metadata views
+   read, documented as a model like items; a named protocol function for
+   each request the UI sent itself (initialize, thread start, resume and
+   unsubscribe, turn steer and interrupt, rate limits), and turn start's
+   params and request moved from the transcript to
+   `codex-ide-protocol-turn-config.el`.
 6. **Docs.**  `AGENTS.md` module structure and dependency rules; this
    plan's status.
 

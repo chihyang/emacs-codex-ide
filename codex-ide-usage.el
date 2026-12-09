@@ -216,10 +216,8 @@ KIND is either `quota' or `context'.  When KIND is nil, include both."
   (when (and session
              (process-live-p (codex-ide-session-process session)))
     (codex-ide-log-message session "Refreshing account rate limits")
-    (codex-ide--request-async
+    (codex-ide--read-rate-limits
      session
-     "account/rateLimits/read"
-     nil
      (lambda (result error)
        (if error
            (codex-ide-log-message

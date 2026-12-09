@@ -276,13 +276,7 @@ for a later resume."
   (unless session
     (error "No Codex session available"))
   (codex-ide-log-message session "Initializing app-server session")
-  (codex-ide--request-sync
-   session
-   "initialize"
-   `((clientInfo . ((name . "emacs")
-                    (version . "0.2.0")))
-     (capabilities . ((experimentalApi . t)
-                      ,@(codex-ide-mcp-elicitation-capabilities)))))
+  (codex-ide--initialize-app-server session)
   (codex-ide--set-session-status session "idle" 'initialized)
   (unless (codex-ide--query-only-session-p session)
     (codex-ide-mention-refresh-skill-cache session))
@@ -564,12 +558,7 @@ protocol requests such as thread listing."
     (codex-ide--clear-session-model-name session)
     (codex-ide--remember-model-name session thread-read)
     (let* ((thread-resume-start (float-time))
-           (result
-            (codex-ide--request-sync
-             session
-             "thread/resume"
-             (with-current-buffer (codex-ide-session-buffer session)
-               (codex-ide--thread-resume-params thread-id session)))))
+           (result (codex-ide--resume-thread session thread-id)))
       (codex-ide-log-message
        session
        "Resume thread/resume completed in %.0fms"
@@ -686,8 +675,7 @@ header, and generated buffer name."
          :thread-id forked-id
          :thread-read thread-read)
         (ignore-errors
-          (codex-ide--request-sync
-           session "thread/unsubscribe" `((threadId . ,source-thread-id))))
+          (codex-ide--unsubscribe-thread session source-thread-id))
         (codex-ide--run-session-event
          'thread-attached
          session
@@ -765,11 +753,7 @@ header, and generated buffer name."
             (pcase mode
               ('new
                (codex-ide--clear-session-model-name session)
-               (let ((result (codex-ide--request-sync
-                              session
-                              "thread/start"
-                              (with-current-buffer (codex-ide-session-buffer session)
-                                (codex-ide--thread-start-params session)))))
+               (let ((result (codex-ide--start-thread session)))
                  (codex-ide--remember-reasoning-effort session result)
                  (codex-ide--remember-model-name session result)
                  (setf (codex-ide-session-thread-id session)
@@ -1012,10 +996,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
          "Unsubscribing thread %s before stop"
          (codex-ide-session-thread-id session))
         (ignore-errors
-          (codex-ide--request-sync
-           session
-           "thread/unsubscribe"
-           `((threadId . ,(codex-ide-session-thread-id session))))))
+          (codex-ide--unsubscribe-thread
+           session (codex-ide-session-thread-id session))))
       (codex-ide-log-message session "Stopping process")
       (delete-process (codex-ide-session-process session))
       (when (buffer-live-p buffer)
@@ -1057,10 +1039,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
        "Unsubscribing thread %s before reset"
        (codex-ide-session-thread-id session))
       (ignore-errors
-        (codex-ide--request-sync
-         session
-         "thread/unsubscribe"
-         `((threadId . ,(codex-ide-session-thread-id session))))))
+        (codex-ide--unsubscribe-thread
+         session (codex-ide-session-thread-id session))))
     (codex-ide-log-message session "Resetting current session")
     (codex-ide--teardown-session session)
     (let ((default-directory (file-name-as-directory working-dir)))
@@ -1069,11 +1049,7 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
     (condition-case err
         (progn
           (codex-ide--initialize-session new-session)
-          (let ((result (codex-ide--request-sync
-                         new-session
-                         "thread/start"
-                         (with-current-buffer buffer
-                           (codex-ide--thread-start-params new-session)))))
+          (let ((result (codex-ide--start-thread new-session buffer)))
             (codex-ide--remember-reasoning-effort new-session result)
             (setf (codex-ide-session-thread-id new-session)
                   (codex-ide--extract-thread-id result))
@@ -1136,11 +1112,7 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
           (codex-ide--set-session-status session "interrupting" 'interrupt-requested)
           (codex-ide--update-header-line session)
           (condition-case err
-              (codex-ide--request-sync
-               session
-               "turn/interrupt"
-               `((threadId . ,(codex-ide-session-thread-id session))
-                 (turnId . ,turn-id)))
+              (codex-ide--interrupt-turn session turn-id)
             (error
              (setf (codex-ide-session-interrupt-requested session) nil)
              (codex-ide--set-session-status session "running" 'interrupt-failed)

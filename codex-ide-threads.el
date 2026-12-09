@@ -20,6 +20,25 @@
 ;; lifecycle.  The protocol module fetches raw thread data; the session module
 ;; decides when resume flows should happen; this module turns the raw data into
 ;; UI-level selection behavior.
+;;
+;; The thread model.  Like items (see codex-ide-items.el), a thread is
+;; Codex's thread object adopted as codex-ide's own: an alist read with
+;; `alist-get', which every backend delivers.  The fields views rely on:
+;;
+;;   id, name, preview         identity and title
+;;   cwd                       working directory
+;;   createdAt, updatedAt      seconds since the epoch, or a date string
+;;   status                    see `codex-ide--normalize-session-status'
+;;   archived                  non-nil when archived
+;;   forkedFromId              the thread it was forked from
+;;   parentThreadId            the thread that spawned it, for subagents
+;;   agentNickname, agentRole  a subagent's name and role
+;;   source                    what started it (CLI, IDE, subagent, ...)
+;;   model, reasoningEffort, modelProvider, cliVersion, originator,
+;;   sessionId                 shown on the detail page
+;;   gitInfo                   ((branch . B) (sha . S) (repositoryUrl . U))
+;;   turns                     list of turns, each with id, status, and
+;;                             items, when read with its turns
 
 ;;; Code:
 

@@ -21,6 +21,33 @@
 ;; decisions about when to start or resume sessions.  Those concerns live in the
 ;; session and transcript controller modules.  This file stays focused on the
 ;; request/response protocol contract and helper transformations around it.
+;;
+;; Backend operations.  The UI asks the backend for things only through
+;; these functions, one per operation; it never names a Codex method or
+;; builds request params.  A second backend would be supported here, by
+;; dispatching inside each function.
+;;
+;;   Session    `codex-ide--initialize-app-server'
+;;   Threads    `codex-ide--start-thread', `codex-ide--resume-thread',
+;;              `codex-ide--fork-thread', `codex-ide--read-thread',
+;;              `codex-ide--list-threads', `codex-ide--list-fork-threads',
+;;              `codex-ide--list-fork-sources', `codex-ide--set-thread-name',
+;;              `codex-ide--set-thread-archived', `codex-ide--delete-thread',
+;;              `codex-ide--unsubscribe-thread',
+;;              `codex-ide--start-thread-compaction'
+;;   Turns      `codex-ide--send-turn-start' (in codex-ide-protocol-turn-config.el),
+;;              `codex-ide--steer-turn', `codex-ide--interrupt-turn'
+;;   Settings   `codex-ide--config-read', `codex-ide--available-model-names',
+;;              `codex-ide--reasoning-effort-options',
+;;              `codex-ide--list-collaboration-modes',
+;;              `codex-ide--read-rate-limits'
+;;   Extensions `codex-ide--list-skills', `codex-ide--set-skill-enabled',
+;;              `codex-ide--list-plugins', `codex-ide--read-plugin',
+;;              `codex-ide--install-plugin', `codex-ide--uninstall-plugin',
+;;              `codex-ide--set-plugin-enabled' (most with -async variants)
+;;
+;; Their results are codex-ide's models: threads as described in
+;; codex-ide-threads.el, items as described in codex-ide-items.el.
 
 ;;; Code:
 
@@ -32,6 +59,7 @@
 (require 'codex-ide-config)
 (require 'codex-ide-errors)
 (require 'codex-ide-mcp-bridge)
+(require 'codex-ide-mcp-elicitation)
 (require 'codex-ide-websocket)
 
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
@@ -371,6 +399,61 @@ fails for such a thread, return its metadata, which has no turns."
    session
    "thread/compact/start"
    `((threadId . ,thread-id))))
+
+(defun codex-ide--initialize-app-server (session)
+  "Send the `initialize' handshake for SESSION."
+  (codex-ide--request-sync
+   session
+   "initialize"
+   `((clientInfo . ((name . "emacs")
+                    (version . "0.2.0")))
+     (capabilities . ((experimentalApi . t)
+                      ,@(codex-ide-mcp-elicitation-capabilities))))))
+
+(defun codex-ide--start-thread (session &optional buffer)
+  "Start a new thread for SESSION and return the response.
+The thread's settings are read in BUFFER, SESSION's buffer by default."
+  (codex-ide--request-sync
+   session
+   "thread/start"
+   (with-current-buffer (or buffer (codex-ide-session-buffer session))
+     (codex-ide--thread-start-params session))))
+
+(defun codex-ide--resume-thread (session thread-id)
+  "Resume THREAD-ID in SESSION and return the response."
+  (codex-ide--request-sync
+   session
+   "thread/resume"
+   (with-current-buffer (codex-ide-session-buffer session)
+     (codex-ide--thread-resume-params thread-id session))))
+
+(defun codex-ide--unsubscribe-thread (session thread-id)
+  "Stop SESSION receiving notifications for THREAD-ID."
+  (codex-ide--request-sync
+   session "thread/unsubscribe" `((threadId . ,thread-id))))
+
+(defun codex-ide--steer-turn (session thread-id turn-id input)
+  "Add INPUT to the running turn TURN-ID of THREAD-ID in SESSION."
+  (codex-ide--request-sync
+   session
+   "turn/steer"
+   `((threadId . ,thread-id)
+     (expectedTurnId . ,turn-id)
+     (input . ,input))))
+
+(defun codex-ide--interrupt-turn (session turn-id)
+  "Interrupt the running turn TURN-ID of SESSION's thread."
+  (codex-ide--request-sync
+   session
+   "turn/interrupt"
+   `((threadId . ,(codex-ide-session-thread-id session))
+     (turnId . ,turn-id))))
+
+(defun codex-ide--read-rate-limits (session callback)
+  "Read SESSION's account rate limits, then call CALLBACK.
+CALLBACK receives the response and an error, as for
+`codex-ide--request-async'."
+  (codex-ide--request-async session "account/rateLimits/read" nil callback))
 
 (defun codex-ide--list-skills (&optional session force-reload)
   "List available skills using SESSION.

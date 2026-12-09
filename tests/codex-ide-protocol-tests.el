@@ -553,6 +553,42 @@ ids returned and the page sizes requested."
                  (sortKey . "updated_at")
                  (cursor . "page-2")))))))))))
 
+(ert-deftest codex-ide-protocol-backend-functions-send-their-requests ()
+  ;; Each backend operation the UI calls sends exactly this request.
+  (let ((requests nil)
+        (codex-ide--session-metadata (make-hash-table :test 'eq)))
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (_session method params)
+                 (push (cons method params) requests)
+                 nil))
+              ((symbol-function 'codex-ide--request-async)
+               (lambda (_session method params callback)
+                 (push (list method params callback) requests))))
+      (with-temp-buffer
+        (let ((session (make-codex-ide-session :thread-id "t"
+                                               :buffer (current-buffer))))
+          (codex-ide--unsubscribe-thread session "old")
+          (codex-ide--steer-turn session "t" "u" '(((type . "text"))))
+          (codex-ide--interrupt-turn session "u")
+          (codex-ide--read-rate-limits session #'ignore)
+          (codex-ide--initialize-app-server session)
+          (codex-ide--start-thread session)
+          (codex-ide--resume-thread session "t"))))
+    (setq requests (nreverse requests))
+    (should (equal (nth 0 requests)
+                   '("thread/unsubscribe" (threadId . "old"))))
+    (should (equal (nth 1 requests)
+                   '("turn/steer" (threadId . "t") (expectedTurnId . "u")
+                     (input ((type . "text"))))))
+    (should (equal (nth 2 requests)
+                   '("turn/interrupt" (threadId . "t") (turnId . "u"))))
+    (should (equal (nth 3 requests)
+                   '("account/rateLimits/read" nil ignore)))
+    (should (equal (car (nth 4 requests)) "initialize"))
+    (should (equal (car (nth 5 requests)) "thread/start"))
+    (should (equal (car (nth 6 requests)) "thread/resume"))
+    (should (equal (alist-get 'threadId (cdr (nth 6 requests))) "t"))))
+
 (provide 'codex-ide-protocol-tests)
 
 ;;; codex-ide-protocol-tests.el ends here
