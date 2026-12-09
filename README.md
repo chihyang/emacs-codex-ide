@@ -157,9 +157,31 @@ Key bindings:
 - To remove a mention, press `C-c C-r`, Backspace at its end, or Delete at
   its beginning; this leaves no stale path binding.
 
+#### Mentioning skills: `$`
+
+At a mention boundary, `$` reads a skill with completion over the
+session's skills, annotated with their descriptions, and inserts it as
+`$name`.  Codex receives it as that skill, read from its `SKILL.md`.
+Anywhere else, `$` inserts itself.  The completion list follows skill and
+plugin changes.
+
+#### Running shell commands: `!`
+
+At an empty prompt, `!` reads a shell command in the minibuffer, with
+Emacs's usual command and file name completion and the history of
+`shell-command`, and runs it.  Submitting a prompt that starts with `!`
+does the same.
+
+- The command runs locally and synchronously, in the session's directory;
+  it is not sent to Codex.
+- The transcript shows the command, its output, and how it ended, such as
+  its exit code.
+- `C-g` interrupts it.
+
 #### Slash commands
 
-Type these at the active prompt:
+At an empty prompt, `/` reads one of these with completion and runs it;
+you can also type a command and submit it:
 
 | Command | What it does |
 | --- | --- |
