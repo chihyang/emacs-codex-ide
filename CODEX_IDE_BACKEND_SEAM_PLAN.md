@@ -1,0 +1,153 @@
+# Backend Seam Refactor: Plan
+
+## Status
+
+Started 2026-12-08 on branch `refactor/backend-seam`.  Step 0 next.
+
+## Goal
+
+Separate the UI from the Codex backend as far as a pure refactor allows,
+so that Codex's protocol is interpreted in a few backend modules and the
+UI (transcript, session log, lists, detail pages, header) works on
+backend-neutral events, items, and calls.  This is the groundwork for
+other agents, Claude Code first, but no second backend is written here.
+
+## The rule: no regression
+
+After every commit on this branch, every feature behaves exactly as on
+`main`: same buffer text, faces, properties, overlays, messages, requests
+sent, and state.  Each commit:
+
+- passes the full ERT suite, unchanged except for tests that call a
+  renamed internal function (those follow the rename, asserting the same
+  thing);
+- reproduces the golden snapshots of step 0 byte for byte;
+- adds no feature, fixes no bug, and changes no wording.  Bugs found on
+  the way are noted under "Found along the way" and fixed on `main`
+  separately.
+
+## Where it stands
+
+Measured per top-level definition, excluding tests (33,200 lines):
+
+| | Lines | Share |
+| --- | --- | --- |
+| Never touches the backend | ~26,400 | 80% |
+| Reaches Codex only through `codex-ide-protocol.el` helpers | ~2,000 | 6% |
+| Reads Codex's protocol directly (methods, item types, fields) | ~4,800 | 14% |
+| ...of those two, also draws in buffers | ~2,100 | 6% |
+
+- Already backend-only: `codex-ide-protocol.el`, `codex-ide-websocket.el`,
+  `codex-ide-thread-history.el`, `codex-ide-rollout.el`, most of
+  `codex-ide-session.el`.
+- The mixing is concentrated in `codex-ide-transcript.el` (about 2,100
+  of 7,800 lines):
+  - `codex-ide--handle-notification` (300 lines) dispatches on method
+    names, and each branch both interprets the protocol and updates the
+    buffer;
+  - server requests (approvals, elicitation, user input) are parsed and
+    rendered together, and answered with raw JSON-RPC responses (17
+    calls);
+  - item rendering dispatches on Codex item types (`"commandExecution"`,
+    `"fileChange"`, ...) in over 15 places and reads raw item fields
+    (`'aggregatedOutput`, `'changes`, ...) throughout.
+- Smaller pockets: the session log and graph model (raw turns and items),
+  the agents list and agent detail (raw thread fields), the header and
+  usage (raw token-usage and rate-limit objects), plugins and skills
+  (Codex-only features).
+- UI modules call about 60 protocol helpers by name; only
+  `codex-ide-session.el` and the transcript call `codex-ide--request-sync`
+  directly.
+
+## Target shape
+
+- **Session events:** the backend turns what the agent reports into
+  events with neutral names and fields (`turn-started`, `item-started`,
+  `message-delta`, `command-output-delta`, `item-completed`,
+  `turn-completed`, `token-usage-updated`, `error`, ...).  The UI reacts
+  to events, never to method names.
+- **Requests:** approvals, elicitations, and questions arrive as neutral
+  request objects and are answered through backend functions, never by
+  building JSON-RPC responses in the UI.
+- **Items:** the UI reads items only through accessors in one module:
+  their kind as a symbol (`command`, `file-change`, `message`,
+  `reasoning`, `tool-call`, `web-search`, `subagent`, ...) and their
+  fields (command, cwd, output, exit code, changes, arguments, result,
+  ...).  For now the accessors read Codex's item alists, so no data is
+  copied or reshaped; a second backend can later supply items the same
+  accessors understand.
+- **Threads:** likewise, thread metadata (title, cwd, updated time,
+  status, fork source, parent, git info) through accessors.
+- **Calls:** a backend facade with the operations the UI needs (start,
+  resume, fork, read, list threads and turns, send a turn, interrupt,
+  archive, rename, delete, compact, list models).  At first each one
+  forwards to today's protocol helper.
+- **Codex-only features** (plugins, skills, the approvals reviewer, plan
+  mode presets) stay as they are; marking them as backend capabilities
+  is later work.
+
+## Steps
+
+Each step is one or more commits; each commit obeys the rule above.
+
+0. **Golden snapshots.**  A test harness that drives a scripted session
+   and serializes the results: buffer text with faces and the package's
+   own text properties, overlays and their properties, and point.
+   Scenarios:
+   - a live turn stream covering every notification the handler knows
+     and every item type, with streamed message, reasoning, plan,
+     command-output, and file-change deltas;
+   - errors: retryable and final;
+   - server requests: command, file-change, and permissions approvals,
+     an MCP elicitation, a user-input question, and their answers;
+   - restoring the same thread from a `thread/read` response;
+   - the session log of that thread, a fork family's graph, and an
+     entry's detail page.
+
+   The input is synthetic, written from the app-server schema, never
+   copied from real sessions.  Snapshots are generated once from the
+   code at the branch point and committed; the test compares against
+   them.  Regenerating them is a deliberate, reviewed act that this
+   branch never needs.
+   - Locally only (not committed): the same serializer run over real
+     sessions' `thread/read` responses on `main` and on the branch,
+     compared, as an extra check on data the synthetic input may miss.
+1. **Notifications to events.**  A new `codex-ide-protocol-events.el`
+   translates a Codex notification (method and params) into an event and
+   a plist of neutral fields, purely.  `codex-ide--handle-notification`
+   keeps its signature, so the 100-odd tests that drive it keep working:
+   it logs, translates, checks that the event belongs to the session, and
+   dispatches to a handler that matches events instead of methods.  The
+   branch bodies move unchanged and in the same order.  Where a body
+   still needs Codex's own data (config reports, plan mode, error
+   details), the event carries the raw payload until a later step.
+2. **Server requests.**  The same for approvals, elicitations, and
+   user-input questions: parse into a neutral request, render that, and
+   answer through backend functions that build the JSON-RPC response.
+3. **Item accessors.**  A new `codex-ide-items.el` with item kinds and
+   field accessors over Codex items.  The transcript, thread history,
+   session log, graph model, and diff data move to them one item kind at
+   a time.  Item state and overlays keep their current values unless a
+   change is provably invisible.
+4. **Backend bookkeeping out of the UI.**  Remembering the model and
+   reasoning effort, checking reported turn config, and syncing plan
+   mode move to the Codex side, run before an event is dispatched, only
+   where the order of visible effects is provably unchanged.
+5. **Thread accessors and the backend facade.**  Thread metadata
+   accessors for the agents list, agent detail, header, and usage; a
+   `codex-ide-backend.el` facade that the UI calls instead of protocol
+   helpers.
+6. **Docs.**  `AGENTS.md` module structure and dependency rules; this
+   plan's status.
+
+## Not in this branch
+
+- A Claude Code backend, or any second backend.
+- Renaming the package.
+- Generic functions or backend objects: the facade forwards directly
+  until a second backend exists to shape the interface.
+- Capability flags for Codex-only features.
+
+## Found along the way
+
+(Bugs and oddities noticed while refactoring, to fix on `main`.)
