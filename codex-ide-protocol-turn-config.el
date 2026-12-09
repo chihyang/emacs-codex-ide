@@ -327,7 +327,7 @@ Return nil until a mode has been explicitly selected for SESSION."
       ,@(when-let* ((personality
                      (codex-ide-config-effective-value 'personality session)))
           `((personality . ,personality)))
-      (input . ,(alist-get 'input payload)))))
+      (input . ,(codex-ide--user-input-items (alist-get 'input payload))))))
 
 (defun codex-ide--send-turn-start (session thread-id payload)
   "Send a `turn/start` request for SESSION THREAD-ID using PAYLOAD."

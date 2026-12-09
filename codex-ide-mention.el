@@ -325,12 +325,11 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
   (member (upcase name) codex-ide-mention--common-env-vars))
 
 (defun codex-ide-mention--skill-input-item (skill)
-  "Return a structured app-server input item for SKILL."
+  "Return the user input part naming SKILL.
+The part is as `codex-ide--user-input-items' describes it."
   (when-let* ((name (plist-get skill :name))
               (path (codex-ide-mention--skill-path skill)))
-    `((type . "skill")
-      (name . ,name)
-      (path . ,path))))
+    (list :type 'skill :name name :path path)))
 
 (defun codex-ide-mention--mention-skill (mention)
   "Return a minimal skill for a path-specific MENTION."
@@ -1054,20 +1053,20 @@ links whose labels happen to start with `$'."
     (nreverse resolved)))
 
 (defun codex-ide-mention-input-items (prompt &optional session)
-  "Return structured app-server input items for supported mentions in PROMPT.
-Only `$' skill mentions produce input items today."
+  "Return user input parts for supported mentions in PROMPT.
+Only `$' skill mentions produce input parts today.  The parts are as
+`codex-ide--user-input-items' describes them."
   (let* ((source (codex-ide-mention--source-text prompt session))
          (mentions (seq-filter
                     (lambda (mention)
                       (eq (plist-get mention :kind) 'skill))
                     (codex-ide-mention--collect-mentions source session)))
          (skills (codex-ide-mention--available-stored-skills session)))
-    (vconcat
-     (delq nil
-           (mapcar #'codex-ide-mention--skill-input-item
-                   (codex-ide-mention--resolve-mentions
-                    mentions
-                    skills))))))
+    (delq nil
+          (mapcar #'codex-ide-mention--skill-input-item
+                  (codex-ide-mention--resolve-mentions
+                   mentions
+                   skills)))))
 
 (defun codex-ide-mention-encode-history (prompt &optional session)
   "Encode bound mentions in PROMPT for persistent history."

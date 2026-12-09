@@ -516,7 +516,7 @@
                     "Loop: from \\*Codex Loop\\[test\\]\\* at 2026-06-19 15:00:00"
                     (buffer-string)))))
       (kill-buffer session-buffer))
-    (let ((text (alist-get 'text (aref (alist-get 'input sent-payload) 0))))
+    (let ((text (plist-get (car (alist-get 'input sent-payload)) :text)))
       (should (equal text "Loop visible prompt"))
       (should-not (string-match-p "\\[Emacs prompt context\\]" text))
       (should-not (string-match-p "\\[Emacs session context\\]" text)))))

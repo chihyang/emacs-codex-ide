@@ -116,6 +116,9 @@ commit audited by Codex):
   answered: the UI gets what its prompt shows as a plist and answers by
   id with codex-ide's own values (`accept-for-session`,
   `(:action accept)`, ...), which the module turns into Codex's.
+- User input is codex-ide's own (text, image, and skill parts as
+  plists), turned into Codex's input items when a turn starts or is
+  steered.
 - Every other payload the UI reads (token usage, rate limits, skills,
   plugins, collaboration modes) is converted into a documented plist
   by `codex-ide-protocol-payloads.el`; protocol functions return the
@@ -130,10 +133,6 @@ flatteners.
 
 Still Codex-shaped in the UI, for a second backend to settle:
 
-- Outgoing user input is built in Codex's `UserInput` shape (`text`,
-  `localImage`, and `skill` items in `codex-ide-context.el` and
-  `codex-ide-mention.el`); the same shape comes back in `userMessage`
-  items, so it may be adopted as a model like items.
 - Codex-only features (plugins, skills, the approvals reviewer, plan
   mode presets) have no capability flags.
 - How a second backend dispatches: inside each protocol function, or a

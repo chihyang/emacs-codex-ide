@@ -468,9 +468,8 @@ is used as the app-server interface short description."
            (codex-ide--session-metadata (make-hash-table :test 'eq)))
       (codex-ide-mention-insert-path
        '(:kind file :name "README.md" :path "/tmp/README.md"))
-      (should (equal (codex-ide-mention-input-items
-                      (buffer-string) session)
-                     [])))))
+      (should-not (codex-ide-mention-input-items
+                   (buffer-string) session)))))
 
 (ert-deftest codex-ide-mention-builds-skills-list-params ()
   (let ((session (make-codex-ide-session
@@ -542,13 +541,13 @@ is used as the app-server interface short description."
                           session)
                          nil)))
       (should (equal (mapcar (lambda (item)
-                               (alist-get 'name item))
+                               (plist-get item :name))
                              items)
                      '("imagegen" "skill-creator")))
       (should (equal (mapcar (lambda (item)
-                               (alist-get 'type item))
+                               (plist-get item :type))
                              items)
-                     '("skill" "skill"))))))
+                     '(skill skill))))))
 
 (ert-deftest codex-ide-mention-input-items-does-not-refresh-cold-cache ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -580,9 +579,9 @@ is used as the app-server interface short description."
                           session)
                          nil)))
       (should (= (length items) 1))
-      (should (equal (alist-get 'type (car items)) "skill"))
-      (should (equal (alist-get 'name (car items)) "foo"))
-      (should (equal (alist-get 'path (car items))
+      (should (equal (plist-get (car items) :type) 'skill))
+      (should (equal (plist-get (car items) :name) "foo"))
+      (should (equal (plist-get (car items) :path)
                      "skill:///tmp/foo/SKILL.md")))))
 
 (ert-deftest codex-ide-mention-linked-skill-input-item-survives-cold-cache ()
@@ -593,9 +592,9 @@ is used as the app-server interface short description."
                           session)
                          nil)))
       (should (= (length items) 1))
-      (should (equal (alist-get 'type (car items)) "skill"))
-      (should (equal (alist-get 'name (car items)) "foo"))
-      (should (equal (alist-get 'path (car items))
+      (should (equal (plist-get (car items) :type) 'skill))
+      (should (equal (plist-get (car items) :name) "foo"))
+      (should (equal (plist-get (car items) :path)
                      "skill:///tmp/foo")))))
 
 (ert-deftest codex-ide-mention-ordinary-markdown-links-do-not-create-skill-items ()
@@ -628,8 +627,8 @@ is used as the app-server interface short description."
                           nil)))
       (should (equal (substring-no-properties decoded) "Use $foo."))
       (should (= (length items) 1))
-      (should (equal (alist-get 'name (car items)) "foo"))
-      (should (equal (alist-get 'path (car items))
+      (should (equal (plist-get (car items) :name) "foo"))
+      (should (equal (plist-get (car items) :path)
                      "skill:///tmp/foo")))))
 
 (ert-deftest codex-ide-mention-deduplicates-skill-input-items ()
@@ -648,7 +647,7 @@ is used as the app-server interface short description."
                           session)
                          nil)))
       (should (= (length items) 1))
-      (should (equal (alist-get 'name (car items)) "imagegen")))))
+      (should (equal (plist-get (car items) :name) "imagegen")))))
 
 (ert-deftest codex-ide-mention-linked-mention-resolves-by-path ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -673,7 +672,7 @@ is used as the app-server interface short description."
                            session)
                           nil)))
       (should (= (length items) 1))
-      (should (equal (alist-get 'name (car items)) "other")))))
+      (should (equal (plist-get (car items) :name) "other")))))
 
 (ert-deftest codex-ide-mention-linked-mention-overrides-env-var-filter ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -692,7 +691,7 @@ is used as the app-server interface short description."
                           session)
                          nil)))
       (should (= (length items) 1))
-      (should (equal (alist-get 'name (car items)) "PATH")))))
+      (should (equal (plist-get (car items) :name) "PATH")))))
 
 (ert-deftest codex-ide-mention-binding-overrides-name-fallback ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -724,7 +723,7 @@ is used as the app-server interface short description."
                             session)
                            nil)))
         (should (= (length items) 1))
-        (should (equal (alist-get 'path (car items))
+        (should (equal (plist-get (car items) :path)
                        "/tmp/same-second/SKILL.md"))))))
 
 (ert-deftest codex-ide-mention-binding-overrides-env-var-filter ()
@@ -753,7 +752,7 @@ is used as the app-server interface short description."
                             session)
                            nil)))
         (should (= (length items) 1))
-        (should (equal (alist-get 'name (car items)) "PATH"))
+        (should (equal (plist-get (car items) :name) "PATH"))
         (should (equal (codex-ide-mention-encode-history prompt)
                        "[$PATH](/tmp/PATH/SKILL.md)"))))))
 
@@ -786,7 +785,7 @@ is used as the app-server interface short description."
                             session)
                            nil)))
         (should (= (length items) 1))
-        (should (equal (alist-get 'name (car items)) "other"))))))
+        (should (equal (plist-get (car items) :name) "other"))))))
 
 (ert-deftest codex-ide-mention-encodes-and-decodes-history-mentions ()
   (let ((prompt "$imagegen now"))

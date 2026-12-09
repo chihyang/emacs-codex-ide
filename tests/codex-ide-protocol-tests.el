@@ -218,6 +218,19 @@
       (codex-ide--remember-thread-model session nil)
       (should-not (codex-ide--session-metadata-get session :model-name)))))
 
+(ert-deftest codex-ide-user-input-items-convert-each-part ()
+  (should (equal (codex-ide--user-input-items
+                  '((:type text :text "hi")
+                    (:type image :path "/a.png")
+                    (:type image :path "/b.png" :detail "high")
+                    (:type skill :name "s" :path "/s/SKILL.md")))
+                 [((type . "text") (text . "hi"))
+                  ((type . "localImage") (path . "/a.png"))
+                  ((type . "localImage") (path . "/b.png") (detail . "high"))
+                  ((type . "skill") (name . "s") (path . "/s/SKILL.md"))]))
+  (should (equal (codex-ide--user-input-items nil) []))
+  (should-error (codex-ide--user-input-items '((:type video)))))
+
 (ert-deftest codex-ide-plugin-location-params-support-local-and-remote ()
   (should
    (equal (codex-ide--plugin-location-params
@@ -624,7 +637,7 @@ ids returned and the page sizes requested."
         (let ((session (make-codex-ide-session :thread-id "t"
                                                :buffer (current-buffer))))
           (codex-ide--unsubscribe-thread session "old")
-          (codex-ide--steer-turn session "t" "u" '(((type . "text"))))
+          (codex-ide--steer-turn session "t" "u" '((:type text :text "hi")))
           (codex-ide--interrupt-turn session "u")
           (codex-ide--read-rate-limits session #'ignore)
           (codex-ide--initialize-app-server session)
@@ -635,7 +648,7 @@ ids returned and the page sizes requested."
                    '("thread/unsubscribe" (threadId . "old"))))
     (should (equal (nth 1 requests)
                    '("turn/steer" (threadId . "t") (expectedTurnId . "u")
-                     (input ((type . "text"))))))
+                     (input . [((type . "text") (text . "hi"))]))))
     (should (equal (nth 2 requests)
                    '("turn/interrupt" (threadId . "t") (turnId . "u"))))
     (should (equal (seq-take (nth 3 requests) 2)

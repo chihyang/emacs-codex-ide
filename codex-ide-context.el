@@ -298,33 +298,34 @@ Return an alist containing either `(buffer . BUFFER)' or `(discarded . t)'."
         (summary . ,codex-ide--discarded-buffer-context-message))))))
 
 (defun codex-ide--local-image-input-item (path &optional detail)
-  "Return a `localImage' input item for PATH.
+  "Return the user input part for the image at PATH.
 
-DETAIL, when non-nil, is forwarded to the app-server image detail field."
-  `((type . "localImage")
-    (path . ,(expand-file-name path))
+DETAIL, when non-nil, is the image detail to ask for.  The part is as
+`codex-ide--user-input-items' describes it."
+  `(:type image
+    :path ,(expand-file-name path)
     ,@(when (and (stringp detail)
                  (not (string-empty-p detail)))
-        `((detail . ,detail)))))
+        `(:detail ,detail))))
 
 (defun codex-ide--local-image-input-items (paths &optional detail)
-  "Return `localImage' input items for PATHS.
+  "Return user input parts for the images at PATHS.
 
-DETAIL, when non-nil, is applied to each image item."
-  (vconcat
-   (mapcar (lambda (path)
-             (codex-ide--local-image-input-item path detail))
-           (seq-filter (lambda (path)
-                         (and (stringp path)
-                              (not (string-empty-p path))))
-                       paths))))
+DETAIL, when non-nil, is applied to each image."
+  (mapcar (lambda (path)
+            (codex-ide--local-image-input-item path detail))
+          (seq-filter (lambda (path)
+                        (and (stringp path)
+                             (not (string-empty-p path))))
+                      paths)))
 
 (cl-defun codex-ide--compose-turn-payload
     (prompt &key local-images image-detail suppress-context)
   "Build prompt payload metadata for PROMPT in the current working directory.
 
 LOCAL-IMAGES is a list of image file paths to include after the text input.
-IMAGE-DETAIL, when non-nil, is forwarded to each `localImage' item.
+IMAGE-DETAIL, when non-nil, is forwarded to each image.  The payload's
+`input' is user input, as `codex-ide--user-input-items' describes it.
 When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
   (let* ((context-payload
           (when (and (not suppress-context)
@@ -349,9 +350,8 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
            session)))
     `((context-summary . ,(alist-get 'summary context-payload))
       (included-session-context . ,(and session-prefix t))
-      (input . ,(vconcat
-                 (vector `((type . "text")
-                           (text . ,full-prompt)))
+      (input . ,(append
+                 (list (list :type 'text :text full-prompt))
                  (codex-ide--local-image-input-items
                   local-images
                   image-detail)
@@ -359,7 +359,7 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
 
 (cl-defun codex-ide--compose-turn-input
     (prompt &key local-images image-detail suppress-context)
-  "Build `turn/start' input items for PROMPT.
+  "Build the user input for PROMPT.
 
 LOCAL-IMAGES and IMAGE-DETAIL are forwarded to
 `codex-ide--compose-turn-payload'."

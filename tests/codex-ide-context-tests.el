@@ -164,11 +164,11 @@
 						 context
 						 codex-ide--active-buffer-contexts)
 					(let ((codex-ide--session session))
-					  (let* ((first-item (aref (codex-ide--compose-turn-input "Explain this") 0))
+					  (let* ((first-item (seq-elt (codex-ide--compose-turn-input "Explain this") 0))
 						 (_ (codex-ide--session-metadata-put session :session-context-sent t))
-						 (second-item (aref (codex-ide--compose-turn-input "Explain again") 0))
-						 (first-text (alist-get 'text first-item))
-						 (second-text (alist-get 'text second-item)))
+						 (second-item (seq-elt (codex-ide--compose-turn-input "Explain again") 0))
+						 (first-text (plist-get first-item :text))
+						 (second-text (plist-get second-item :text)))
 					    (should (string-match-p "Last file/buffer focused in Emacs: .*src/example\\.el"
 								    first-text))
 					    (should-not (string-match-p "\\[Emacs session context\\]" second-text))
@@ -201,11 +201,9 @@
 					    (expect-session (nth 1 case))
 					    (expect-prompt (nth 2 case))
 					    (session (codex-ide--create-process-session))
-					    (text (alist-get
-						   'text
-						   (aref (let ((codex-ide--session session))
+					    (text (plist-get (seq-elt (let ((codex-ide--session session))
 							   (codex-ide--compose-turn-input "Explain this"))
-							 0))))
+							 0) :text)))
 				       (should (eq expect-session
 						   (not (not (string-match-p
 							       "\\[Emacs session context\\]"
@@ -229,13 +227,11 @@
                                                  (file-name-as-directory project-dir))
 				     (codex-ide--track-active-buffer (current-buffer)))
 				   (let* ((session (codex-ide--create-process-session))
-					  (text (alist-get
-						 'text
-						 (aref (let ((codex-ide--session session))
+					  (text (plist-get (seq-elt (let ((codex-ide--session session))
 							 (codex-ide--compose-turn-input
                                                           "Explain this"
                                                           :suppress-context t))
-						       0))))
+						       0) :text)))
 				     (should (equal text "Explain this"))
 				     (should-not (string-match-p
                                                   "\\[Emacs session context\\]"
@@ -261,7 +257,7 @@
 				     (codex-ide--track-active-buffer (current-buffer)))
 				   (with-temp-buffer
 				     (setq default-directory (file-name-as-directory project-dir))
-				     (setq prompt-text (alist-get 'text (aref (codex-ide--compose-turn-input "Explain this") 0))))
+				     (setq prompt-text (plist-get (seq-elt (codex-ide--compose-turn-input "Explain this") 0) :text)))
 				   (should (string-match-p "Selected region start: 2"
 							   prompt-text))
 				   (should (string-match-p "Selected region end: 9"
@@ -279,15 +275,15 @@
                        "Describe this screenshot"
                        :local-images (list image-path)
                        :image-detail "high")))
-             (text-item (aref input 0))
-             (image-item (aref input 1)))
+             (text-item (seq-elt input 0))
+             (image-item (seq-elt input 1)))
         (should (= (length input) 2))
-        (should (equal (alist-get 'type text-item) "text"))
+        (should (equal (plist-get text-item :type) 'text))
         (should (string-match-p "Describe this screenshot"
-                                (alist-get 'text text-item)))
-        (should (equal (alist-get 'type image-item) "localImage"))
-        (should (equal (alist-get 'path image-item) image-path))
-        (should (equal (alist-get 'detail image-item) "high"))))))
+                                (plist-get text-item :text)))
+        (should (equal (plist-get image-item :type) 'image))
+        (should (equal (plist-get image-item :path) image-path))
+        (should (equal (plist-get image-item :detail) "high"))))))
 
 (ert-deftest codex-ide-compose-turn-input-appends-skill-items ()
   (let ((project-dir (codex-ide-test--make-temp-project))
@@ -307,19 +303,19 @@
         (let* ((input (let ((codex-ide--session session))
                         (codex-ide--compose-turn-input
                          "Use $imagegen and $skill-creator")))
-               (text-item (aref input 0))
-               (first-skill (aref input 1))
-               (second-skill (aref input 2)))
+               (text-item (seq-elt input 0))
+               (first-skill (seq-elt input 1))
+               (second-skill (seq-elt input 2)))
           (should (= (length input) 3))
-          (should (equal (alist-get 'type text-item) "text"))
+          (should (equal (plist-get text-item :type) 'text))
           (should (string-match-p "Use \\$imagegen and \\$skill-creator"
-                                  (alist-get 'text text-item)))
-          (should (equal (alist-get 'type first-skill) "skill"))
-          (should (equal (alist-get 'name first-skill) "imagegen"))
-          (should (equal (alist-get 'path first-skill)
+                                  (plist-get text-item :text)))
+          (should (equal (plist-get first-skill :type) 'skill))
+          (should (equal (plist-get first-skill :name) "imagegen"))
+          (should (equal (plist-get first-skill :path)
                          "/tmp/imagegen/SKILL.md"))
-          (should (equal (alist-get 'type second-skill) "skill"))
-          (should (equal (alist-get 'name second-skill) "skill-creator")))))))
+          (should (equal (plist-get second-skill :type) 'skill))
+          (should (equal (plist-get second-skill :name) "skill-creator")))))))
 
 (ert-deftest codex-ide-compose-turn-input-does-not-parse-context-as-skills ()
   (let ((project-dir (codex-ide-test--make-temp-project))
@@ -338,7 +334,7 @@
                        (codex-ide--compose-turn-input "Explain this"))))
           (should (= (length input) 1))
           (should (string-match-p "\\$imagegen is context"
-                                  (alist-get 'text (aref input 0)))))))))
+                                  (plist-get (seq-elt input 0) :text))))))))
 
 (ert-deftest codex-ide-submit-prompt-sends-local-images ()
   (let* ((project-dir (codex-ide-test--make-temp-project))
@@ -628,10 +624,9 @@
 						context
 						codex-ide--active-buffer-contexts)
 				       (let* ((prompt (codex-ide--format-buffer-context context))
-					      (text (alist-get 'text
-							       (aref (let ((codex-ide--session session))
+					      (text (plist-get (seq-elt (let ((codex-ide--session session))
 								       (codex-ide--compose-turn-input prompt))
-								     0))))
+								     0) :text)))
 					 (with-temp-buffer
 					   (insert text)
 					   (goto-char (point-min))

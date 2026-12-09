@@ -3,8 +3,8 @@
 ;;; Commentary:
 
 ;; Commands and small helpers for attaching local image files to the current
-;; Codex prompt.  The regular prompt submit path sends them as app-server
-;; `localImage' input items.  Clipboard images are saved to a temporary file
+;; Codex prompt.  The regular prompt submit path sends them as image parts
+;; of the user input (see `codex-ide--user-input-items').  Clipboard images are saved to a temporary file
 ;; first: on macOS with a Swift helper, elsewhere with Emacs's own clipboard
 ;; access, as `yank-media' uses, or `wl-paste' or `xclip' when Emacs has none.
 ;; An image file copied in a file manager is attached as it is.

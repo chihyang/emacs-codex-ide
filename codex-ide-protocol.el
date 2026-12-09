@@ -37,7 +37,9 @@
 ;;              `codex-ide--start-thread-compaction',
 ;;              `codex-ide--remember-thread-model'
 ;;   Turns      `codex-ide--send-turn-start' (in codex-ide-protocol-turn-config.el),
-;;              `codex-ide--steer-turn', `codex-ide--interrupt-turn'
+;;              `codex-ide--steer-turn', `codex-ide--interrupt-turn';
+;;              the user input they send is codex-ide's own, described by
+;;              `codex-ide--user-input-items'
 ;;   Settings   `codex-ide--config-read', `codex-ide--available-model-names',
 ;;              `codex-ide--reasoning-effort-options',
 ;;              `codex-ide--list-collaboration-modes',
@@ -461,14 +463,37 @@ THREAD is as `codex-ide--read-thread' returns it, or nil."
   (codex-ide--request-sync
    session "thread/unsubscribe" `((threadId . ,thread-id))))
 
+(defun codex-ide--user-input-items (input)
+  "Return Codex's input items for codex-ide's user INPUT.
+INPUT is a list of plists, each one of:
+
+  (:type text :text STRING)
+  (:type image :path FILE [:detail DETAIL]), FILE an absolute file name
+  (:type skill :name NAME :path FILE), FILE the skill's SKILL.md"
+  (vconcat
+   (mapcar
+    (lambda (part)
+      (pcase (plist-get part :type)
+        ('text `((type . "text") (text . ,(plist-get part :text))))
+        ('image `((type . "localImage")
+                  (path . ,(plist-get part :path))
+                  ,@(when-let* ((detail (plist-get part :detail)))
+                      `((detail . ,detail)))))
+        ('skill `((type . "skill")
+                  (name . ,(plist-get part :name))
+                  (path . ,(plist-get part :path))))
+        (type (error "Unknown user input type: %S" type))))
+    input)))
+
 (defun codex-ide--steer-turn (session thread-id turn-id input)
-  "Add INPUT to the running turn TURN-ID of THREAD-ID in SESSION."
+  "Add user INPUT to the running turn TURN-ID of THREAD-ID in SESSION.
+INPUT is as `codex-ide--user-input-items' describes it."
   (codex-ide--request-sync
    session
    "turn/steer"
    `((threadId . ,thread-id)
      (expectedTurnId . ,turn-id)
-     (input . ,input))))
+     (input . ,(codex-ide--user-input-items input)))))
 
 (defun codex-ide--interrupt-turn (session turn-id)
   "Interrupt the running turn TURN-ID of SESSION's thread."
