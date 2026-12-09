@@ -137,7 +137,8 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
                  (codex-ide-log-message
                   session
                   "Skill completion cache refresh failed: %s"
-                  (codex-ide--request-error-message error)))
+                  (or (codex-ide--request-error-message error)
+                      (format "%S" error))))
              (codex-ide-mention--store-skill-cache session result))))))))
 
 (defun codex-ide-mention-invalidate-skill-cache (&optional session)

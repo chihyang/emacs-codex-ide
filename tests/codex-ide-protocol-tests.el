@@ -106,7 +106,7 @@
                  (setq request (list request-session method params))
                  '((marketplaces . [])))))
       (should (equal (codex-ide--list-plugins session t)
-                     '((marketplaces . []))))
+                     '(:plugins nil :errors nil)))
       (should (equal request
                      `(,session "plugin/list"
                                 ((cwds . ["/tmp/project/"])
@@ -120,14 +120,25 @@
                  (setq request
                        (list request-session method params callback))
                  42)))
-      (let ((callback #'ignore))
+      (let* (received
+             (callback (lambda (result error)
+                         (setq received (list result error)))))
         (should (= (codex-ide--list-plugins-async session t callback) 42))
         (should (eq (nth 0 request) session))
         (should (equal (nth 1 request) "plugin/list"))
         (should (equal (nth 2 request)
                        '((cwds . ["/tmp/project/"])
                          (forceRefetch . t))))
-        (should (eq (nth 3 request) callback))))))
+        ;; The callback receives the listing converted, or the error alone.
+        (funcall (nth 3 request)
+                 '((marketplaces . [((name . "m")
+                                     (plugins . [((name . "p"))]))]))
+                 nil)
+        (should (equal (plist-get (car (plist-get (car received) :plugins))
+                                  :name)
+                       "p"))
+        (funcall (nth 3 request) nil '((message . "failed")))
+        (should (equal received '(nil ((message . "failed")))))))))
 
 (ert-deftest codex-ide-plugin-installed-request-sends-official-params ()
   (let ((session (make-codex-ide-session :directory "/tmp/project/"))
@@ -165,14 +176,14 @@
 (ert-deftest codex-ide-plugin-location-params-support-local-and-remote ()
   (should
    (equal (codex-ide--plugin-location-params
-           '((name . "local-plugin"))
-           '((name . "local-market") (path . "/tmp/marketplace.json")))
+           '(:name "local-plugin")
+           '(:name "local-market" :path "/tmp/marketplace.json"))
           '((pluginName . "local-plugin")
             (marketplacePath . "/tmp/marketplace.json"))))
   (should
    (equal (codex-ide--plugin-location-params
-           '((name . "remote-plugin") (remotePluginId . "remote-id"))
-           '((name . "remote-market")))
+           '(:name "remote-plugin" :remote-id "remote-id")
+           '(:name "remote-market"))
           '((pluginName . "remote-id")
             (remoteMarketplaceName . "remote-market")))))
 
@@ -183,11 +194,11 @@
                  (push (list session method params) requests)
                  '((status . "ok")))))
       (codex-ide--read-plugin
-       'session '((name . "example"))
-       '((name . "market") (path . "/tmp/marketplace.json")))
+       'session '(:name "example")
+       '(:name "market" :path "/tmp/marketplace.json"))
       (codex-ide--install-plugin
-       'session '((name . "example") (remotePluginId . "remote-example"))
-       '((name . "remote-market")))
+       'session '(:name "example" :remote-id "remote-example")
+       '(:name "remote-market"))
       (codex-ide--uninstall-plugin 'session "example@market")
       (codex-ide--set-plugin-enabled 'session "example@market" nil))
     (should
@@ -213,11 +224,11 @@
                  (push callback callbacks)
                  (length requests))))
       (codex-ide--read-plugin-async
-       'session '((name . "example"))
-       '((name . "market") (path . "/tmp/marketplace.json")) #'ignore)
+       'session '(:name "example")
+       '(:name "market" :path "/tmp/marketplace.json") #'ignore)
       (codex-ide--install-plugin-async
-       'session '((name . "remote") (remotePluginId . "remote-id"))
-       '((name . "remote-market")) #'ignore)
+       'session '(:name "remote" :remote-id "remote-id")
+       '(:name "remote-market") #'ignore)
       (codex-ide--uninstall-plugin-async 'session "example@market" #'ignore)
       (codex-ide--set-plugin-enabled-async
        'session "example@market" t #'ignore))

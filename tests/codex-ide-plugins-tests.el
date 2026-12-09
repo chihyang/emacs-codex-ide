@@ -10,9 +10,8 @@
 (require 'codex-ide-test-fixtures)
 (require 'codex-ide-plugins)
 
-(defun codex-ide-plugins-test--plugin
-    (name id installed enabled &optional marketplace)
-  "Return a test plugin NAME with ID, INSTALLED, ENABLED, and MARKETPLACE."
+(defun codex-ide-plugins-test--raw-plugin (name id installed enabled)
+  "Return Codex's plugin NAME with ID, INSTALLED, and ENABLED."
   (copy-tree
    `((name . ,name)
      (id . ,id)
@@ -22,9 +21,15 @@
      (installPolicy . "AVAILABLE")
      (version . "1.2.3")
      (interface . ((displayName . ,(capitalize name))
-                   (shortDescription . ,(format "%s description" name))))
-     (codex-ide-marketplace . ,(or marketplace
-                                   '((name . "test-market")))))))
+                   (shortDescription . ,(format "%s description" name)))))))
+
+(defun codex-ide-plugins-test--plugin
+    (name id installed enabled &optional marketplace)
+  "Return a test plugin NAME with ID, INSTALLED, ENABLED, and MARKETPLACE.
+The plugin is converted as listings convert it; MARKETPLACE is Codex's."
+  (codex-ide-protocol-payloads-plugin
+   (codex-ide-plugins-test--raw-plugin name id installed enabled)
+   (or marketplace '((name . "test-market")))))
 
 (defmacro codex-ide-plugins-test--with-list (plugins &rest body)
   "Create a rendered plugin list containing PLUGINS, then run BODY."
@@ -57,28 +62,33 @@
             (marketplaceLoadErrors
              . (((marketplacePath . "/tmp/broken.json")
                  (message . "Broken marketplace"))))))
-         (normalized (codex-ide-plugins--normalize-response response))
+         (normalized (codex-ide-protocol-payloads-plugins response))
          (plugin (car (plist-get normalized :plugins))))
-    (should (equal (alist-get 'name plugin) "alpha"))
-    (should (equal (alist-get 'name (codex-ide-plugins--marketplace plugin))
-                   "local"))
-    (should-not (assq 'plugins (codex-ide-plugins--marketplace plugin)))
+    (should (equal (plist-get plugin :name) "alpha"))
+    (should (equal (codex-ide-plugins--marketplace plugin)
+                   '(:name "local" :path "/tmp/marketplace.json"
+                     :display-name "local")))
+    (should (equal (plist-get (car (plist-get normalized :errors)) :path)
+                   "/tmp/broken.json"))
     (should (= (length (plist-get normalized :errors)) 1))))
 
 (ert-deftest codex-ide-plugins-classifies-states ()
-  (let ((available (codex-ide-plugins-test--plugin
+  (let ((available (codex-ide-plugins-test--raw-plugin
                     "available" "available@test" nil nil))
-        (enabled (codex-ide-plugins-test--plugin
+        (enabled (codex-ide-plugins-test--raw-plugin
                   "enabled" "enabled@test" t t))
-        (disabled (codex-ide-plugins-test--plugin
+        (disabled (codex-ide-plugins-test--raw-plugin
                    "disabled" "disabled@test" t nil))
-        (admin-disabled (codex-ide-plugins-test--plugin
+        (admin-disabled (codex-ide-plugins-test--raw-plugin
                          "admin" "admin@test" nil nil))
-        (policy-disabled (codex-ide-plugins-test--plugin
+        (policy-disabled (codex-ide-plugins-test--raw-plugin
                           "policy" "policy@test" nil nil)))
     (setf (alist-get 'availability admin-disabled) "DISABLED_BY_ADMIN")
     (setf (alist-get 'installPolicy policy-disabled) "NOT_AVAILABLE")
-    (should (equal (mapcar #'codex-ide-plugins--available-p
+    (should (equal (mapcar (lambda (plugin)
+                             (and (codex-ide-plugins--available-p
+                                   (codex-ide-protocol-payloads-plugin plugin))
+                                  t))
                            (list available enabled disabled
                                  admin-disabled policy-disabled))
                    '(t t t nil nil)))))
@@ -134,10 +144,8 @@
      ,@body))
 
 (defun codex-ide-plugins-test--response (&rest plugins)
-  "Return a plugin/list-shaped response containing PLUGINS."
-  `((marketplaces
-     . (((name . "test-market")
-         (plugins . ,plugins))))))
+  "Return a plugin listing containing PLUGINS, as listings are converted."
+  (list :plugins plugins :errors nil))
 
 (defmacro codex-ide-plugins-test--capturing-requests (&rest body)
   "Run BODY while capturing the `plugin/list' request.
@@ -209,7 +217,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
   (codex-ide-plugins-test--with-empty-list
     (codex-ide-plugins-test--capturing-requests
       (codex-ide-plugins--start-load)
-      (funcall list-callback '((marketplaces)) nil)
+      (funcall list-callback (codex-ide-plugins-test--response) nil)
       (should codex-ide-plugins--loaded-p)
       (should-not codex-ide-plugins--loading-p)
       (should-not codex-ide-plugins--entries-cache)
@@ -269,11 +277,9 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
   (let ((plain (codex-ide-plugins-test--plugin "plain" "plain@test" nil nil))
         (wide (codex-ide-plugins-test--plugin "wide" "wide@test" nil nil))
         (long (codex-ide-plugins-test--plugin "long" "long@test" t t)))
-    (setf (alist-get 'displayName (alist-get 'interface plain))
-          (string-to-multibyte "Plain"))
-    (setf (alist-get 'displayName (alist-get 'interface wide)) "插件名称")
-    (setf (alist-get 'displayName (alist-get 'interface long))
-          (make-string 40 ?n))
+    (plist-put plain :display-name (string-to-multibyte "Plain"))
+    (plist-put wide :display-name "插件名称")
+    (plist-put long :display-name (make-string 40 ?n))
     (codex-ide-plugins-test--with-list (list plain wide long)
       (should (eq tabulated-list-printer #'codex-ide-plugins--print-entry))
       (cl-flet ((version-column (id)
@@ -342,8 +348,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (should (string-match-p "alpha description" (buffer-string)))
         (should (string-match-p "Loading skills" (buffer-string))))
       (funcall callback
-               `((plugin . ((summary . ,plugin)
-                            (description . "Full detail"))))
+               (list :summary plugin :description "Full detail")
                nil)
       (with-current-buffer detail-buffer
         (should (string-match-p "Alpha" (buffer-string)))
@@ -353,10 +358,10 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
 
 (ert-deftest codex-ide-plugins-detail-shows-readable-source-and-marketplace ()
   (let ((plugin (codex-ide-plugins-test--plugin "alpha" "alpha@test" nil nil)))
-    (setf (alist-get 'source plugin) '((type . "local") (path . "/tmp/alpha")))
+    (plist-put plugin :source-label "local /tmp/alpha")
     (with-temp-buffer
       (codex-ide-plugins--insert-detail
-       plugin '((marketplaceName . "raw-market-name")))
+       plugin '(:marketplace-name "raw-market-name"))
       (should (string-match-p "^Source: local /tmp/alpha$" (buffer-string)))
       ;; The catalog's marketplace display name wins over the raw name.
       (should (string-match-p "^Marketplace: test-market$" (buffer-string))))))
@@ -376,7 +381,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (disabled (codex-ide-plugins-test--plugin "d" "d@test" t nil))
         (enabled (codex-ide-plugins-test--plugin "e" "e@test" t t))
         (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil)))
-    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (plist-put blocked :available nil)
     (cl-flet ((render (plugin)
                 (with-temp-buffer
                   (codex-ide-plugins--insert-detail plugin nil)
@@ -404,7 +409,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         actions detail-buffer)
     (cl-letf (((symbol-function 'codex-ide--read-plugin-async)
                (lambda (_session _plugin _marketplace callback)
-                 (funcall callback `((plugin . ((skills . (((name . "s1")))))))
+                 (funcall callback (list :skills '("s1"))
                           nil)))
               ((symbol-function 'pop-to-buffer)
                (lambda (buffer &rest _) (setq detail-buffer buffer)))
@@ -413,7 +418,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                (lambda (session) (cons session "/tmp/project/")))
               ((symbol-function 'codex-ide-plugins--perform-action-async)
                (lambda (session kind plugin callback)
-                 (push (list session kind (alist-get 'id plugin)) actions)
+                 (push (list session kind (plist-get plugin :id)) actions)
                  (funcall callback '((status . "ok")) nil)))
               ((symbol-function 'codex-ide-plugins--refresh-completion-caches)
                #'ignore)
@@ -534,7 +539,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
   (let ((plugins (cl-loop for name in '("a" "b" "c" "d" "e")
                           collect (codex-ide-plugins-test--plugin
                                    name (concat name "@test") nil nil))))
-    (setf (alist-get 'installPolicy (nth 0 plugins)) "NOT_AVAILABLE")
+    (plist-put (nth 0 plugins) :available nil)
     (codex-ide-plugins-test--with-list plugins
       (dolist (command '(codex-ide-plugins-mark-install
                          codex-ide-plugins-mark-remove
@@ -564,9 +569,8 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                 "alpha" "alpha@test" nil nil))
         (beta (codex-ide-plugins-test--plugin
                "beta" "beta@test" nil nil)))
-    (setf (alist-get 'shortDescription
-                     (codex-ide-plugins--interface beta))
-          "A uniquely matching complete description")
+    (plist-put beta :short-description
+               "A uniquely matching complete description")
     (codex-ide-plugins-test--with-list (list alpha beta)
       (codex-ide-plugins--mark-by-column
        'description "Description" "uniquely matching")
@@ -586,7 +590,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (codex-ide-plugins-install))
       (should (= (length captured) 1))
       (should (eq (caar captured) 'install))
-      (should (equal (alist-get 'name (nth 2 (car captured))) "alpha")))))
+      (should (equal (plist-get (nth 2 (car captured)) :name) "alpha")))))
 
 (defun codex-ide-plugins-test--row (id)
   "Return the text of the row for ID in the current plugin list."
@@ -612,7 +616,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                  (lambda () 'session))
                 ((symbol-function 'codex-ide-plugins--perform-action-async)
                  (lambda (session kind plugin callback)
-                   (push (list session kind (alist-get 'id plugin)) actions)
+                   (push (list session kind (plist-get plugin :id)) actions)
                    (funcall callback '((status . "ok")) nil)))
                 ((symbol-function
                   'codex-ide-plugins--refresh-completion-caches)
@@ -740,7 +744,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (enabled (codex-ide-plugins-test--plugin "e" "e@test" t t))
         (disabled (codex-ide-plugins-test--plugin "d" "d@test" t nil))
         (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil)))
-    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (plist-put blocked :available nil)
     (should (equal (mapcar
                     (lambda (kind)
                       (mapcar (lambda (plugin)
@@ -805,7 +809,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
             ;; Another project's catalog may differ, so it is fetched.
             (codex-ide-plugins--fetch-plugins 'install 'session "/tmp/other/")
             (should (eq requested 'list))
-            (should (equal (mapcar (lambda (plugin) (alist-get 'id plugin))
+            (should (equal (mapcar (lambda (plugin) (plist-get plugin :id))
                                    (codex-ide-plugins--fetch-plugins
                                     'remove 'session "/tmp/project/"))
                            '("i@test")))
@@ -822,7 +826,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                    (lambda (&rest _) (list plugin)))
                   ((symbol-function 'codex-ide-plugins--perform-action-async)
                    (lambda (session kind plugin callback)
-                     (push (list session kind (alist-get 'id plugin)) actions)
+                     (push (list session kind (plist-get plugin :id)) actions)
                      (funcall callback '((status . "ok")) nil)))
                   ((symbol-function
                     'codex-ide-plugins--refresh-completion-caches)
@@ -866,7 +870,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
         (installed (codex-ide-plugins-test--plugin "i" "i@test" t nil))
         (blocked (codex-ide-plugins-test--plugin "b" "b@test" nil nil))
         offered described)
-    (setf (alist-get 'availability blocked) "DISABLED_BY_ADMIN")
+    (plist-put blocked :available nil)
     (cl-letf (((symbol-function 'codex-ide-plugins--command-session)
                (lambda (_) (cons 'session "/tmp/project/")))
               ((symbol-function 'codex-ide-plugins--fetch-plugins)
@@ -879,7 +883,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                  "I"))
               ((symbol-function 'codex-ide-plugins--show-detail)
                (lambda (kind plugin session)
-                 (setq described (list kind (alist-get 'id plugin) session)))))
+                 (setq described (list kind (plist-get plugin :id) session)))))
       (call-interactively #'codex-ide-describe-plugin)
       (should (equal offered '("A" "I")))
       (should (equal described '(plugin "i@test" session)))
@@ -915,7 +919,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
   (let ((remote (codex-ide-plugins-test--plugin "r" "r@remote" t t))
         (local (codex-ide-plugins-test--plugin "l" "l@local" t t))
         ids)
-    (setf (alist-get 'remotePluginId remote) "plugins~Plugin_abc")
+    (plist-put remote :remote-id "plugins~Plugin_abc")
     (cl-letf (((symbol-function 'codex-ide--uninstall-plugin-async)
                (lambda (_session id callback)
                  (push id ids)
@@ -974,7 +978,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (should (equal (mapcar #'car (funcall tabulated-list-entries))
                      '("beta@test")))
       ;; Installing beta in place updates the rows filters re-filter.
-      (setf (alist-get 'installed beta) t)
+      (plist-put beta :installed t)
       (codex-ide-plugins--update-rows (list beta))
       (codex-ide-session-list-clear-filters)
       (cl-letf (((symbol-function 'read-regexp) (lambda (&rest _) "no")))

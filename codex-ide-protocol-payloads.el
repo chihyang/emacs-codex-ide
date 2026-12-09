@@ -22,8 +22,23 @@
 ;;               :transport :command :url).
 ;;   ERROR:      (:name :path :message :cwd :raw), :raw being Codex's
 ;;               error with the cwd added, for showing as raw data.
+;; Plugins:      (:plugins PLUGINS :errors ERRORS), from a plugin listing.
+;;   PLUGIN:     (:id :name :display-name :short-description
+;;               :long-description :description :version :local-version
+;;               :installed :enabled :available :remote-id :source-label
+;;               :category :developer :website :marketplace), :available
+;;               being nil when an admin or install policy forbids it,
+;;               :marketplace being (:name :path :display-name).
+;;   ERROR:      (:path :message :text), :text being the message, or the
+;;               error printed when it has none.
+;; Plugin detail: (:summary PLUGIN :marketplace-name :description :skills
+;;               :apps :mcp-servers :hooks), the last four being lists of
+;;               display strings.
 
 ;;; Code:
+
+(require 'seq)
+(require 'subr-x)
 
 (defun codex-ide-protocol-payloads-token-usage (token-usage)
   "Convert Codex's TOKEN-USAGE, or return nil when there is none."
@@ -115,6 +130,105 @@ Skills without a name are left out."
           (push (codex-ide-protocol-payloads--skill-error error cwd)
                 errors))))
     (list :skills (nreverse skills) :errors (nreverse errors))))
+
+(defun codex-ide-protocol-payloads--true-p (value)
+  "Return non-nil when JSON VALUE represents true."
+  (not (memq value '(nil :json-false))))
+
+(defun codex-ide-protocol-payloads--source-label (source)
+  "Return a readable label for a plugin SOURCE object, such as \"remote\".
+Fields other than the source type, such as a path or URL, follow it."
+  (if (and (listp source) (alist-get 'type source))
+      (string-join
+       (mapcar (lambda (field) (format "%s" (cdr field)))
+               (cons (assq 'type source)
+                     (seq-remove (lambda (field) (eq (car field) 'type))
+                                 source)))
+       " ")
+    source))
+
+(defun codex-ide-protocol-payloads--marketplace (marketplace)
+  "Convert Codex's plugin MARKETPLACE metadata."
+  (let ((interface (alist-get 'interface marketplace)))
+    (list :name (alist-get 'name marketplace)
+          :path (alist-get 'path marketplace)
+          :display-name (or (and (listp interface)
+                                 (alist-get 'displayName interface))
+                            (alist-get 'name marketplace)
+                            ""))))
+
+(defun codex-ide-protocol-payloads-plugin (plugin &optional marketplace)
+  "Convert Codex's PLUGIN, listed in Codex's MARKETPLACE when known."
+  (let ((interface (let ((value (alist-get 'interface plugin)))
+                     (and (listp value) value))))
+    (list :id (alist-get 'id plugin)
+          :name (alist-get 'name plugin)
+          :display-name (alist-get 'displayName interface)
+          :short-description (alist-get 'shortDescription interface)
+          :long-description (alist-get 'longDescription interface)
+          :description (alist-get 'description plugin)
+          :version (alist-get 'version plugin)
+          :local-version (alist-get 'localVersion plugin)
+          :installed (codex-ide-protocol-payloads--true-p
+                      (alist-get 'installed plugin))
+          :enabled (codex-ide-protocol-payloads--true-p
+                    (alist-get 'enabled plugin))
+          :available (and (not (equal (alist-get 'availability plugin)
+                                      "DISABLED_BY_ADMIN"))
+                          (not (equal (alist-get 'installPolicy plugin)
+                                      "NOT_AVAILABLE")))
+          :remote-id (alist-get 'remotePluginId plugin)
+          :source-label (codex-ide-protocol-payloads--source-label
+                         (alist-get 'source plugin))
+          :category (alist-get 'category interface)
+          :developer (alist-get 'developerName interface)
+          :website (alist-get 'websiteUrl interface)
+          :marketplace (and marketplace
+                            (codex-ide-protocol-payloads--marketplace
+                             (assq-delete-all 'plugins
+                                              (copy-tree marketplace)))))))
+
+(defun codex-ide-protocol-payloads-plugins (response)
+  "Convert Codex's plugin listing RESPONSE."
+  (let (plugins errors)
+    (dolist (marketplace (codex-ide-protocol-payloads--list
+                          (alist-get 'marketplaces response)))
+      (dolist (plugin (codex-ide-protocol-payloads--list
+                       (alist-get 'plugins marketplace)))
+        (push (codex-ide-protocol-payloads-plugin plugin marketplace)
+              plugins)))
+    (dolist (error (codex-ide-protocol-payloads--list
+                    (alist-get 'marketplaceLoadErrors response)))
+      (push (list :path (alist-get 'marketplacePath error)
+                  :message (alist-get 'message error)
+                  :text (or (alist-get 'message error) (format "%S" error)))
+            errors))
+    (list :plugins (nreverse plugins) :errors (nreverse errors))))
+
+(defun codex-ide-protocol-payloads--names (values key)
+  "Return display strings for VALUES, naming structured ones by KEY."
+  (mapcar (lambda (item)
+            (format "%s" (if (listp item)
+                             (or (alist-get key item) item)
+                           item)))
+          (codex-ide-protocol-payloads--list values)))
+
+(defun codex-ide-protocol-payloads-plugin-detail (response)
+  "Convert Codex's plugin detail RESPONSE, or return nil without one."
+  (when-let* ((detail (and response
+                           (or (alist-get 'plugin response) response))))
+    (list :summary (when-let* ((summary (alist-get 'summary detail)))
+                     (codex-ide-protocol-payloads-plugin summary))
+          :marketplace-name (alist-get 'marketplaceName detail)
+          :description (alist-get 'description detail)
+          :skills (codex-ide-protocol-payloads--names
+                   (alist-get 'skills detail) 'name)
+          :apps (codex-ide-protocol-payloads--names
+                 (alist-get 'apps detail) 'name)
+          :mcp-servers (codex-ide-protocol-payloads--names
+                        (alist-get 'mcpServers detail) 'name)
+          :hooks (codex-ide-protocol-payloads--names
+                  (alist-get 'hooks detail) 'key))))
 
 (provide 'codex-ide-protocol-payloads)
 

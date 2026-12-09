@@ -133,28 +133,17 @@
   (setq-local revert-buffer-function #'codex-ide-plugins-detail--revert)
   (codex-ide-disable-line-numbers))
 
-(defun codex-ide-plugins--as-list (value)
-  "Return VALUE as a list."
-  (cond ((vectorp value) (append value nil))
-        ((proper-list-p value) value)
-        (t nil)))
-
-(defun codex-ide-plugins--true-p (value)
-  "Return non-nil when JSON VALUE represents true."
-  (not (memq value '(nil :json-false))))
-
 (defun codex-ide-plugins--installed-p (plugin)
   "Return non-nil when PLUGIN is installed."
-  (codex-ide-plugins--true-p (alist-get 'installed plugin)))
+  (plist-get plugin :installed))
 
 (defun codex-ide-plugins--enabled-p (plugin)
   "Return non-nil when PLUGIN is enabled."
-  (codex-ide-plugins--true-p (alist-get 'enabled plugin)))
+  (plist-get plugin :enabled))
 
 (defun codex-ide-plugins--available-p (plugin)
   "Return non-nil when PLUGIN may be installed and used."
-  (and (not (equal (alist-get 'availability plugin) "DISABLED_BY_ADMIN"))
-       (not (equal (alist-get 'installPolicy plugin) "NOT_AVAILABLE"))))
+  (plist-get plugin :available))
 
 (defconst codex-ide-plugins--operation-labels
   '((install "install" "Installing" "Installed")
@@ -195,57 +184,33 @@ these rules."
   "Return the Available column label for PLUGIN."
   (if (codex-ide-plugins--available-p plugin) "Yes" "No"))
 
-(defun codex-ide-plugins--interface (plugin)
-  "Return PLUGIN's interface metadata when it is an alist."
-  (let ((interface (alist-get 'interface plugin)))
-    (and (listp interface) interface)))
-
 (defun codex-ide-plugins--display-name (plugin)
   "Return PLUGIN's preferred display name."
-  (or (alist-get 'displayName (codex-ide-plugins--interface plugin))
-      (alist-get 'name plugin) "Unnamed plugin"))
+  (or (plist-get plugin :display-name)
+      (plist-get plugin :name) "Unnamed plugin"))
 
 (defun codex-ide-plugins--description (plugin)
   "Return PLUGIN's preferred short description."
-  (or (alist-get 'shortDescription (codex-ide-plugins--interface plugin))
-      (alist-get 'longDescription (codex-ide-plugins--interface plugin))
-      (alist-get 'description plugin) ""))
+  (or (plist-get plugin :short-description)
+      (plist-get plugin :long-description)
+      (plist-get plugin :description) ""))
 
 (defun codex-ide-plugins--version (plugin)
   "Return PLUGIN's best available version."
-  (or (alist-get 'localVersion plugin) (alist-get 'version plugin) ""))
+  (or (plist-get plugin :local-version) (plist-get plugin :version) ""))
 
 (defun codex-ide-plugins--marketplace (plugin)
-  "Return marketplace metadata attached to PLUGIN."
-  (alist-get 'codex-ide-marketplace plugin))
+  "Return the marketplace PLUGIN was listed in."
+  (plist-get plugin :marketplace))
 
 (defun codex-ide-plugins--marketplace-name (plugin)
   "Return PLUGIN's marketplace display name."
-  (let* ((marketplace (codex-ide-plugins--marketplace plugin))
-         (interface (and marketplace (alist-get 'interface marketplace))))
-    (or (and (listp interface) (alist-get 'displayName interface))
-        (and marketplace (alist-get 'name marketplace)) "")))
-
-(defun codex-ide-plugins--normalize-response (response)
-  "Flatten plugin/list RESPONSE into plugins and marketplace errors."
-  (let (plugins errors)
-    (dolist (marketplace
-             (codex-ide-plugins--as-list (alist-get 'marketplaces response)))
-      (let ((metadata (assq-delete-all 'plugins (copy-tree marketplace))))
-        (dolist (plugin
-                 (codex-ide-plugins--as-list (alist-get 'plugins marketplace)))
-          (push (cons (cons 'codex-ide-marketplace metadata) plugin)
-                plugins))))
-    (dolist (error
-             (codex-ide-plugins--as-list
-              (alist-get 'marketplaceLoadErrors response)))
-      (push error errors))
-    (list :plugins (nreverse plugins) :errors (nreverse errors))))
+  (or (plist-get (codex-ide-plugins--marketplace plugin) :display-name) ""))
 
 (defun codex-ide-plugins--plugin-id (plugin index)
   "Return PLUGIN's stable id, using INDEX as a final fallback."
-  (or (alist-get 'id plugin)
-      (list (alist-get 'name plugin)
+  (or (plist-get plugin :id)
+      (list (plist-get plugin :name)
             (codex-ide-plugins--marketplace-name plugin) index)))
 
 (defun codex-ide-plugins--plugin-entry (plugin index)
@@ -278,7 +243,7 @@ these rules."
 
 (defun codex-ide-plugins--error-entry (error index)
   "Return a tabulated entry for marketplace ERROR at INDEX."
-  (let ((id (list 'error (alist-get 'marketplacePath error) index)))
+  (let ((id (list 'error (plist-get error :path) index)))
     (puthash id (cons 'error error) codex-ide-plugins--items-by-id)
     (list id
           (vector
@@ -288,10 +253,10 @@ these rules."
            (codex-ide-session-list-cell "Error" 'error)
            "" ""
            (codex-ide-session-list-cell
-            (or (alist-get 'marketplacePath error) "")
+            (or (plist-get error :path) "")
             'codex-ide-session-list-secondary-face)
            (codex-ide-session-list-cell
-            (or (alist-get 'message error) (format "%S" error))
+            (plist-get error :text)
             'codex-ide-session-list-secondary-face)))))
 
 (defun codex-ide-plugins--session-directory (session)
@@ -412,7 +377,7 @@ padded with a display space aligned to the next column, as
 
 (defun codex-ide-plugins--error-message (error)
   "Return a user-facing message for app-server ERROR."
-  (or (and (listp error) (alist-get 'message error))
+  (or (codex-ide--request-error-message error)
       (and (symbolp (car-safe error)) (error-message-string error))
       (and error (format "%S" error))
       "Unknown app-server error"))
@@ -483,11 +448,11 @@ RESULT and ERROR come from `plugin/list'."
                     (codex-ide-plugins--error-message error))
               (message "Codex plugin catalog failed: %s"
                        codex-ide-plugins--load-error))
-          (let ((normalized (codex-ide-plugins--normalize-response result)))
+          (progn
             (codex-ide-plugins--reset-items)
             (codex-ide-plugins--append-results
-             (plist-get normalized :plugins)
-             (plist-get normalized :errors))
+             (plist-get result :plugins)
+             (plist-get result :errors))
             (codex-ide-plugins--sort-cache-by-name)
             (setq codex-ide-plugins--loaded-p t)
             (let ((count (codex-ide-plugins--plugin-count)))
@@ -547,15 +512,12 @@ replaces it."
               (format "%s" value))
             "\n")))
 
-(defun codex-ide-plugins--insert-names (label values name-key)
-  "Insert LABEL section for VALUES, using NAME-KEY for structured entries."
-  (let ((items (codex-ide-plugins--as-list values)))
-    (when items
-      (insert "\n" (propertize (concat label "\n") 'face 'bold))
-      (dolist (item items)
-        (insert "- " (format "%s" (if (listp item)
-                                      (or (alist-get name-key item) item)
-                                    item)) "\n")))))
+(defun codex-ide-plugins--insert-names (label names)
+  "Insert LABEL section listing NAMES, when there are any."
+  (when names
+    (insert "\n" (propertize (concat label "\n") 'face 'bold))
+    (dolist (name names)
+      (insert "- " name "\n"))))
 
 (defun codex-ide-plugins--make-button (text kind plugin)
   "Insert a button labeled TEXT that performs operation KIND on PLUGIN.
@@ -595,24 +557,12 @@ The detail view is refreshed once the operation succeeds."
       (codex-ide-plugins--run-command
        kind plugin codex-ide-plugins-detail--session))))
 
-(defun codex-ide-plugins--source-label (source)
-  "Return a readable label for a plugin SOURCE object, such as \"remote\".
-Fields other than the source type, such as a path or URL, follow it."
-  (if (and (listp source) (alist-get 'type source))
-      (string-join
-       (mapcar (lambda (field) (format "%s" (cdr field)))
-               (cons (assq 'type source)
-                     (seq-remove (lambda (field) (eq (car field) 'type))
-                                 source)))
-       " ")
-    source))
-
 (defun codex-ide-plugins--insert-detail (item detail)
-  "Insert the description of plugin ITEM, using `plugin/read' DETAIL if any.
+  "Insert the description of plugin ITEM, using its DETAIL if read.
 ITEM is the plugin's catalog record, which is enough for everything except
-the plugin's skills, apps, MCP servers, and hooks."
-  (let* ((summary (or (alist-get 'summary detail) item))
-         (interface (codex-ide-plugins--interface summary)))
+the plugin's skills, apps, MCP servers, and hooks.  DETAIL is as
+`codex-ide-protocol-payloads-plugin-detail' returns it."
+  (let ((summary (or (plist-get detail :summary) item)))
     (insert (propertize (codex-ide-plugins--display-name summary)
                         'face '(:height 1.25 :weight bold)) "\n\n")
     (codex-ide-plugins--insert-status
@@ -623,34 +573,32 @@ the plugin's skills, apps, MCP servers, and hooks."
      item '(enable disable))
     (codex-ide-plugins--insert-status
      "Available" (codex-ide-plugins--available-label item))
-    (codex-ide-plugins--insert-field "ID" (alist-get 'id summary))
-    (codex-ide-plugins--insert-field "Name" (alist-get 'name summary))
+    (codex-ide-plugins--insert-field "ID" (plist-get summary :id))
+    (codex-ide-plugins--insert-field "Name" (plist-get summary :name))
     (codex-ide-plugins--insert-field
      "Marketplace" (let ((name (codex-ide-plugins--marketplace-name item)))
                      (if (string-empty-p name)
-                         (alist-get 'marketplaceName detail)
+                         (plist-get detail :marketplace-name)
                        name)))
     (codex-ide-plugins--insert-field
-     "Description" (or (alist-get 'description detail)
-                       (alist-get 'longDescription interface)
+     "Description" (or (plist-get detail :description)
+                       (plist-get summary :long-description)
                        (codex-ide-plugins--description summary)))
-    (codex-ide-plugins--insert-field "Version" (alist-get 'version summary))
+    (codex-ide-plugins--insert-field "Version" (plist-get summary :version))
     (codex-ide-plugins--insert-field
-     "Installed version" (alist-get 'localVersion summary))
+     "Installed version" (plist-get summary :local-version))
     (codex-ide-plugins--insert-field
-     "Source" (codex-ide-plugins--source-label (alist-get 'source summary)))
+     "Source" (plist-get summary :source-label))
+    (codex-ide-plugins--insert-field "Category" (plist-get summary :category))
     (codex-ide-plugins--insert-field
-     "Category" (alist-get 'category interface))
-    (codex-ide-plugins--insert-field
-     "Developer" (alist-get 'developerName interface))
-    (codex-ide-plugins--insert-field
-     "Website" (alist-get 'websiteUrl interface))
+     "Developer" (plist-get summary :developer))
+    (codex-ide-plugins--insert-field "Website" (plist-get summary :website))
     (when detail
-      (codex-ide-plugins--insert-names "Skills" (alist-get 'skills detail) 'name)
-      (codex-ide-plugins--insert-names "Apps" (alist-get 'apps detail) 'name)
+      (codex-ide-plugins--insert-names "Skills" (plist-get detail :skills))
+      (codex-ide-plugins--insert-names "Apps" (plist-get detail :apps))
       (codex-ide-plugins--insert-names
-       "MCP servers" (alist-get 'mcpServers detail) 'name)
-      (codex-ide-plugins--insert-names "Hooks" (alist-get 'hooks detail) 'key))))
+       "MCP servers" (plist-get detail :mcp-servers))
+      (codex-ide-plugins--insert-names "Hooks" (plist-get detail :hooks)))))
 
 (defun codex-ide-plugins-detail--redisplay ()
   "Render the current detail buffer from its plugin, response, and error."
@@ -659,9 +607,7 @@ the plugin's skills, apps, MCP servers, and hooks."
         (loading codex-ide-plugins-detail--request-token))
     (erase-buffer)
     (codex-ide-plugins--insert-detail
-     codex-ide-plugins-detail--item
-     (let ((response codex-ide-plugins-detail--response))
-       (and response (or (alist-get 'plugin response) response))))
+     codex-ide-plugins-detail--item codex-ide-plugins-detail--response)
     (cond
      (loading
       (insert "\n" (propertize "Loading skills, apps, MCP servers, and hooks..."
@@ -701,7 +647,7 @@ skills, apps, MCP servers, and hooks from `plugin/read'."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (when-let* ((item codex-ide-plugins-detail--item)
-                    (id (alist-get 'id item))
+                    (id (plist-get item :id))
                     (actions (seq-filter (lambda (action)
                                            (equal (nth 1 action) id))
                                          actions)))
@@ -713,7 +659,7 @@ skills, apps, MCP servers, and hooks from `plugin/read'."
 (defun codex-ide-plugins-detail--fetch-state ()
   "Update the current detail view's plugin state from `plugin/installed'."
   (let ((buffer (current-buffer))
-        (id (alist-get 'id codex-ide-plugins-detail--item)))
+        (id (plist-get codex-ide-plugins-detail--item :id)))
     (codex-ide--installed-plugins-async
      (setq codex-ide-plugins-detail--session
            (car (codex-ide-plugins--command-session
@@ -721,11 +667,11 @@ skills, apps, MCP servers, and hooks from `plugin/read'."
      (lambda (result error)
        (when (and (not error) (buffer-live-p buffer))
          (with-current-buffer buffer
-           (when (equal (alist-get 'id codex-ide-plugins-detail--item) id)
+           (when (equal (plist-get codex-ide-plugins-detail--item :id) id)
              (setq codex-ide-plugins-detail--item
                    (or (seq-find (lambda (plugin)
-                                   (equal (alist-get 'id plugin) id))
-                                 (codex-ide-plugins--response-plugins result))
+                                   (equal (plist-get plugin :id) id))
+                                 (plist-get result :plugins))
                        (codex-ide-plugins--operated-record
                         'remove codex-ide-plugins-detail--item)))
              (codex-ide-plugins-detail--redisplay))))))))
@@ -744,9 +690,9 @@ list's session."
             (insert (propertize "Plugin marketplace error"
                                 'face '(:height 1.25 :weight bold)) "\n\n")
             (codex-ide-plugins--insert-field
-             "Marketplace path" (alist-get 'marketplacePath item))
+             "Marketplace path" (plist-get item :path))
             (codex-ide-plugins--insert-field
-             "Message" (alist-get 'message item))
+             "Message" (plist-get item :message))
             (goto-char (point-min))))
       (let ((session (or session (codex-ide-plugins--request-session)))
             (token (list 'plugin-read (float-time))))
@@ -1011,7 +957,7 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
 Codex uninstalls a remote plugin only when given its remote id, such as
 \"plugins~Plugin_...\"; a \"name@marketplace\" id takes the local path,
 which succeeds without uninstalling the remote plugin."
-  (or (alist-get 'remotePluginId plugin) (alist-get 'id plugin)))
+  (or (plist-get plugin :remote-id) (plist-get plugin :id)))
 
 (defun codex-ide-plugins--perform-action (session kind plugin)
   "Perform KIND on PLUGIN using SESSION."
@@ -1022,9 +968,9 @@ which succeeds without uninstalling the remote plugin."
     ('remove (codex-ide--uninstall-plugin
               session (codex-ide-plugins--uninstall-id plugin)))
     ('enable (codex-ide--set-plugin-enabled
-              session (alist-get 'id plugin) t))
+              session (plist-get plugin :id) t))
     ('disable (codex-ide--set-plugin-enabled
-               session (alist-get 'id plugin) nil))))
+               session (plist-get plugin :id) nil))))
 
 (defun codex-ide-plugins--perform-action-async
     (session kind plugin callback)
@@ -1038,10 +984,10 @@ which succeeds without uninstalling the remote plugin."
       session (codex-ide-plugins--uninstall-id plugin) callback))
     ('enable
      (codex-ide--set-plugin-enabled-async
-      session (alist-get 'id plugin) t callback))
+      session (plist-get plugin :id) t callback))
     ('disable
      (codex-ide--set-plugin-enabled-async
-      session (alist-get 'id plugin) nil callback))))
+      session (plist-get plugin :id) nil callback))))
 
 (defun codex-ide-plugins--run-actions (session actions callback)
   "Perform plugin ACTIONS in order using SESSION, then call CALLBACK.
@@ -1157,17 +1103,14 @@ install, so callers apply this outcome directly instead of asking Codex."
   (pcase-let ((`(,installed ,enabled)
                (pcase kind
                  ('install '(t t))
-                 ('remove '(:json-false :json-false))
-                 ('enable (list (alist-get 'installed plugin) t))
-                 ('disable (list (alist-get 'installed plugin) :json-false))
-                 (_ (list (alist-get 'installed plugin)
-                          (alist-get 'enabled plugin))))))
-    ;; Build a new alist rather than `setf' cells shared with PLUGIN.
-    `((installed . ,installed)
-      (enabled . ,enabled)
-      ,@(seq-remove (lambda (field)
-                      (memq (car-safe field) '(installed enabled)))
-                    plugin))))
+                 ('remove '(nil nil))
+                 ('enable (list (plist-get plugin :installed) t))
+                 ('disable (list (plist-get plugin :installed) nil))
+                 (_ (list (plist-get plugin :installed)
+                          (plist-get plugin :enabled))))))
+    ;; Copy rather than `plist-put' into cells shared with PLUGIN.
+    (plist-put (plist-put (copy-sequence plugin) :installed installed)
+               :enabled enabled)))
 
 (defun codex-ide-plugins--operated-records (actions base)
   "Return the plugin records changed by the successful ACTIONS.
@@ -1225,7 +1168,7 @@ re-sorted on the next refresh or sort."
   (codex-ide-plugins--update-rows
    (seq-filter
     (lambda (record)
-      (gethash (alist-get 'id record) codex-ide-plugins--items-by-id))
+      (gethash (plist-get record :id) codex-ide-plugins--items-by-id))
     (codex-ide-plugins--operated-records
      actions
      (lambda (id)
@@ -1334,10 +1277,6 @@ is not treated as a request to bypass remote catalog caches."
                    codex-ide-plugins--items-by-id)
           plugins)))))
 
-(defun codex-ide-plugins--response-plugins (response)
-  "Return the plugins in a `plugin/list' or `plugin/installed' RESPONSE."
-  (plist-get (codex-ide-plugins--normalize-response response) :plugins))
-
 (defun codex-ide-plugins--catalog-kind-p (kind)
   "Return non-nil when operation KIND needs the full plugin catalog.
 Installing and describing may concern plugins that are not installed; the
@@ -1349,8 +1288,7 @@ other operations only need the small `plugin/installed' response."
 When KIND needs the full catalog, reuse the plugin list for DIRECTORY when it
 has loaded, else read Codex's cached catalog."
   (if (not (codex-ide-plugins--catalog-kind-p kind))
-      (codex-ide-plugins--response-plugins
-       (codex-ide--installed-plugins session))
+      (plist-get (codex-ide--installed-plugins session) :plugins)
     (or (codex-ide-plugins--browser-plugins directory)
         (progn
           (message "Loading Codex plugin catalog...")
@@ -1358,8 +1296,7 @@ has loaded, else read Codex's cached catalog."
           (codex-ide--with-deferred-gc t
             (let ((codex-ide-request-timeout
                    (max codex-ide-request-timeout 120)))
-              (prog1 (codex-ide-plugins--response-plugins
-                      (codex-ide--list-plugins session))
+              (prog1 (plist-get (codex-ide--list-plugins session) :plugins)
                 (message "Loading Codex plugin catalog...done"))))))))
 
 (defun codex-ide-plugins--completion-alist (plugins)
@@ -1439,8 +1376,8 @@ DIRECTORY."
   "Return the plugin in PLUGINS whose id or name is ID-OR-NAME for KIND."
   (let ((plugin (seq-find (lambda (plugin)
                             (member id-or-name
-                                    (list (alist-get 'id plugin)
-                                          (alist-get 'name plugin)
+                                    (list (plist-get plugin :id)
+                                          (plist-get plugin :name)
                                           (codex-ide-plugins--display-name
                                            plugin))))
                           plugins)))
@@ -1480,7 +1417,7 @@ open plugin list are updated afterwards, as after executing marks."
     (message "%s Codex plugin %s..."
              (codex-ide-plugins--operation-label kind 1) name)
     (codex-ide-plugins--run-actions
-     session (list (list kind (alist-get 'id plugin) plugin))
+     session (list (list kind (plist-get plugin :id) plugin))
      (lambda (succeeded failures)
        (codex-ide-plugins--after-actions
         succeeded failures (codex-ide-plugins--browser-buffer) nil)

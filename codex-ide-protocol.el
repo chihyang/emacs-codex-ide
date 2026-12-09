@@ -402,9 +402,9 @@ fails for such a thread, return its metadata, which has no turns."
    `((threadId . ,thread-id))))
 
 (defun codex-ide--request-error-message (error)
-  "Return the message of a failed request's ERROR, or ERROR printed."
-  (or (and (listp error) (alist-get 'message error))
-      (format "%S" error)))
+  "Return the message of a failed request's ERROR, or nil without one.
+ERROR is what an asynchronous request's callback receives."
+  (and (listp error) (alist-get 'message error)))
 
 (defun codex-ide--initialize-app-server (session)
   "Send the `initialize' handshake for SESSION."
@@ -503,20 +503,30 @@ When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs."
             ,@(when force-refetch
                 '((forceRefetch . t)))))))
 
+(defun codex-ide--converting-callback (converter callback)
+  "Return a request callback that calls CALLBACK with its result converted.
+CONVERTER converts a successful result; CALLBACK receives that and the
+error, as request callbacks do."
+  (lambda (result error)
+    (funcall callback (and (not error) (funcall converter result)) error)))
+
 (defun codex-ide--list-plugins (&optional session force-refetch)
   "List available plugins using SESSION.
-When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs."
+When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.  The
+listing is as `codex-ide-protocol-payloads-plugins' returns it."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
-  (codex-ide--request-sync
-   session "plugin/list"
-   (codex-ide--plugin-list-params session force-refetch)))
+  (codex-ide-protocol-payloads-plugins
+   (codex-ide--request-sync
+    session "plugin/list"
+    (codex-ide--plugin-list-params session force-refetch))))
 
 (defun codex-ide--list-plugins-async (session force-refetch callback)
   "List available plugins for SESSION asynchronously.
 When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.
-CALLBACK is called with RESULT and ERROR."
+CALLBACK is called with the listing, as `codex-ide--list-plugins' returns
+it, and an error."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -524,7 +534,8 @@ CALLBACK is called with RESULT and ERROR."
    session
    "plugin/list"
    (codex-ide--plugin-list-params session force-refetch)
-   callback))
+   (codex-ide--converting-callback
+    #'codex-ide-protocol-payloads-plugins callback)))
 
 (defun codex-ide--installed-plugins-params (session)
   "Build `plugin/installed' params for SESSION."
@@ -534,48 +545,58 @@ CALLBACK is called with RESULT and ERROR."
       (make-hash-table))))
 
 (defun codex-ide--installed-plugins (&optional session)
-  "List installed plugins for SESSION and wait for the response."
+  "List installed plugins for SESSION and wait for the response.
+The listing is as `codex-ide-protocol-payloads-plugins' returns it."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
-  (codex-ide--request-sync
-   session "plugin/installed"
-   (codex-ide--installed-plugins-params session)))
+  (codex-ide-protocol-payloads-plugins
+   (codex-ide--request-sync
+    session "plugin/installed"
+    (codex-ide--installed-plugins-params session))))
 
 (defun codex-ide--installed-plugins-async (session callback)
   "List installed plugins for SESSION asynchronously via CALLBACK.
-CALLBACK is called with RESULT and ERROR.  The response is small, so this is
-a cheap way to learn installed and enabled state without the full catalog."
+CALLBACK is called with the listing, as `codex-ide--installed-plugins'
+returns it, and an error.  The response is small, so this is a cheap way to
+learn installed and enabled state without the full catalog."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
   (codex-ide--request-async
    session "plugin/installed"
    (codex-ide--installed-plugins-params session)
-   callback))
+   (codex-ide--converting-callback
+    #'codex-ide-protocol-payloads-plugins callback)))
 
 (defun codex-ide--plugin-location-params (plugin marketplace)
-  "Build location params for PLUGIN in MARKETPLACE."
-  (let ((path (alist-get 'path marketplace))
-        (remote-id (alist-get 'remotePluginId plugin)))
+  "Build location params for PLUGIN in MARKETPLACE.
+Both are as `codex-ide-protocol-payloads-plugins' lists them."
+  (let ((path (plist-get marketplace :path))
+        (remote-id (plist-get plugin :remote-id)))
     (if path
-        `((pluginName . ,(alist-get 'name plugin))
+        `((pluginName . ,(plist-get plugin :name))
           (marketplacePath . ,path))
-      `((pluginName . ,(or remote-id (alist-get 'name plugin)))
-        (remoteMarketplaceName . ,(alist-get 'name marketplace))))))
+      `((pluginName . ,(or remote-id (plist-get plugin :name)))
+        (remoteMarketplaceName . ,(plist-get marketplace :name))))))
 
 (defun codex-ide--read-plugin (session plugin marketplace)
-  "Read details for PLUGIN in MARKETPLACE using SESSION."
-  (codex-ide--request-sync
-   session "plugin/read"
-   (codex-ide--plugin-location-params plugin marketplace)))
+  "Read details for PLUGIN in MARKETPLACE using SESSION.
+The detail is as `codex-ide-protocol-payloads-plugin-detail' returns it."
+  (codex-ide-protocol-payloads-plugin-detail
+   (codex-ide--request-sync
+    session "plugin/read"
+    (codex-ide--plugin-location-params plugin marketplace))))
 
 (defun codex-ide--read-plugin-async (session plugin marketplace callback)
-  "Read details for PLUGIN in MARKETPLACE asynchronously via CALLBACK."
+  "Read details for PLUGIN in MARKETPLACE asynchronously via CALLBACK.
+CALLBACK receives the detail, as `codex-ide--read-plugin' returns it, and
+an error."
   (codex-ide--request-async
    session "plugin/read"
    (codex-ide--plugin-location-params plugin marketplace)
-   callback))
+   (codex-ide--converting-callback
+    #'codex-ide-protocol-payloads-plugin-detail callback)))
 
 (defun codex-ide--install-plugin (session plugin marketplace)
   "Install PLUGIN from MARKETPLACE using SESSION."
@@ -663,8 +684,8 @@ codex-ide-protocol-payloads.el, and an error."
    session
    "skills/list"
    (codex-ide--skills-list-params session force-reload)
-   (lambda (result error)
-     (funcall callback (codex-ide-protocol-payloads-skills result) error))))
+   (codex-ide--converting-callback
+    #'codex-ide-protocol-payloads-skills callback)))
 
 (defun codex-ide--extract-thread-id (result)
   "Extract the thread id from RESULT."

@@ -62,6 +62,36 @@
     (should (equal (plist-get error :message) "Bad"))
     (should (equal (alist-get 'codex-ide-cwd (plist-get error :raw)) "/p/"))))
 
+(ert-deftest codex-ide-protocol-payloads-plugin ()
+  (let ((plugin (codex-ide-protocol-payloads-plugin
+                 '((id . "a@m") (name . "a") (installed . t)
+                   (enabled . :json-false) (installPolicy . "NOT_AVAILABLE")
+                   (source . ((path . "/tmp/a") (type . "local")))
+                   (interface . ((displayName . "A")
+                                 (developerName . "Dev"))))
+                 '((name . "m") (interface . ((displayName . "Market")))
+                   (plugins . [])))))
+    (should (plist-get plugin :installed))
+    (should-not (plist-get plugin :enabled))
+    (should-not (plist-get plugin :available))
+    ;; The source type leads its label.
+    (should (equal (plist-get plugin :source-label) "local /tmp/a"))
+    (should (equal (plist-get plugin :developer) "Dev"))
+    (should (equal (plist-get plugin :marketplace)
+                   '(:name "m" :path nil :display-name "Market")))))
+
+(ert-deftest codex-ide-protocol-payloads-plugin-detail ()
+  (let ((detail (codex-ide-protocol-payloads-plugin-detail
+                 '((plugin . ((summary . ((name . "a")))
+                              (marketplaceName . "m")
+                              (skills . [((name . "s1")) "s2"])
+                              (hooks . [((key . "h"))])))))))
+    (should (equal (plist-get (plist-get detail :summary) :name) "a"))
+    (should (equal (plist-get detail :marketplace-name) "m"))
+    (should (equal (plist-get detail :skills) '("s1" "s2")))
+    (should (equal (plist-get detail :hooks) '("h")))
+    (should-not (codex-ide-protocol-payloads-plugin-detail nil))))
+
 (provide 'codex-ide-protocol-payloads-tests)
 
 ;;; codex-ide-protocol-payloads-tests.el ends here
