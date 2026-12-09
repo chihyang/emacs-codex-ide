@@ -50,19 +50,28 @@
          (list :id id
                :header header
                :question text
-               :options options
+               :options (mapcar (lambda (option)
+                                  (list :label (alist-get 'label option)
+                                        :description
+                                        (alist-get 'description option)))
+                                options)
                :otherp (eq (alist-get 'isOther question) t)
                :secretp (eq (alist-get 'isSecret question) t))))
      questions)))
 
 (defun codex-ide-request-user-input-response (answers)
   "Build a protocol response from ANSWERS keyed by question id.
-Each ANSWERS value is a non-empty list of answer strings."
+Each ANSWERS value is a non-empty list of answers, each a string or
+\(note . TEXT) for text the user wrote."
   `((answers
      . ,(mapcar
          (lambda (entry)
            (let ((id (car entry))
-                 (values (cdr entry)))
+                 (values (mapcar (lambda (value)
+                                   (if (eq (car-safe value) 'note)
+                                       (concat "user_note: " (cdr value))
+                                     value))
+                                 (cdr entry))))
              (unless (and (stringp id)
                           (proper-list-p values)
                           values

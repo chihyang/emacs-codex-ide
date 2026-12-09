@@ -5572,19 +5572,19 @@ Signal an error when THREAD-READ lacks replayable transcript items."
   "Return normalized approval lifecycle status for KIND resolved as VALUE."
   (pcase kind
     ('elicitation
-     (pcase (alist-get 'action value)
-       ("accept" 'accepted)
-       ("decline" 'declined)
-       ("cancel" 'canceled)
+     (pcase (plist-get value :action)
+       ('accept 'accepted)
+       ('decline 'declined)
+       ('cancel 'canceled)
        (_ 'resolved)))
     ('permissions
      (if (eq value 'decline) 'declined 'accepted))
     ('user-input 'accepted)
     (_
-     (cond
-      ((equal value "decline") 'declined)
-      ((equal value "cancel") 'canceled)
-      (t 'accepted)))))
+     (pcase value
+       ('decline 'declined)
+       ('cancel 'canceled)
+       (_ 'accepted)))))
 
 (defun codex-ide--disable-approval-controls (start end)
   "Remove button behavior from approval decision controls between START and END."
@@ -5657,7 +5657,9 @@ Signal an error when THREAD-READ lacks replayable transcript items."
            session
            "%s approval resolved as %s"
            (capitalize (symbol-name kind))
-           (codex-ide--approval-display-value value))
+           (codex-ide--approval-display-value
+            (codex-ide-protocol-requests-wire-value
+             kind value (plist-get approval :params))))
           (codex-ide--mark-approval-resolved approval label)
           (codex-ide-approvals-data-resolve
            session
@@ -5712,9 +5714,10 @@ still records LABEL."
    (codex-ide-nav-button-keymap)
    '(codex-ide-approval-control t)))
 
-(defun codex-ide--approval-file-change-diff-text (session params)
-  "Return diff text for file-change approval PARAMS in SESSION."
-  (let* ((item-id (alist-get 'itemId params))
+(defun codex-ide--approval-file-change-diff-text (session request)
+  "Return diff text for file-change approval REQUEST in SESSION.
+REQUEST is as `codex-ide-protocol-requests-read' returns it."
+  (let* ((item-id (plist-get request :item-id))
          (state (and item-id (codex-ide--item-state session item-id)))
          (streamed-diff (and state (plist-get state :diff-text))))
     (or (seq-some
@@ -5724,18 +5727,15 @@ still records LABEL."
                (when (and (stringp text)
                           (not (string-empty-p text)))
                  text))))
-         (list params
-               (alist-get 'item params)
-               (alist-get 'fileChange params)
-               (alist-get 'fileChangeItem params)
-               (and state (plist-get state :item))))
+         (append (plist-get request :file-change-items)
+                 (list (and state (plist-get state :item)))))
         (when (and (stringp streamed-diff)
                    (not (string-empty-p streamed-diff)))
           streamed-diff))))
 
-(defun codex-ide--mark-approval-file-change-diff-rendered (session params)
-  "Mark the file-change item in PARAMS as having rendered its approval diff."
-  (when-let* ((item-id (alist-get 'itemId params)))
+(defun codex-ide--mark-approval-file-change-diff-rendered (session request)
+  "Mark the file-change item of REQUEST as having rendered its approval diff."
+  (when-let* ((item-id (plist-get request :item-id)))
     (let ((rendered-items
            (or (codex-ide--session-metadata-get
                 session
@@ -5826,8 +5826,9 @@ still records LABEL."
     (codex-ide--notify-interactive-request session notify-message)))
 
 (cl-defun codex-ide--render-buffer-approval
-    (session id &key title details choices params)
-  "Render an inline approval block for SESSION request ID."
+    (session id &key title details choices item-id)
+  "Render an inline approval block for SESSION request ID.
+ITEM-ID is the file-change item whose diff a `diff' detail shows."
   (codex-ide--render-interactive-request
    session
    id
@@ -5840,7 +5841,7 @@ still records LABEL."
        (dolist (detail details)
          (if-let* ((diff-text (and (eq (plist-get detail :kind) 'diff)
                                    (plist-get detail :text)))
-                   (item-id (alist-get 'itemId params)))
+                   ((stringp item-id)))
              (let ((state (copy-tree
                            (or (codex-ide--item-state session item-id) '()))))
                (codex-ide-renderer-insert-approval-label "Proposed changes:")
@@ -5969,8 +5970,7 @@ still records LABEL."
           (codex-ide--resolve-buffer-approval
            session
            id
-           `((action . "accept")
-             (content . ,(nreverse content)))
+           (list :action 'accept :content (nreverse content))
            "submit"))
       (error
        (message "Codex elicitation error: %s" (error-message-string err))))))
@@ -6016,14 +6016,12 @@ still records LABEL."
       (list rendered-field
             (plist-get result :writable-ranges)))))
 
-(defun codex-ide--render-buffer-elicitation (session id params)
-  "Render PARAMS as an inline elicitation block for SESSION request ID."
-  (let* ((request (codex-ide-mcp-elicitation-normalize-request params))
-         (mode (or (alist-get 'mode request) "form"))
-         (message (string-trim (or (alist-get 'message request) "")))
-         (schema (alist-get 'requestedSchema request))
-         (fields (and schema
-                      (codex-ide-mcp-elicitation-field-specs schema)))
+(defun codex-ide--render-buffer-elicitation (session id request)
+  "Render elicitation REQUEST as an inline block for SESSION request ID.
+REQUEST is as `codex-ide-protocol-requests-read' returns it."
+  (let* ((mode (plist-get request :mode))
+         (message (plist-get request :message))
+         (fields (plist-get request :fields))
          (writable-ranges nil)
          rendered-fields)
     (codex-ide--render-interactive-request
@@ -6035,11 +6033,11 @@ still records LABEL."
      (lambda ()
        (codex-ide-renderer-insert-approval-label "Request: ")
        (codex-ide-renderer-insert-read-only
-        (concat (codex-ide-mcp-elicitation-format-request request) "\n"))
+        (concat (plist-get request :summary) "\n"))
        (unless (string-empty-p message)
          (codex-ide-renderer-insert-approval-label "Message: ")
          (codex-ide-renderer-insert-read-only (concat message "\n")))
-       (when-let* ((url (alist-get 'url request)))
+       (when-let* ((url (plist-get request :url)))
          (codex-ide-renderer-insert-approval-label "URL: ")
          (codex-ide-renderer-insert-read-only (concat url "\n")))
        (codex-ide-renderer-insert-read-only "\n")
@@ -6055,9 +6053,9 @@ still records LABEL."
           (codex-ide-renderer-insert-action-button
            "open and continue"
            (lambda ()
-             (browse-url (alist-get 'url request))
+             (browse-url (plist-get request :url))
              (codex-ide--resolve-buffer-approval
-              session id '((action . "accept")) "open and continue"))
+              session id '(:action accept) "open and continue"))
            nil
            (codex-ide-nav-button-keymap)
            '(codex-ide-approval-control t))
@@ -6066,7 +6064,7 @@ still records LABEL."
            "continue"
            (lambda ()
              (codex-ide--resolve-buffer-approval
-              session id '((action . "accept")) "continue"))
+              session id '(:action accept) "continue"))
            nil
            (codex-ide-nav-button-keymap)
            '(codex-ide-approval-control t))
@@ -6084,7 +6082,7 @@ still records LABEL."
         "decline"
         (lambda ()
           (codex-ide--resolve-buffer-approval
-           session id '((action . "decline")) "decline"))
+           session id '(:action decline) "decline"))
         nil
         (codex-ide-nav-button-keymap)
         '(codex-ide-approval-control t))
@@ -6093,7 +6091,7 @@ still records LABEL."
         "cancel"
         (lambda ()
           (codex-ide--resolve-buffer-approval
-           session id '((action . "cancel")) "cancel"))
+           session id '(:action cancel) "cancel"))
         nil
         (codex-ide-nav-button-keymap)
         '(codex-ide-approval-control t))
@@ -6119,8 +6117,8 @@ still records LABEL."
   "Insert QUESTION for SESSION request ID and return its state and ranges."
   (let* ((options (plist-get question :options))
          (choices (mapcar (lambda (option)
-                            (cons (alist-get 'label option)
-                                  (alist-get 'label option)))
+                            (cons (plist-get option :label)
+                                  (plist-get option :label)))
                           options))
          (value-cell (and choices (list nil)))
          (secret-cell (and (plist-get question :secretp) (list nil)))
@@ -6132,8 +6130,8 @@ still records LABEL."
     (dolist (option options)
       (codex-ide-renderer-insert-read-only
        (format "  %s — %s\n"
-               (alist-get 'label option)
-               (alist-get 'description option))))
+               (plist-get option :label)
+               (plist-get option :description))))
     (when choices
       (setq choice-result
             (codex-ide-renderer-insert-elicitation-field
@@ -6155,7 +6153,7 @@ still records LABEL."
                    (lambda (_label _value)
                      (let ((secret (read-passwd "Secret answer: ")))
                        (unless (string-empty-p secret)
-                         (setcar secret-cell (concat "user_note: " secret))
+                         (setcar secret-cell (cons 'note secret))
                          (codex-ide--set-elicitation-choice-display
                           secret-display "<secret entered>"))))
                    (codex-ide-nav-button-keymap)))
@@ -6187,7 +6185,7 @@ still records LABEL."
     (list rendered writable-ranges)))
 
 (defun codex-ide--request-user-input-answer (question)
-  "Return the protocol answer string for rendered QUESTION."
+  "Return the answer to rendered QUESTION: a string, or (note . TEXT)."
   (let* ((secret (and (plist-get question :secret-value-cell)
                       (car (plist-get question :secret-value-cell))))
          (text (codex-ide--request-user-input-text
@@ -6195,8 +6193,8 @@ still records LABEL."
          (choice (and (plist-get question :value-cell)
                       (car (plist-get question :value-cell)))))
     (cond
-     ((and secret (not (string-empty-p secret))) secret)
-     ((and text (not (string-empty-p text))) (concat "user_note: " text))
+     (secret secret)
+     ((and text (not (string-empty-p text))) (cons 'note text))
      ((and (stringp choice) (not (string-empty-p choice))) choice)
      (t (user-error "Answer required for %s" (plist-get question :header))))))
 
@@ -6214,15 +6212,14 @@ still records LABEL."
                           (list (codex-ide--request-user-input-answer question)))
                     answers)))
           (codex-ide--resolve-buffer-approval
-           session id
-           (codex-ide-request-user-input-response (nreverse answers))
-           "submit"))
+           session id (nreverse answers) "submit"))
       (error
        (message "Codex input error: %s" (error-message-string err))))))
 
-(defun codex-ide--render-buffer-request-user-input (session id params)
-  "Render native request_user_input PARAMS for SESSION request ID."
-  (let ((questions (codex-ide-request-user-input-questions params))
+(defun codex-ide--render-buffer-request-user-input (session id request)
+  "Render the question REQUEST for SESSION request ID.
+REQUEST is as `codex-ide-protocol-requests-read' returns it."
+  (let ((questions (plist-get request :questions))
         (writable-ranges nil)
         rendered)
     (codex-ide--render-interactive-request
@@ -6247,19 +6244,18 @@ still records LABEL."
        (list :writable-ranges writable-ranges
              :metadata (list :questions rendered))))))
 
-(defun codex-ide--command-approval-choices (params)
-  "Build completion choices for a command approval request from PARAMS."
-  (let ((amendment (alist-get 'proposedExecpolicyAmendment params)))
-    (append
-     '(("accept" . "accept")
-       ("accept for session" . "acceptForSession"))
-     (when amendment
-       `((,(format "accept and allow prefix (%s)"
-                   (mapconcat #'identity amendment " "))
-          . ,`((acceptWithExecpolicyAmendment
-                . ((execpolicy_amendment . ,amendment)))))))
-     '(("decline" . "decline")
-       ("cancel turn" . "cancel")))))
+(defun codex-ide--command-approval-choices (amendment)
+  "Build choices for a command approval, offering AMENDMENT when non-nil.
+AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
+  (append
+   '(("accept" . accept)
+     ("accept for session" . accept-for-session))
+   (when amendment
+     `((,(format "accept and allow prefix (%s)"
+                 (mapconcat #'identity amendment " "))
+        . accept-with-amendment)))
+   '(("decline" . decline)
+     ("cancel turn" . cancel))))
 
 (defun codex-ide--enqueue-interactive-request (session id kind params)
   "Queue approval-like request ID of KIND with PARAMS for SESSION."
@@ -6285,10 +6281,12 @@ still records LABEL."
 (defun codex-ide--render-command-approval (session approval)
   "Render queued command APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (params (plist-get approval :params))
+         (request (codex-ide-protocol-requests-read
+                   'command (plist-get approval :params)))
          (command (codex-ide--display-command-string
-                   (or (alist-get 'command params) "unknown command")))
-         (choices (codex-ide--command-approval-choices params)))
+                   (or (plist-get request :command) "unknown command")))
+         (choices (codex-ide--command-approval-choices
+                   (plist-get request :amendment))))
     (codex-ide--render-buffer-approval
      session
      id
@@ -6296,20 +6294,20 @@ still records LABEL."
      :details (delq nil
                     (list
                      (list :kind 'command :text command)
-                     (when-let* ((reason (alist-get 'reason params)))
+                     (when-let* ((reason (plist-get request :reason)))
                        (list :label "Reason" :text reason))))
-     :choices choices
-     :params params)))
+     :choices choices)))
 
 (defun codex-ide--render-file-change-approval (session approval)
   "Render queued file-change APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (params (plist-get approval :params))
-         (reason (or (alist-get 'reason params) "approve file changes"))
-         (choices '(("accept" . "accept")
-                    ("accept for session" . "acceptForSession")
-                    ("decline" . "decline")
-                    ("cancel turn" . "cancel"))))
+         (request (codex-ide-protocol-requests-read
+                   'file-change (plist-get approval :params)))
+         (reason (or (plist-get request :reason) "approve file changes"))
+         (choices '(("accept" . accept)
+                    ("accept for session" . accept-for-session)
+                    ("decline" . decline)
+                    ("cancel turn" . cancel))))
     (codex-ide--render-buffer-approval
      session
      id
@@ -6320,19 +6318,20 @@ still records LABEL."
                      (when-let* ((diff-text
                                   (codex-ide--approval-file-change-diff-text
                                    session
-                                   params)))
+                                   request)))
                        (codex-ide--mark-approval-file-change-diff-rendered
                         session
-                        params)
+                        request)
                        (list :kind 'diff :text diff-text))))
      :choices choices
-     :params params)))
+     :item-id (plist-get request :item-id))))
 
 (defun codex-ide--render-permissions-approval (session approval)
   "Render queued permissions APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (params (plist-get approval :params))
-         (permissions (or (alist-get 'permissions params) '()))
+         (request (codex-ide-protocol-requests-read
+                   'permissions (plist-get approval :params)))
+         (permissions (plist-get request :permissions))
          (choices '(("grant for turn" . turn)
                     ("grant for session" . session)
                     ("decline" . decline))))
@@ -6341,13 +6340,12 @@ still records LABEL."
      id
      :title "[Approval required]"
      :details (append
-               (when-let* ((reason (alist-get 'reason params)))
+               (when-let* ((reason (plist-get request :reason)))
                  (list (list :label "Reason" :text reason)))
                (when permissions
                  (list (list :label "Permissions"
                              :text (format "%S" permissions)))))
-     :choices choices
-     :params params)))
+     :choices choices)))
 
 (defun codex-ide--render-approval-record (session approval)
   "Render queued APPROVAL for SESSION."
@@ -6358,16 +6356,14 @@ still records LABEL."
      (codex-ide--render-file-change-approval session approval))
     ('permissions
      (codex-ide--render-permissions-approval session approval))
-    ('elicitation
-     (codex-ide--render-buffer-elicitation
-      session
-      (plist-get approval :id)
-      (plist-get approval :params)))
-    ('user-input
-     (codex-ide--render-buffer-request-user-input
-      session
-      (plist-get approval :id)
-      (plist-get approval :params)))
+    ((and (or 'elicitation 'user-input) kind)
+     (funcall (if (eq kind 'elicitation)
+                  #'codex-ide--render-buffer-elicitation
+                #'codex-ide--render-buffer-request-user-input)
+              session
+              (plist-get approval :id)
+              (codex-ide-protocol-requests-read
+               kind (plist-get approval :params))))
     (kind
      (error "Unsupported approval kind: %S" kind))))
 
@@ -6462,12 +6458,13 @@ still records LABEL."
    (lambda ()
      (if (and (fboundp 'codex-ide-mcp-bridge-request-exempt-from-approval-p)
               (codex-ide-mcp-bridge-request-exempt-from-approval-p params))
-	 (let ((result '((action . "accept"))))
+	 (progn
            (codex-ide-log-message
-            session
-            "Elicitation request resolved as %s"
-            (alist-get 'action result))
-           (codex-ide-protocol-requests-answer session id result))
+            session "Elicitation request resolved as %s" "accept")
+           (codex-ide-protocol-requests-answer
+            session id
+            (codex-ide-protocol-requests-result
+             'elicitation '(:action accept) params)))
        (codex-ide--enqueue-interactive-request session id 'elicitation params)))
    (lambda ()
      (codex-ide-log-message session "Elicitation request quit; canceling")

@@ -36,24 +36,74 @@
   (should-not (codex-ide-protocol-requests-kind "item/unknown/request")))
 
 (ert-deftest codex-ide-protocol-requests-results ()
-  (should (equal (codex-ide-protocol-requests-result 'command "accept" nil)
+  ;; codex-ide's answer values become Codex's.
+  (should (equal (codex-ide-protocol-requests-result 'command 'accept nil)
                  '((decision . "accept"))))
   (should (equal (codex-ide-protocol-requests-result
-                  'file-change "acceptForSession" nil)
+                  'file-change 'accept-for-session nil)
                  '((decision . "acceptForSession"))))
+  (should (equal (codex-ide-protocol-requests-result 'command 'decline nil)
+                 '((decision . "decline"))))
+  (should (equal (codex-ide-protocol-requests-result 'command 'cancel nil)
+                 '((decision . "cancel"))))
+  (should (equal (codex-ide-protocol-requests-result
+                  'command 'accept-with-amendment
+                  '((proposedExecpolicyAmendment . ("git" "status"))))
+                 '((decision
+                    . ((acceptWithExecpolicyAmendment
+                        . ((execpolicy_amendment . ("git" "status")))))))))
+  (should-error (codex-ide-protocol-requests-result 'command "accept" nil))
   (should (equal (codex-ide-protocol-requests-result
                   'permissions 'decline '((permissions . ((network . t)))))
                  '((permissions . []))))
   (should (equal (codex-ide-protocol-requests-result
                   'permissions 'session '((permissions . ((network . t)))))
                  '((permissions . ((network . t))) (scope . "session"))))
-  ;; Elicitation and question answers are already results.
   (should (equal (codex-ide-protocol-requests-result
-                  'elicitation '((action . "accept")) nil)
+                  'elicitation '(:action accept) nil)
                  '((action . "accept"))))
   (should (equal (codex-ide-protocol-requests-result
-                  'user-input '((answers)) nil)
-                 '((answers)))))
+                  'elicitation '(:action accept :content ((name . "x"))) nil)
+                 '((action . "accept") (content . ((name . "x"))))))
+  (should (equal (codex-ide-protocol-requests-result
+                  'elicitation '(:action accept :content nil) nil)
+                 '((action . "accept") (content))))
+  (should (equal (codex-ide-protocol-requests-result
+                  'user-input '(("q" "Core") ("r" (note . "why"))) nil)
+                 '((answers . (("q" . ((answers . ["Core"])))
+                               ("r" . ((answers . ["user_note: why"])))))))))
+
+(ert-deftest codex-ide-protocol-requests-read-converts-params ()
+  (should (equal (codex-ide-protocol-requests-read
+                  'command '((command . "ls") (reason . "look")
+                             (proposedExecpolicyAmendment . ("ls"))))
+                 '(:command "ls" :reason "look" :amendment ("ls"))))
+  (let ((request (codex-ide-protocol-requests-read
+                  'file-change '((reason . "edit") (itemId . "f")
+                                 (fileChange . ((changes)))))))
+    (should (equal (plist-get request :item-id) "f"))
+    (should (equal (nth 2 (plist-get request :file-change-items)) '((changes)))))
+  (should (equal (codex-ide-protocol-requests-read
+                  'permissions '((reason . "net")))
+                 '(:reason "net" :permissions nil)))
+  (let ((request (codex-ide-protocol-requests-read
+                  'elicitation
+                  '((request . ((mode . "url") (message . " Go ")
+                                (url . "https://example.com")))))))
+    (should (equal (plist-get request :mode) "url"))
+    (should (equal (plist-get request :message) "Go"))
+    (should (equal (plist-get request :url) "https://example.com"))
+    (should (equal (plist-get request :summary) "MCP elicitation (url): Go")))
+  (let ((question (car (plist-get
+                        (codex-ide-protocol-requests-read
+                         'user-input
+                         '((questions . (((id . "q") (header . "H")
+                                          (question . "Which?")
+                                          (options . (((label . "A")
+                                                       (description . "a")))))))))
+                        :questions))))
+    (should (equal (plist-get question :options)
+                   '((:label "A" :description "a"))))))
 
 (ert-deftest codex-ide-protocol-requests-cancel-by-kind ()
   (should (equal (codex-ide-protocol-requests-test--sent
