@@ -24,7 +24,7 @@ The UI is kept apart from the Codex backend so that another agent backend can be
 - The UI asks the backend for things only through the protocol layer's functions, one per operation, listed in `codex-ide-protocol.el`'s commentary. UI modules never call `codex-ide--request-sync`, `codex-ide--request-async`, or `codex-ide--jsonrpc-send`, and never name a Codex method. A new operation gets a new protocol function.
 - Items and threads are codex-ide's own models, documented in `codex-ide-items.el` and `codex-ide-threads.el`: Codex's schemas adopted as codex-ide's, read with `alist-get`. When a backend's shapes differ, the backend translates; views are not changed for them. Fields a view starts reading are added to the model's documentation.
 - Backend bookkeeping (remembering reported config, syncing plan mode) runs before the transcript handles an event, in `codex-ide-protocol-turn-config.el`, not in the transcript's handlers.
-- Backend-side modules (`codex-ide-protocol*.el`, `codex-ide-items.el`) never require UI modules (transcript, renderer, session, header, or views).
+- Backend-side modules (`codex-ide-protocol*.el`, `codex-ide-items.el`) never require UI modules (transcript, renderer, session, header, or views), and should not call them either. Known exceptions remain in `codex-ide-protocol.el` (a header refresh, and session helpers used to list models); see `CODEX_IDE_BACKEND_SEAM_PLAN.md`. Do not add new ones.
 
 ### Directory structure
 

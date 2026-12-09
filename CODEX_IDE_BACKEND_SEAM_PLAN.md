@@ -88,8 +88,10 @@ sent, and state.  Each commit:
 
 ## Result
 
-What the branch delivered, every commit behavior-preserving (full suite
-plus unchanged golden snapshots, each audited by Codex):
+What the branch delivered, every commit behavior-preserving (the full
+suite, apart from the intermittent MCP bridge test that fails on `main`
+too (see "Found along the way"), plus unchanged golden snapshots; each
+commit audited by Codex):
 
 - Notifications become session events; the transcript handles events.
 - Server requests are mapped to kinds and answered in one module.
@@ -108,6 +110,8 @@ Still Codex-shaped in the UI, for a second backend to settle:
 
 - The transcript reads raw notification params for reasoning and plan
   deltas, errors, and elicitation details.
+- Token usage and rate limits stay in Codex's shape: the header,
+  transcript, and usage code read their fields directly.
 - Request params and answer values (decision strings such as
   `"acceptForSession"`, elicitation actions, question answers) are
   Codex's; they may be adopted as a model like items.
@@ -117,6 +121,13 @@ Still Codex-shaped in the UI, for a second backend to settle:
   mode presets) have no capability flags.
 - How a second backend dispatches: inside each protocol function, or a
   facade added then.
+- The protocol layer still calls UI code at run time, without requiring
+  it: `codex-ide--handle-server-model-name-resolved` refreshes the header
+  line, and `codex-ide--available-models` uses session-owned
+  helpers (`codex-ide--ensure-cli` and the query-session functions) to
+  get a session to ask.  These calls run against the dependency
+  direction; they would become session events or move up to the
+  callers.
 
 ## Where it stood
 
@@ -269,7 +280,7 @@ streaming JSON mode; verify against its current documentation first.
 
 Claude's permission prompts map to the request kinds of step 2; its
 session listing, which has no protocol equivalent of `thread/list`, is
-the open question for step 5's facade.
+the open question for the backend API of step 5.
 
 ## Not in this branch
 
