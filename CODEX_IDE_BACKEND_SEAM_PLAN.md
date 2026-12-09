@@ -15,7 +15,10 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
   responses itself.
 - Step 3 done: `codex-ide-items.el` documents the item model and holds
   the item kind classifier, shared with the session graph.
-- Step 4 next.
+- Step 4 done: `codex-ide-protocol-turn-config.el` holds the config
+  report checks and the bookkeeping run for each event before the
+  transcript handles it.
+- Step 5 next.
 
 ## Working notes
 
@@ -41,14 +44,20 @@ For whoever picks up or audits the next commit.
   setup messages are filtered as noise; log lines name Codex methods, so
   events carry `:method` for diagnostics only.
 - **Step 1 left for later steps:** handlers still read raw `:params` for
-  config reports, plan mode, reasoning and plan deltas, errors, and
-  elicitation details, and dispatch on Codex item types; see steps 3
-  and 4.
+  reasoning and plan deltas, errors, and elicitation details.  (Config
+  reports and plan mode moved out in step 4; dispatching on item `type`
+  is reading the item model of step 3.)
 - **Step 2 left for later steps:** request params, and the values
   answers carry (decision strings such as `"acceptForSession"`,
-  elicitation actions, question answers), are still Codex's; reading
-  request fields belongs with the item accessors of step 3, since
-  approvals refer to items.
+  elicitation actions, question answers), are still Codex's.  Like
+  items, they may be adopted as codex-ide's own model; to decide when a
+  second backend's requests are known.
+- **Step 4's one reordering:** on item events the header line used to
+  refresh between remembering a new model and checking the reported
+  config; it now refreshes after the check.  The header reads nothing
+  the check writes, so the only observable difference is the order of
+  two `message`s in `*Messages*` when a config mismatch coincides with a
+  user's header extra-summary function signaling an error.
 
 ## Goal
 

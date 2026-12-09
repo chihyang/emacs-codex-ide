@@ -29,6 +29,7 @@ Following summarizes the intended module structure:
 - `codex-ide-protocol.el`: JSON-RPC transport helpers plus thread/config/model request helpers. This owns app-server request/response formatting and protocol-level bookkeeping, not transcript mutations.
 - `codex-ide-protocol-events.el`: translates Codex app-server notifications into backend-neutral session events (a symbol and a plist), purely. The transcript handles events in `codex-ide--handle-session-event`, never Codex method names.
 - `codex-ide-protocol-requests.el`: Codex's server requests (approvals, elicitations, questions): maps their methods to request kinds and sends every answer. The transcript never builds JSON-RPC responses itself.
+- `codex-ide-protocol-turn-config.el`: backend bookkeeping run for each session event before the transcript handles it: remembers the model and reasoning effort Codex reports, syncs plan mode, and warns when the reported turn config differs from what was submitted.
 - `codex-ide-items.el`: codex-ide's item model (Codex's `ThreadItem` schema adopted as its own) and the item kind classifier. Every backend delivers items in this model, translating when its own schema differs; views read items with `alist-get` and never parse a backend's own shapes.
 - `codex-ide-threads.el`: thread selection and thread list candidate formatting helpers.
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
