@@ -29,15 +29,16 @@
 ;;   fileChange           changes: list of ((path . P) (diff . D)
 ;;                         (kind . ((type . "add"|"delete"|"update")
 ;;                                  (move_path . P))))
-;;   mcpToolCall          server, tool, arguments, result: ((content . PARTS)),
-;;                        error: ((message . M)), durationMs
+;;   mcpToolCall          server, tool, arguments, result: ((content . PARTS))
+;;                        (also read from output, content, or response),
+;;                        durationMs
 ;;   dynamicToolCall      tool, arguments, success, contentItems
 ;;   webSearch            query, results, action: ((type . "search"|
 ;;                        "openPage"|"findInPage") (query . Q)
 ;;                        (queries . QS) (url . U) (pattern . P))
-;;   collabAgentToolCall  tool, prompt, senderThreadId, receiverThreadIds,
-;;                        agentsStates: alist of thread id to
-;;                        ((status . S) (message . M))
+;;   collabAgentToolCall  tool, prompt, model, reasoningEffort,
+;;                        senderThreadId, receiverThreadIds, agentsStates:
+;;                        alist of thread id to ((status . S) (message . M))
 ;;   imageView            path
 ;;   imageGeneration      savedPath, revisedPrompt, generationId
 ;;   functionCallOutput   name, namespace, output
@@ -46,8 +47,8 @@
 ;;   sleep                durationMs
 ;;   contextCompaction, enteredReviewMode, exitedReviewMode: review
 ;;
-;; Items may also carry `startedAt'/`startedAtMs' and
-;; `completedAt'/`completedAtMs'.  Arrays are lists, as JSON is parsed with
+;; Any item may also carry `error' (((message . M)), shown when it fails),
+;; `startedAt'/`startedAtMs', and `completedAt'/`completedAtMs'.  Arrays are lists, as JSON is parsed with
 ;; `:array-type' `list'.
 
 ;;; Code:
