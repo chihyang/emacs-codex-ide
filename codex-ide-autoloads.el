@@ -227,6 +227,11 @@ This is used to bypass bridge-originated elicitation prompts when
 
 (register-definition-prefixes "codex-ide-mcp-elicitation" '("codex-ide-mcp-elicitation-"))
 
+
+;;; Generated autoloads from codex-ide-markdown-math.el
+
+(register-definition-prefixes "codex-ide-markdown-math" '("codex-ide-markdown-math-"))
+
 
 ;;; Generated autoloads from codex-ide-mcp-bridge.el
 

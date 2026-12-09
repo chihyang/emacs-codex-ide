@@ -16,7 +16,8 @@
 ;; helpers.
 ;;
 ;; This file should stay usable as a view utility without requiring the rest of
-;; codex-ide to be loaded.  In practice that means it should not depend on
+;; codex-ide to be loaded; its one codex-ide dependency,
+;; `codex-ide-markdown-math', finds math formulas and is equally standalone.  In practice that means it should not depend on
 ;; session objects, app-server protocol payloads, project/session lookup
 ;; helpers, or higher-level controller modules.  It may depend on stock Emacs
 ;; libraries and buffer-local state, but callers should supply any session- or
@@ -38,6 +39,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'url-util)
+(require 'codex-ide-markdown-math)
 
 (defmacro codex-ide-renderer--without-undo-recording (&rest body)
   "Run BODY without recording undo entries in the current buffer."
@@ -1486,6 +1488,10 @@ Return a plist containing inserted markers and updated writable ranges."
                       (or (next-single-property-change
                            pos 'codex-ide-markdown-code-fontified nil
                            (marker-position end-marker))
+                          (marker-position end-marker))
+                      (or (next-single-property-change
+                           pos 'codex-ide-markdown-math nil
+                           (marker-position end-marker))
                           (marker-position end-marker)))))
           (cond
            ((and (get-text-property pos 'codex-ide-markdown)
@@ -1525,6 +1531,11 @@ Return a plist containing inserted markers and updated writable ranges."
 			  codex-ide-markdown-table-render-width nil
 			  codex-ide-markdown-code-content nil
 			  codex-ide-markdown nil))
+            (goto-char next))
+           ((get-text-property pos 'codex-ide-markdown-math)
+            ;; Math keeps its text and adds no face; clear only the marks
+            ;; and whatever drew the formula.
+            (codex-ide-markdown-math-clear pos next)
             (goto-char next))
            ((get-text-property pos 'codex-ide-markdown)
             (remove-text-properties
@@ -2844,6 +2855,7 @@ TABLE-MAX-WIDTH is the effective table width to use for this pass."
               code-end (match-end 0)
               '(display ""
 			codex-ide-markdown t)))))
+       (codex-ide-markdown-math-mark-region start (marker-position end-marker))
        (codex-ide-renderer--render-markdown-emphasis
         start
         (marker-position end-marker)
@@ -2988,6 +3000,21 @@ TABLE-MAX-WIDTH is the effective table width to use for this pass."
                             stop t))
                   (goto-char table-end))
                 t)))
+           ((let ((math-end (codex-ide-markdown-math-open-block-end limit)))
+              (pcase math-end
+                ('nil nil)
+                ('pending
+                 (when (< segment-start line-start)
+                   (push (list (copy-marker segment-start)
+                               (copy-marker line-start)
+                               nil)
+                         segments))
+                 (setq next-position line-start
+                       stop t)
+                 t)
+                (_
+                 (goto-char math-end)
+                 t))))
            ((codex-ide-renderer--streaming-markdown-pending-table-header-p line limit)
             (when (< segment-start line-start)
               (push (list (copy-marker segment-start)

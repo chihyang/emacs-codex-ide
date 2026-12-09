@@ -1110,6 +1110,79 @@ BODY may refer to the lexical variable `session'."
         (should (markerp (plist-get result :display-start-marker)))
         (should (markerp (plist-get result :display-end-marker)))))))
 
+(defun codex-ide-renderer-test--render-math (text)
+  "Return TEXT rendered as a reply, as a string with its properties."
+  (with-temp-buffer
+    (insert text)
+    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (buffer-string)))
+
+(ert-deftest codex-ide-renderer-math-rendering-keeps-source-text ()
+  (let* ((text "Sum $a * b * c$ and **bold** and $$\nx*y*z\n$$\n")
+         (rendered (codex-ide-renderer-test--render-math text)))
+    (should (equal (substring-no-properties rendered)
+                   "Sum $a * b * c$ and bold and $$\nx*y*z\n$$\n"))
+    (should-not (text-property-any 0 (length rendered) 'display "" rendered))
+    (let ((pos (string-search "a * b" rendered)))
+      (should (get-text-property pos 'codex-ide-markdown-math rendered))
+      (should-not (get-text-property pos 'face rendered)))))
+
+(ert-deftest codex-ide-renderer-math-rendering-skips-code ()
+  (let ((rendered (codex-ide-renderer-test--render-math
+                   "Run `echo $HOME$` now.\n\n```sh\necho $a$\n```\n")))
+    (should-not (text-property-not-all 0 (length rendered)
+                                       'codex-ide-markdown-math nil
+                                       rendered))))
+
+(ert-deftest codex-ide-renderer-math-clearing-removes-only-marks ()
+  (with-temp-buffer
+    (insert "See $x*y$ and `code`.\n")
+    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer--clear-markdown-properties (point-min) (point-max))
+    (should (equal (buffer-string) "See $x*y$ and `code`.\n"))
+    (should-not (text-property-not-all (point-min) (point-max)
+                                       'codex-ide-markdown nil))
+    (should-not (text-property-not-all (point-min) (point-max)
+                                       'codex-ide-markdown-math nil))))
+
+(ert-deftest codex-ide-renderer-math-streaming-holds-open-display-math ()
+  (codex-ide-renderer-test-with-agent-message-buffer
+   (insert "Before *it*\n$$\na*b*c\n")
+   (codex-ide--render-current-agent-message-markdown-streaming session "msg-1")
+   (should (string-prefix-p "Before it\n$$\na*b*c\n" (buffer-string)))
+   (goto-char (point-max))
+   (insert "$$\nafter\n")
+   (codex-ide--render-current-agent-message-markdown-streaming session "msg-1")
+   (should (equal (buffer-string) "Before it\n$$\na*b*c\n$$\nafter\n"))
+   (should (equal (mapcar (lambda (f) (plist-get f :latex))
+                          (codex-ide-markdown-math-in-region
+                           (point-min) (point-max)))
+                  '("\na*b*c\n")))))
+
+(ert-deftest codex-ide-renderer-math-streaming-releases-after-blank-line ()
+  (codex-ide-renderer-test-with-agent-message-buffer
+   (insert "$$ costs\n\nThen *it*\n")
+   (codex-ide--render-current-agent-message-markdown-streaming session "msg-1")
+   (should (equal (buffer-string) "$$ costs\n\nThen it\n"))))
+
+(ert-deftest codex-ide-renderer-math-streaming-ignores-delimiters-in-code ()
+  (codex-ide-renderer-test-with-agent-message-buffer
+   (insert "Use `$$` now.\nThen *it*\nmore")
+   (codex-ide--render-current-agent-message-markdown-streaming session "msg-1")
+   (should (string-prefix-p "Use `$$` now.\nThen it\n" (buffer-string)))))
+
+(ert-deftest codex-ide-renderer-math-rerender-replaces-drawing ()
+  (with-temp-buffer
+    (insert "See $x$ here.\n")
+    (let ((codex-ide-markdown-math-functions
+           (list (lambda (start end _info)
+                   (overlay-put (make-overlay start end)
+                                'codex-ide-markdown-math t)))))
+      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t))
+    (should (= 1 (length (overlays-in (point-min) (point-max)))))
+    (should (equal (buffer-string) "See $x$ here.\n"))))
+
 (provide 'codex-ide-renderer-tests)
 
 ;;; codex-ide-renderer-tests.el ends here

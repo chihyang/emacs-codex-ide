@@ -47,7 +47,8 @@ Following summarizes the intended module structure:
 - `codex-ide-threads.el`: thread selection and thread list candidate formatting helpers.
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
 - `codex-ide-session.el`: session/process lifecycle. This owns CLI startup, process filters/sentinels, session creation/teardown, and primary interactive session commands.
-- `codex-ide-renderer.el`: view-oriented rendering helpers. This should focus on buffer presentation, markdown rendering, text properties, overlays, and other logic that acts on explicit inputs plus buffer state. It should not depend on other `codex-ide-*.el` files.
+- `codex-ide-renderer.el`: view-oriented rendering helpers. This should focus on buffer presentation, markdown rendering, text properties, overlays, and other logic that acts on explicit inputs plus buffer state. It depends on no other `codex-ide-*.el` file except `codex-ide-markdown-math.el`.
+- `codex-ide-markdown-math.el`: finds LaTeX math formulas in rendered markdown and marks them with text properties (source unchanged), for later drawing. It depends on no other `codex-ide-*.el` file.
 - `codex-ide-transcript.el`: transcript controller logic. This owns the orchestration that maps session state and session events into transcript updates, prompt submission flow, approvals, elicitation rendering, and transcript-specific state transitions. It should use `codex-ide-renderer.el` for rendering primitives rather than duplicating renderer policy.
 - `codex-ide-transient.el`: transient-based command menus and configuration UI. Treat this as command-surface glue, not the home for core business logic.
 - `codex-ide-mcp-bridge.el`: Emacs-side bridge helpers. Owns optional bridge configuration, server readiness checks, tool dispatch, and context reporting for the external bridge process.
