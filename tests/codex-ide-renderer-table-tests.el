@@ -1,0 +1,257 @@
+;;; codex-ide-renderer-table-tests.el --- Tests for markdown tables -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; Coverage for `codex-ide-renderer-table': box tables, wrapping, and
+;; re-rendering on resize.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'ert)
+(require 'subr-x)
+(require 'codex-ide-test-fixtures)
+(require 'codex-ide)
+
+(ert-deftest codex-ide-renderer-table-wraps-wide-tables-with-unicode-box ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width 50)
+          (codex-ide-renderer-table-max-cell-width 24)
+          (codex-ide-renderer-table-min-cell-width 8)
+          (unicode-box-p
+           (codex-ide-renderer-table--unicode-box-safe-p)))
+      (insert "| Commit | Date | Summary |\n")
+      (insert "| --- | --- | --- |\n")
+      (insert "| `8a1c3c8` | 2026-04-30 | Added richer incremental markdown rendering that wraps across several visual table rows. |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (let ((rendered (buffer-string)))
+        (should (string-prefix-p (if unicode-box-p "┌" "+") rendered))
+        (should (string-match-p (if unicode-box-p "^├" "^+") rendered))
+        (should (string-match-p (if unicode-box-p "^└" "^+") rendered))
+        (should (string-match-p
+                 (concat "^" (if unicode-box-p "│" "|")
+                         " 8a1c3c8 " (if unicode-box-p "│" "|")
+                         " 2026-04-30 " (if unicode-box-p "│" "|")
+                         " Added richer")
+                 rendered))
+        (should (string-match-p
+                 (concat "^" (if unicode-box-p "│" "|")
+                         "         " (if unicode-box-p "│" "|")
+                         "            " (if unicode-box-p "│" "|")
+                         " incremental markdown")
+                 rendered))
+        (dolist (line (split-string rendered "\n" t))
+          (should (<= (string-width line) 50)))))
+    (goto-char (point-min))
+    (search-forward "8a1c3c8")
+    (should (get-text-property (match-beginning 0) 'codex-ide-markdown))
+    (should (get-text-property (point-min) 'codex-ide-markdown-table-original))))
+
+(ert-deftest codex-ide-renderer-table-falls-back-from-wide-unicode-box-characters ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width 50)
+          (codex-ide-renderer-table-max-cell-width 24)
+          (codex-ide-renderer-table-min-cell-width 8)
+          (original-char-width (symbol-function 'char-width))
+          (box-characters (string-to-list "─│┌┐└┘├┤┬┴┼")))
+      (cl-letf (((symbol-function 'char-width)
+                 (lambda (char)
+                   (if (memq char box-characters)
+                       2
+                     (funcall original-char-width char)))))
+        (insert "| Commit | Date | Summary |\n")
+        (insert "| --- | --- | --- |\n")
+        (insert "| `8a1c3c8` | 2026-04-30 | Added richer incremental markdown rendering that wraps across several visual table rows. |\n")
+        (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+        (let ((rendered (buffer-string)))
+          (should (string-prefix-p "+" rendered))
+          (should (string-match-p
+                   "^| 8a1c3c8 | 2026-04-30 | Added richer"
+                   rendered))
+          (dolist (line (split-string rendered "\n" t))
+            (should (<= (string-width line) 50))))))))
+
+(ert-deftest codex-ide-renderer-table-wrapping-preserves-file-link-buttons ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width 42)
+          (codex-ide-renderer-table-max-cell-width 20)
+          (codex-ide-renderer-table-min-cell-width 8))
+      (insert "| File | Summary |\n")
+      (insert "| --- | --- |\n")
+      (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This wrapped cell keeps the file link active. |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (should (string-prefix-p
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
+                   "┌"
+                 "+")
+               (buffer-string)))
+      (goto-char (point-min))
+      (search-forward "foo.el")
+      (let ((pos (match-beginning 0)))
+        (should (button-at pos))
+        (should (equal (get-text-property pos 'codex-ide-path) "/tmp/foo.el"))
+        (should (equal (get-text-property pos 'codex-ide-line) 3))
+        (should (equal (get-text-property pos 'codex-ide-column) 2))))))
+
+(ert-deftest codex-ide-renderer-table-width-uses-rendered-link-label ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width 20)
+          (codex-ide-renderer-table-max-cell-width nil))
+      (insert "| File | Note |\n")
+      (insert "| --- | --- |\n")
+      (insert "| [`foo.el`](/tmp/some/really/long/path/foo.el#L3C2) | ok |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (let ((rendered (buffer-string)))
+        (should (string-prefix-p "|" rendered))
+        (should (string-match-p "^| foo\\.el | ok" rendered))
+        (should-not (string-match-p (regexp-quote "[`foo.el`]") rendered))))
+    (goto-char (point-min))
+    (search-forward "foo.el")
+    (should (button-at (match-beginning 0)))))
+
+(ert-deftest codex-ide-renderer-table-render-width-can-use-window-sized-override ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width nil)
+          (codex-ide-renderer-table-max-cell-width nil)
+          (codex-ide-renderer-table-min-cell-width 6)
+          (codex-ide-renderer-table-max-width-override 38))
+      (insert "| File | Summary |\n")
+      (insert "| --- | --- |\n")
+      (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This is a long table cell that should wrap after width constraining. |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (should (string-prefix-p
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
+                   "┌"
+                 "+")
+               (buffer-string)))
+      (should (equal (get-text-property
+                      (point-min)
+                      'codex-ide-markdown-table-render-width)
+                     38))
+      (goto-char (point-min))
+      (search-forward "foo.el")
+      (should (button-at (match-beginning 0))))))
+
+(ert-deftest codex-ide-renderer-table-width-override-supersedes-static-cap ()
+  (let ((codex-ide-renderer-table-max-width 20)
+        (codex-ide-renderer-table-max-cell-width nil)
+        (codex-ide-renderer-table-min-cell-width 6))
+    (should (equal (codex-ide-renderer-table--constrain-widths
+                    '(30)
+                    40)
+                   '(30)))))
+
+(ert-deftest codex-ide-renderer-table-rerenders-existing-table-for-new-width ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width nil)
+          (codex-ide-renderer-table-max-cell-width nil)
+          (codex-ide-renderer-table-min-cell-width 6)
+          (codex-ide-renderer-table-max-width-override 120))
+      (insert "| File | Summary |\n")
+      (insert "| --- | --- |\n")
+      (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This is a long table cell that should wrap after rerendering. |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (should (string-prefix-p "| File" (buffer-string)))
+      (codex-ide-renderer-table-rerender (point-min) (point-max) 38)
+      (should (string-prefix-p
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
+                   "┌"
+                 "+")
+               (buffer-string)))
+      (should (equal (get-text-property
+                      (point-min)
+                      'codex-ide-markdown-table-render-width)
+                     38))
+      (goto-char (point-min))
+      (search-forward "foo.el")
+      (should (button-at (match-beginning 0))))))
+
+(ert-deftest codex-ide-renderer-table-layout-window-prefers-selected-window ()
+  (let ((buffer (get-buffer-create " *codex-ide-renderer-table-selected*")))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (set-window-buffer (selected-window) buffer)
+          (let ((selected (selected-window)))
+            (split-window-right)
+            (should (eq (codex-ide-renderer-table-layout-window buffer)
+                        selected))))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-window-width-leaves-margin ()
+  (let ((buffer (get-buffer-create " *codex-ide-renderer-table-margin*")))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (set-window-buffer (selected-window) buffer)
+          (let ((codex-ide-renderer-table-window-margin 4))
+            (cl-letf (((symbol-function 'window-body-width)
+                       (lambda (_window &optional _pixelwise) 80)))
+              (should (equal
+                       (codex-ide-renderer-table-max-width-for-buffer
+                        buffer)
+                       76)))))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-layout-window-uses-smallest-unselected-window ()
+  (let ((buffer (get-buffer-create " *codex-ide-renderer-table-smallest*"))
+        (other-buffer (get-buffer-create " *codex-ide-renderer-table-other*")))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (set-window-buffer (selected-window) other-buffer)
+          (let* ((wide (split-window-right))
+                 (narrow (split-window wide nil 'right)))
+            (set-window-buffer wide buffer)
+            (set-window-buffer narrow buffer)
+            (cl-letf (((symbol-function 'window-body-width)
+                       (lambda (window &optional _pixelwise)
+                         (if (eq window narrow) 40 100))))
+              (should (eq (codex-ide-renderer-table-layout-window buffer)
+                          narrow)))))
+      (kill-buffer buffer)
+      (kill-buffer other-buffer))))
+
+(ert-deftest codex-ide-renderer-table-rerender-is-debounced ()
+  (with-temp-buffer
+    (let ((buffer (current-buffer))
+          (scheduled nil)
+          (cancelled nil)
+          (timer-1 'codex-ide-renderer-test-timer-1)
+          (timer-2 'codex-ide-renderer-test-timer-2))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (seconds repeat function buffer width)
+                   (let ((timer (if scheduled timer-2 timer-1)))
+                     (push (list seconds repeat function buffer width timer)
+                           scheduled)
+                     timer)))
+                ((symbol-function 'timerp)
+                 (lambda (object)
+                   (memq object (list timer-1 timer-2))))
+                ((symbol-function 'cancel-timer)
+                 (lambda (timer)
+                   (push timer cancelled))))
+        (codex-ide-renderer-table--schedule-rerender buffer 80)
+        (codex-ide-renderer-table--schedule-rerender buffer 72)
+        (should (= (length scheduled) 2))
+        (should (equal cancelled (list timer-1)))
+        (should (equal codex-ide-renderer-table--pending-rerender-width
+                       72))
+        (should (eq codex-ide-renderer-table--rerender-timer
+                    timer-2))))))
+
+(ert-deftest codex-ide-renderer-table-renders-indented-pipe-tables ()
+  (with-temp-buffer
+    (insert "Indented table inside a list item:\n\n    | Remote | Branch | Purpose |\n    | --- | --- | --- |\n    | upstream | main | PR base |\n    | fork | topic-branch | PR head |\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+    (should (string-match-p "^    | Remote   | Branch       | Purpose |$"
+                            (buffer-string)))
+    (should (string-match-p "^    |----------|--------------|---------|$"
+                            (buffer-string)))
+    (should (string-match-p "^    | upstream | main         | PR base |$"
+                            (buffer-string)))
+    (should-not (string-match-p "^    |   | Remote" (buffer-string)))))
+
+(provide 'codex-ide-renderer-table-tests)
+
+;;; codex-ide-renderer-table-tests.el ends here

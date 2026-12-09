@@ -9839,7 +9839,7 @@
       (search-forward "Bob")
       (should-error (delete-char -1) :type 'text-read-only)))
 
-  (ert-deftest codex-ide-renderer-rerender-markdown-tables-preserves-read-only ()
+  (ert-deftest codex-ide-renderer-table-rerender-preserves-read-only ()
     (with-temp-buffer
       (insert "| Description | Count |\n| --- | ---: |\n| This is a long table cell that should wrap | 3 |\n")
       (codex-ide-renderer-freeze-region (point-min) (point-max))
