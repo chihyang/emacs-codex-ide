@@ -346,6 +346,26 @@ for batch callers that already presented a single confirmation.
 
 (register-definition-prefixes "codex-ide-renderer" '("codex-ide-"))
 
+
+;;; Generated autoloads from codex-ide-renderer-core.el
+
+(register-definition-prefixes "codex-ide-renderer-core" '("codex-ide-"))
+
+
+;;; Generated autoloads from codex-ide-renderer-code.el
+
+(register-definition-prefixes "codex-ide-renderer-code" '("codex-ide-"))
+
+
+;;; Generated autoloads from codex-ide-renderer-table.el
+
+(register-definition-prefixes "codex-ide-renderer-table" '("codex-ide-"))
+
+
+;;; Generated autoloads from codex-ide-renderer-markdown.el
+
+(register-definition-prefixes "codex-ide-renderer-markdown" '("codex-ide-"))
+
 
 ;;; Generated autoloads from codex-ide-debug-info.el
 
