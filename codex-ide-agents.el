@@ -20,6 +20,10 @@
 (require 'codex-ide-session-list)
 (require 'codex-ide-help)
 
+;; Defined in mule-util before Emacs 31, which is not loaded until
+;; `truncate-string-to-width' runs; declared so binding it is dynamic.
+(defvar truncate-string-ellipsis)
+
 ;;;###autoload
 (defcustom codex-ide-agents-auto-refresh-interval 5
   "Seconds between fallback refreshes of visible agents buffers.
