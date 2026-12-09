@@ -464,7 +464,11 @@ Bind `session', `process', `project', `messages', and `requests', the
 `codex-ide--request-sync' calls made, newest first."
   (declare (indent 0) (debug t))
   `(let* ((project (file-name-as-directory
-                    (codex-ide-test--make-temp-project)))
+                    ;; Snapshots record buffer positions, which move with
+                    ;; the length of the project path the transcript shows:
+                    ;; make it the same wherever TMPDIR is.
+                    (let ((temporary-file-directory "/tmp/"))
+                      (codex-ide-test--make-temp-project))))
           (codex-ide-golden--replacements
            (list (cons (directory-file-name project) "<project>")
                  (cons (directory-file-name (abbreviate-file-name project))

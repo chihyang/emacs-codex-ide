@@ -65,7 +65,8 @@
                (lambda (entry)
                  (substring-no-properties (aref (cadr entry) 4)))
                entries)
-              (list project-a project-b))))
+              ;; Directories are shown as `abbreviate-file-name' shows them.
+              (mapcar #'abbreviate-file-name (list project-a project-b)))))
           (should-not (string-match-p "Thread ID" (buffer-string))))))))
 
 (ert-deftest codex-ide-agents-filters-narrow-and-widen-without-refetching ()
@@ -163,7 +164,8 @@
             (should (equal (shown) '("thread-a" "thread-l")))
             ;; An existing parent directory is still a regexp, not exact.
             (cl-letf (((symbol-function 'completing-read)
-                       (lambda (&rest _) root-dir)))
+                       ;; As shown, which abbreviates a directory under HOME.
+                       (lambda (&rest _) (abbreviate-file-name root-dir))))
               (codex-ide-agents-filter-by-directory))
             (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
             (cl-letf (((symbol-function 'completing-read)

@@ -296,7 +296,11 @@
         (should-not (string-match-p "(" (describe id)))))))
 
 (ert-deftest codex-ide-session-log-detail-page-links-and-folds ()
-  (let* ((root (file-name-as-directory (make-temp-file "codex-log-page-" t)))
+  (let* ((root (file-name-as-directory
+                ;; Log lines are cut to the window, so the paths searched
+                ;; for must be short, wherever TMPDIR is.
+                (let ((temporary-file-directory "/tmp/"))
+                  (make-temp-file "codex-log-page-" t))))
          (a (expand-file-name "a.el" root))
          (graph (codex-ide-graph-from-thread-read
                  `((thread
@@ -355,7 +359,7 @@
               (should (codex-ide-section-hidden section))
               (should (invisible-p (codex-ide-section-body-start section)))))
           (with-current-buffer log
-            (codex-ide-session-log-test--goto (concat "`-+ " a))
+            (codex-ide-session-log-test--goto (concat "`-+ " (abbreviate-file-name a)))
             (codex-ide-session-log-show-or-scroll-up))
           (with-current-buffer codex-ide-session-log--detail-buffer-name
             ;; Each changed file is a section; RET on a diff line visits the
@@ -1233,7 +1237,11 @@
           (kill-buffer diff))))))
 
 (ert-deftest codex-ide-session-log-visits-changed-files ()
-  (let* ((root (file-name-as-directory (make-temp-file "codex-log-files-" t)))
+  (let* ((root (file-name-as-directory
+                ;; Log lines are cut to the window, so the paths searched
+                ;; for must be short, wherever TMPDIR is.
+                (let ((temporary-file-directory "/tmp/"))
+                  (make-temp-file "codex-log-files-" t))))
          (a (expand-file-name "a.el" root))
          (b (expand-file-name "src/b.el" root))
          (graph (codex-ide-graph-from-thread-read
@@ -1260,7 +1268,7 @@
           (setq log (codex-ide-session-log-show-thread "t3" root graph))
           (with-current-buffer log
             ;; One file: open it at the first changed line.
-            (codex-ide-session-log-test--goto (concat "| + " a))
+            (codex-ide-session-log-test--goto (concat "| + " (abbreviate-file-name a)))
             (codex-ide-session-log-visit-file)
             (setq visited (list buffer-file-name (line-number-at-pos)))
             (should (equal visited (list a 3)))
@@ -1268,7 +1276,7 @@
             ;; Several files: pick one with the @ picker, limited to them.
             (with-current-buffer log
               ;; The line lists both paths, truncated to the window.
-              (codex-ide-session-log-test--goto (concat "`-+ " a))
+              (codex-ide-session-log-test--goto (concat "`-+ " (abbreviate-file-name a)))
               (cl-letf (((symbol-function 'completing-read)
                          (lambda (_prompt collection &rest _)
                            (setq candidates collection
@@ -1286,7 +1294,7 @@
             ;; A file that no longer exists is reported, not created.
             (delete-file a)
             (with-current-buffer log
-              (codex-ide-session-log-test--goto (concat "| + " a))
+              (codex-ide-session-log-test--goto (concat "| + " (abbreviate-file-name a)))
               (should-error (codex-ide-session-log-visit-file) :type 'user-error)
               (should-not (get-file-buffer a))
               ;; Only file change lines have files to open.
