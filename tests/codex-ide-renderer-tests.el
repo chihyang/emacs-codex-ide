@@ -1155,7 +1155,7 @@ BODY may refer to the lexical variable `session'."
    (codex-ide--render-current-agent-message-markdown-streaming session "msg-1")
    (should (equal (buffer-string) "Before it\n$$\na*b*c\n$$\nafter\n"))
    (should (equal (mapcar (lambda (f) (plist-get f :latex))
-                          (codex-ide-markdown-math-in-region
+                          (codex-ide-renderer-math-in-region
                            (point-min) (point-max)))
                   '("\na*b*c\n")))))
 
@@ -1174,7 +1174,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-math-rerender-replaces-drawing ()
   (with-temp-buffer
     (insert "See $x$ here.\n")
-    (let ((codex-ide-markdown-math-functions
+    (let ((codex-ide-renderer-math-functions
            (list (lambda (start end _info)
                    (overlay-put (make-overlay start end)
                                 'codex-ide-markdown-math t)))))

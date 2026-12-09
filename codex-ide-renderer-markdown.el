@@ -8,7 +8,7 @@
 
 ;; Renders the markdown of a reply in place.  The passes run in order:
 ;; fenced code blocks, tables, file links, inline code, math (marked, not
-;; drawn; see `codex-ide-markdown-math'), then emphasis.  Passes coordinate
+;; drawn; see `codex-ide-renderer-math'), then emphasis.  Passes coordinate
 ;; through the `codex-ide-markdown' text property: a later pass skips
 ;; text an earlier one rendered.  Rendering a region again first clears
 ;; it, restoring any source a pass replaced.
@@ -20,7 +20,7 @@
 ;; flash.
 ;;
 ;; It depends on `codex-ide-renderer-core', `codex-ide-renderer-code',
-;; `codex-ide-renderer-table' and `codex-ide-markdown-math'.
+;; `codex-ide-renderer-table' and `codex-ide-renderer-math'.
 
 ;;; Code:
 
@@ -29,7 +29,7 @@
 (require 'codex-ide-renderer-core)
 (require 'codex-ide-renderer-code)
 (require 'codex-ide-renderer-table)
-(require 'codex-ide-markdown-math)
+(require 'codex-ide-renderer-math)
 
 (defconst codex-ide-renderer--streaming-deferred-invisibility
   'codex-ide-renderer-markdown-deferred
@@ -127,7 +127,7 @@ immediately."
            ((get-text-property pos 'codex-ide-markdown-math)
             ;; Math keeps its text and adds no face; clear only the marks
             ;; and whatever drew the formula.
-            (codex-ide-markdown-math-clear pos next)
+            (codex-ide-renderer-math-clear pos next)
             (goto-char next))
            ((get-text-property pos 'codex-ide-markdown)
             (remove-text-properties
@@ -603,7 +603,7 @@ intentionally ignored."
               code-end (match-end 0)
               '(display ""
 			codex-ide-markdown t)))))
-       (codex-ide-markdown-math-mark-region start (marker-position end-marker))
+       (codex-ide-renderer-math-mark-region start (marker-position end-marker))
        (codex-ide-renderer--render-markdown-emphasis
         start
         (marker-position end-marker)
@@ -748,7 +748,7 @@ intentionally ignored."
                             stop t))
                   (goto-char table-end))
                 t)))
-           ((let ((math-end (codex-ide-markdown-math-open-block-end limit)))
+           ((let ((math-end (codex-ide-renderer-math-open-block-end limit)))
               (pcase math-end
                 ('nil nil)
                 ('pending

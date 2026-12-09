@@ -22,12 +22,13 @@
 ;;   `codex-ide-renderer-core'      shared primitives, keymaps, file links
 ;;   `codex-ide-renderer-code'      code block fontification
 ;;   `codex-ide-renderer-table'     markdown tables
+;;   `codex-ide-renderer-math'      finding math formulas
 ;;   `codex-ide-renderer-markdown'  the markdown pipeline and streaming
 ;;
-;; None of them depends on anything outside the renderer modules and
-;; `codex-ide-markdown-math'.  In practice that means it should not depend on
-;; session objects, app-server protocol payloads, project/session lookup
-;; helpers, or higher-level controller modules.  It may depend on stock Emacs
+;; None of them depends on anything outside these modules.  In practice
+;; that means this file should not depend on session objects, app-server
+;; protocol payloads, project/session lookup helpers, or higher-level
+;; controller modules.  It may depend on stock Emacs
 ;; libraries and buffer-local state, but callers should supply any session- or
 ;; application-specific meaning explicitly rather than having the renderer infer
 ;; it.

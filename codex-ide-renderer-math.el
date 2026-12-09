@@ -1,4 +1,4 @@
-;;; codex-ide-markdown-math.el --- Math snippets in rendered markdown -*- lexical-binding: t; -*-
+;;; codex-ide-renderer-math.el --- Math snippets in rendered markdown -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026
 
@@ -36,10 +36,10 @@
 ;;   :open     the opening delimiter
 ;;   :close    the closing delimiter
 ;;
-;; `codex-ide-markdown-math-at' and `codex-ide-markdown-math-in-region'
+;; `codex-ide-renderer-math-at' and `codex-ide-renderer-math-in-region'
 ;; return these plists with the formula's :start and :end added.
-;; `codex-ide-markdown-math-functions' runs for each formula as it is
-;; marked, so a drawing step can plug in; `codex-ide-markdown-math-clear'
+;; `codex-ide-renderer-math-functions' runs for each formula as it is
+;; marked, so a drawing step can plug in; `codex-ide-renderer-math-clear'
 ;; undoes both the marks and the drawing.
 ;;
 ;; This file depends on no other codex-ide file.
@@ -48,47 +48,47 @@
 
 (require 'seq)
 
-(defvar codex-ide-markdown-math-functions nil
+(defvar codex-ide-renderer-math-functions nil
   "Abnormal hook run for each math formula as it is marked.
 Each function receives START, END, and the formula's plist (see
-`codex-ide-markdown-math-at' for its keys).  Functions must not change
+`codex-ide-renderer-math-at' for its keys).  Functions must not change
 the buffer's text.  They may draw only with the text properties in
-`codex-ide-markdown-math-drawing-properties' and with overlays whose
+`codex-ide-renderer-math-drawing-properties' and with overlays whose
 `codex-ide-markdown-math' property is t, because those are what
-`codex-ide-markdown-math-clear' removes when the formula is rendered
+`codex-ide-renderer-math-clear' removes when the formula is rendered
 again.")
 
-(defconst codex-ide-markdown-math-drawing-properties
+(defconst codex-ide-renderer-math-drawing-properties
   '(display help-echo)
   "Text properties a drawing function may put on a formula.
-`codex-ide-markdown-math-clear' removes them with the formula's marks.")
+`codex-ide-renderer-math-clear' removes them with the formula's marks.")
 
-(defconst codex-ide-markdown-math--open-pattern
+(defconst codex-ide-renderer-math--open-pattern
   "\\$\\$\\|\\\\\\[\\|\\\\(\\|\\$"
   "Pattern matching an opening math delimiter, longest first.")
 
-(defconst codex-ide-markdown-math--display-open-pattern
+(defconst codex-ide-renderer-math--display-open-pattern
   "\\$\\$\\|\\\\\\["
   "Pattern matching an opening display math delimiter.")
 
-(defconst codex-ide-markdown-math--delimiters
+(defconst codex-ide-renderer-math--delimiters
   '(("$$" "$$" t)
     ("\\[" "\\]" t)
     ("\\(" "\\)" nil)
     ("$" "$" nil))
   "Math delimiters as (OPEN CLOSE DISPLAY) lists.")
 
-(defun codex-ide-markdown-math--escaped-p (pos)
+(defun codex-ide-renderer-math--escaped-p (pos)
   "Return non-nil when the character at POS follows an odd number of backslashes."
   (save-excursion
     (goto-char pos)
     (= 1 (% (- (skip-chars-backward "\\\\")) 2))))
 
-(defun codex-ide-markdown-math--rendered-p (start end)
+(defun codex-ide-renderer-math--rendered-p (start end)
   "Return non-nil when any text from START to END is already rendered."
   (text-property-not-all start end 'codex-ide-markdown nil))
 
-(defun codex-ide-markdown-math--paragraph-end (pos limit)
+(defun codex-ide-renderer-math--paragraph-end (pos limit)
   "Return the start of the first blank line after POS, or LIMIT."
   (save-excursion
     (goto-char pos)
@@ -96,23 +96,23 @@ again.")
         (1+ (match-beginning 0))
       limit)))
 
-(defun codex-ide-markdown-math--close (open body-start limit)
+(defun codex-ide-renderer-math--close (open body-start limit)
   "Return (BODY-END . END) for the delimiter closing OPEN, or nil.
 Search from BODY-START, no further than LIMIT.  Display math stops at a
 blank line, inline math at the end of the line."
   (pcase-let ((`(,close ,display)
-               (cdr (assoc open codex-ide-markdown-math--delimiters))))
+               (cdr (assoc open codex-ide-renderer-math--delimiters))))
     (save-excursion
       (goto-char body-start)
       (let ((bound (if display
-                       (codex-ide-markdown-math--paragraph-end body-start limit)
+                       (codex-ide-renderer-math--paragraph-end body-start limit)
                      (min limit (line-end-position))))
             (found nil))
         (while (and (not found)
                     (search-forward close bound t))
           (let ((body-end (match-beginning 0))
                 (end (match-end 0)))
-            (unless (codex-ide-markdown-math--escaped-p body-end)
+            (unless (codex-ide-renderer-math--escaped-p body-end)
               (cond
                ((not (equal open "$"))
                 (when (> body-end body-start)
@@ -120,13 +120,13 @@ blank line, inline math at the end of the line."
                ;; The first unescaped `$' must close inline math, so in
                ;; "$5 and $x$" the price opens nothing.
                ((and (> body-end body-start)
-                     (codex-ide-markdown-math--dollar-close-p body-end end))
+                     (codex-ide-renderer-math--dollar-close-p body-end end))
                 (setq found (cons body-end end)))
                (t
                 (setq found 'none))))))
         (and (consp found) found)))))
 
-(defun codex-ide-markdown-math--dollar-close-p (body-end end)
+(defun codex-ide-renderer-math--dollar-close-p (body-end end)
   "Return non-nil when the `$' from BODY-END to END can close inline math.
 It needs a non-space character before it, and none of a letter, digit,
 `-' or `_' after it, which would make it a skill mention's sigil."
@@ -137,17 +137,17 @@ It needs a non-space character before it, and none of a letter, digit,
                    (or (memq after '(?- ?_))
                        (string-match-p "[[:alnum:]]" (string after))))))))
 
-(defun codex-ide-markdown-math--dollar-open-p (body-start)
+(defun codex-ide-renderer-math--dollar-open-p (body-start)
   "Return non-nil when a `$' ending at BODY-START can open inline math."
   (let ((after (char-after body-start)))
     (and after
          (not (memq after '(?\s ?\t ?\n))))))
 
-(defun codex-ide-markdown-math--mark (start body-start body-end end open)
+(defun codex-ide-renderer-math--mark (start body-start body-end end open)
   "Mark the formula from START to END, opened by OPEN.
 Its body runs from BODY-START to BODY-END."
   (pcase-let* ((`(,close ,display)
-                (cdr (assoc open codex-ide-markdown-math--delimiters)))
+                (cdr (assoc open codex-ide-renderer-math--delimiters)))
                (info (list :latex (buffer-substring-no-properties
                                    body-start body-end)
                            :display display
@@ -156,29 +156,29 @@ Its body runs from BODY-START to BODY-END."
     (add-text-properties start end
                          `(codex-ide-markdown t
                            codex-ide-markdown-math ,info))
-    (run-hook-with-args 'codex-ide-markdown-math-functions start end info)))
+    (run-hook-with-args 'codex-ide-renderer-math-functions start end info)))
 
-(defun codex-ide-markdown-math-mark-region (start end)
+(defun codex-ide-renderer-math-mark-region (start end)
   "Find and mark the math formulas between START and END.
 Leave point after the last formula examined."
   (goto-char start)
-  (while (re-search-forward codex-ide-markdown-math--open-pattern end t)
+  (while (re-search-forward codex-ide-renderer-math--open-pattern end t)
     (let* ((open-start (match-beginning 0))
            (body-start (match-end 0))
            (open (match-string-no-properties 0))
            (close (and (not (get-text-property open-start 'codex-ide-markdown))
-                       (not (codex-ide-markdown-math--escaped-p open-start))
+                       (not (codex-ide-renderer-math--escaped-p open-start))
                        (or (not (equal open "$"))
-                           (codex-ide-markdown-math--dollar-open-p body-start))
-                       (codex-ide-markdown-math--close open body-start end))))
+                           (codex-ide-renderer-math--dollar-open-p body-start))
+                       (codex-ide-renderer-math--close open body-start end))))
       (when (and close
-                 (not (codex-ide-markdown-math--rendered-p
+                 (not (codex-ide-renderer-math--rendered-p
                        open-start (cdr close))))
-        (codex-ide-markdown-math--mark
+        (codex-ide-renderer-math--mark
          open-start body-start (car close) (cdr close) open)
         (goto-char (cdr close))))))
 
-(defun codex-ide-markdown-math--line-code-spans (line-start line-end)
+(defun codex-ide-renderer-math--line-code-spans (line-start line-end)
   "Return the closed inline code spans from LINE-START to LINE-END.
 Each is a (START . END) pair.  Streaming scans lines before inline code
 is rendered, so it finds the spans itself."
@@ -189,7 +189,7 @@ is rendered, so it finds the spans itself."
         (push (cons (match-beginning 0) (match-end 0)) spans))
       spans)))
 
-(defun codex-ide-markdown-math-open-block-end (limit)
+(defun codex-ide-renderer-math-open-block-end (limit)
   "Return where a display formula opened on the current line ends.
 Search from the start of the current line, no further than LIMIT.
 Return nil when the line leaves no display formula open, `pending' when
@@ -198,27 +198,27 @@ before LIMIT, and otherwise the end of the line holding the closing
 delimiter.  Streaming uses this to hold an unfinished formula back."
   (save-excursion
     (let* ((line-end (line-end-position))
-           (code-spans (codex-ide-markdown-math--line-code-spans
+           (code-spans (codex-ide-renderer-math--line-code-spans
                         (line-beginning-position) line-end))
            (result nil))
       (beginning-of-line)
       (while (and (not result)
                   (re-search-forward
-                   codex-ide-markdown-math--display-open-pattern line-end t))
+                   codex-ide-renderer-math--display-open-pattern line-end t))
         (let ((open-start (match-beginning 0))
               (open (match-string-no-properties 0))
               (body-start (match-end 0)))
           (unless (or (get-text-property open-start 'codex-ide-markdown)
-                      (codex-ide-markdown-math--escaped-p open-start)
+                      (codex-ide-renderer-math--escaped-p open-start)
                       (seq-some (lambda (span)
                                   (and (<= (car span) open-start)
                                        (< open-start (cdr span))))
                                 code-spans))
-            (let ((close (codex-ide-markdown-math--close
+            (let ((close (codex-ide-renderer-math--close
                           open body-start limit)))
               (cond
                ((null close)
-                (when (>= (codex-ide-markdown-math--paragraph-end
+                (when (>= (codex-ide-renderer-math--paragraph-end
                            body-start limit)
                           limit)
                   (setq result 'pending)))
@@ -229,7 +229,7 @@ delimiter.  Streaming uses this to hold an unfinished formula back."
                 (goto-char (cdr close))))))))
       result)))
 
-(defun codex-ide-markdown-math-clear (start end)
+(defun codex-ide-renderer-math-clear (start end)
   "Remove the math marks and drawing between START and END.
 The formulas' text is left as it is."
   (remove-overlays start end 'codex-ide-markdown-math t)
@@ -238,13 +238,13 @@ The formulas' text is left as it is."
    (apply #'append
           '(codex-ide-markdown-math nil codex-ide-markdown nil)
           (mapcar (lambda (property) (list property nil))
-                  codex-ide-markdown-math-drawing-properties))))
+                  codex-ide-renderer-math-drawing-properties))))
 
-(defun codex-ide-markdown-math-at (pos)
+(defun codex-ide-renderer-math-at (pos)
   "Return the math formula at POS as a plist, or nil.
 The plist holds :start and :end, the bounds of the formula's source
 including its delimiters, plus :latex, :display, :open and :close (see
-the commentary of `codex-ide-markdown-math')."
+the commentary of `codex-ide-renderer-math')."
   (when-let* ((info (get-text-property pos 'codex-ide-markdown-math)))
     (let ((start (if (and (> pos (point-min))
                           (eq (get-text-property (1- pos)
@@ -257,13 +257,13 @@ the commentary of `codex-ide-markdown-math')."
                 pos 'codex-ide-markdown-math nil (point-max))))
       (append (list :start start :end end) info))))
 
-(defun codex-ide-markdown-math-in-region (start end)
+(defun codex-ide-renderer-math-in-region (start end)
   "Return the math formulas overlapping START to END, in buffer order.
-Each is a plist as returned by `codex-ide-markdown-math-at'."
+Each is a plist as returned by `codex-ide-renderer-math-at'."
   (let ((pos start)
         (formulas nil))
     (while (< pos end)
-      (if-let* ((formula (codex-ide-markdown-math-at pos)))
+      (if-let* ((formula (codex-ide-renderer-math-at pos)))
           (progn
             (push formula formulas)
             (setq pos (plist-get formula :end)))
@@ -271,6 +271,6 @@ Each is a plist as returned by `codex-ide-markdown-math-at'."
                    pos 'codex-ide-markdown-math nil end))))
     (nreverse formulas)))
 
-(provide 'codex-ide-markdown-math)
+(provide 'codex-ide-renderer-math)
 
-;;; codex-ide-markdown-math.el ends here
+;;; codex-ide-renderer-math.el ends here

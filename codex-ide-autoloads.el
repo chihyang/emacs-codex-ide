@@ -228,9 +228,9 @@ This is used to bypass bridge-originated elicitation prompts when
 (register-definition-prefixes "codex-ide-mcp-elicitation" '("codex-ide-mcp-elicitation-"))
 
 
-;;; Generated autoloads from codex-ide-markdown-math.el
+;;; Generated autoloads from codex-ide-renderer-math.el
 
-(register-definition-prefixes "codex-ide-markdown-math" '("codex-ide-markdown-math-"))
+(register-definition-prefixes "codex-ide-renderer-math" '("codex-ide-renderer-math-"))
 
 
 ;;; Generated autoloads from codex-ide-mcp-bridge.el
