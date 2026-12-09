@@ -57,7 +57,6 @@
      1
      'accepted
      :decision "accept"
-     :result '((decision . "accept"))
      :resolved-at '(1 0 2 0))
     (should (= (codex-ide-approvals-data-count session :turn-id "turn-1") 2))
     (should (= (codex-ide-approvals-data-count
@@ -67,8 +66,7 @@
                1))
     (let ((approval (codex-ide-approvals-data-get session 1)))
       (should (eq (plist-get approval :status) 'accepted))
-      (should (equal (plist-get approval :decision) "accept"))
-      (should (equal (plist-get approval :result) '((decision . "accept")))))))
+      (should (equal (plist-get approval :decision) "accept")))))
 
 (ert-deftest codex-ide-approvals-data-clears-heavy-view-state-on-resolution ()
   (let ((session (make-codex-ide-session))
@@ -100,7 +98,6 @@
      7
      'declined
      :decision '((action . "decline"))
-     :result '((action . "decline"))
      :clear-view t)
     (let ((approval (codex-ide-approvals-data-get session 7)))
       (should (eq (plist-get approval :status) 'declined))

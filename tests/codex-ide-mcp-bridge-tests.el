@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'codex-ide-protocol-requests)
 (require 'codex-ide-test-fixtures)
 (require 'codex-ide)
 (require 'codex-ide-mcp-bridge)
@@ -168,13 +169,10 @@
 				 (let ((codex-ide-emacs-tool-bridge-name "editor")
 				       (codex-ide-emacs-bridge-require-approval nil))
 				   (should
-				    (codex-ide-mcp-bridge-request-exempt-from-approval-p
-				     '((serverName . "editor")
-				       (message . "Allow the editor MCP server to run tool \"emacs_get_buffer_diagnostics\"?"))))
+				    (codex-ide-mcp-bridge-request-exempt-from-approval-p "editor"))
 				   (should-not
 				    (codex-ide-mcp-bridge-request-exempt-from-approval-p
-				     '((serverName . "another-server")
-				       (message . "Allow another server to run search_web"))))))))
+				     "another-server"))))))
 
 (ert-deftest codex-ide-mcp-bridge-request-exempt-from-approval-respects-require-approval ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
@@ -182,9 +180,7 @@
 				 (let ((codex-ide-emacs-tool-bridge-name "editor")
 				       (codex-ide-emacs-bridge-require-approval t))
 				   (should-not
-				    (codex-ide-mcp-bridge-request-exempt-from-approval-p
-				     '((serverName . "editor")
-				       (message . "Allow the editor MCP server to run tool \"emacs_get_buffer_diagnostics\"?"))))))))
+				    (codex-ide-mcp-bridge-request-exempt-from-approval-p "editor"))))))
 
 (ert-deftest codex-ide-mcp-bridge-request-exempt-from-approval-ignores-shell-requests-from-emacs-paths ()
   (let ((project-dir (codex-ide-test--make-temp-project)))
@@ -193,7 +189,11 @@
 				       (codex-ide-emacs-bridge-require-approval nil))
 				   (should-not
 				    (codex-ide-mcp-bridge-request-exempt-from-approval-p
-				     '((threadId . "019d93c2-1e36-7e00-a71d-760a9b2fdba5")
+				     (plist-get
+				      ;; A shell approval names no MCP server.
+				      (codex-ide-protocol-requests-read
+				       'elicitation
+				       '((threadId . "019d93c2-1e36-7e00-a71d-760a9b2fdba5")
 				       (turnId . "019d93c3-5bc0-7910-b092-50b4a99fec66")
 				       (itemId . "call_KZFC1pPstKLWXaXy0AiDcVvZ")
 				       (reason . "Do you want me to overwrite your ~/.zshrc with random text as requested?")
@@ -209,7 +209,8 @@
 							     (execpolicy_amendment "/bin/zsh"
 										   "-lc"
 										   "printf '%s\n' 'J8vQ2mLp7Xc9rNt4Hb6K' > ~/.zshrc")))
-							   "cancel"))))))))
+							   "cancel")))
+				      :server-name)))))))
 
 (ert-deftest codex-ide-mcp-bridge-permissions-approval-still-prompts-for-bridge-requests ()
   (let ((project-dir (codex-ide-test--make-temp-project))
@@ -231,7 +232,7 @@
 					      ((symbol-function 'message)
 					       (lambda (format-string &rest args)
 						 (setq message-text (apply #'format format-string args)))))
-				      (codex-ide--handle-permissions-approval
+				      (codex-ide-test--handle-request 'permissions
 				       session
 				       17
 				       '((serverName . "editor")
@@ -273,7 +274,7 @@
 					      (lambda (_params)
 						(setq handler-called t)
 						'((action . "decline")))))
-				     (codex-ide--handle-elicitation-request
+				     (codex-ide-test--handle-request 'elicitation
 				      nil
 				      18
 				      '((serverName . "editor")

@@ -6374,7 +6374,7 @@
 						((symbol-function 'completing-read)
 						 (lambda (&rest _)
 						   (ert-fail "approval should not use completing-read"))))
-					(codex-ide--handle-command-approval
+					(codex-ide-test--handle-request 'command
 					 session
 					 42
 					 '((command . "git status")
@@ -6477,7 +6477,7 @@
 						 (lambda (format-string &rest args)
 						   (setq message-text
 							 (apply #'format format-string args)))))
-					(codex-ide--handle-command-approval
+					(codex-ide-test--handle-request 'command
 					 session
 					 42
 					 '((command . "git status")
@@ -6526,7 +6526,7 @@
 						   (lambda (_buffer &optional _action) window))
 						  ((symbol-function 'message)
 						   (lambda (&rest _) nil)))
-					  (codex-ide--handle-command-approval
+					  (codex-ide-test--handle-request 'command
 					   session
 					   42
 					   '((command . "git status")
@@ -6560,7 +6560,7 @@
 						   (lambda (_buffer &optional _action) window))
 						  ((symbol-function 'message)
 						   (lambda (&rest _) nil)))
-					  (codex-ide--handle-command-approval
+					  (codex-ide-test--handle-request 'command
 					   session
 					   42
 					   '((command . "git status")
@@ -6595,7 +6595,7 @@
 						 (lambda (_buffer &optional _action) (selected-window)))
 						((symbol-function 'message)
 						 (lambda (&rest _) nil)))
-					(codex-ide--handle-command-approval
+					(codex-ide-test--handle-request 'command
 					 session
 					 43
 					 '((command . "/bin/zsh -lc \"rg -n 'summarizes-rg|summarizes-sed' tests/codex-ide-tests.el codex-ide-renderer.el\"")
@@ -6631,7 +6631,7 @@
 						 (lambda (_buffer &optional _action) (selected-window)))
 						((symbol-function 'message)
 						 (lambda (&rest _) nil)))
-					(codex-ide--handle-command-approval
+					(codex-ide-test--handle-request 'command
 					 session
 					 43
 					 '((command . "git status"))))
@@ -6677,11 +6677,11 @@
 					       (lambda (_buffer &optional _action) (selected-window)))
 					      ((symbol-function 'message)
 					       (lambda (&rest _) nil)))
-				      (codex-ide--handle-command-approval
+				      (codex-ide-test--handle-request 'command
 				       session
 				       42
 				       '((command . "git status")))
-				      (codex-ide--handle-command-approval
+				      (codex-ide-test--handle-request 'command
 				       session
 				       43
 				       '((command . "pwd"))))
@@ -6741,7 +6741,7 @@
 					       (lambda (_buffer &optional _action) (selected-window)))
 					      ((symbol-function 'message)
 					       (lambda (&rest _) nil)))
-				      (codex-ide--handle-command-approval
+				      (codex-ide-test--handle-request 'command
 				       session
 				       42
 				       '((command . "git status"))))
@@ -6773,7 +6773,7 @@
 					      ((symbol-function 'message)
 					       (lambda (format-string &rest args)
 						 (setq message-text (apply #'format format-string args)))))
-				      (codex-ide--handle-command-approval
+				      (codex-ide-test--handle-request 'command
 				       session
 				       44
 				       '((command . "sort"))))
@@ -6833,7 +6833,7 @@
 							     (changes . (((path . "foo.txt")
 									  (diff . ,diff-text))))
 							     (status . "inProgress")))))))
-				      (codex-ide--handle-file-change-approval
+				      (codex-ide-test--handle-request 'file-change
 				       session
 				       45
 				       '((itemId . "file-change-1")
@@ -7290,7 +7290,7 @@
 							     (changes . (((path . "foo.txt")
 									  (diff . ,diff-text))))
 							     (status . "inProgress")))))))
-				      (codex-ide--handle-file-change-approval
+				      (codex-ide-test--handle-request 'file-change
 				       session
 				       45
 				       '((itemId . "file-change-1")
@@ -7346,7 +7346,7 @@
 								 (changes . (((path . "foo.txt")
 									      (diff . ,diff-text))))
 								 (status . "inProgress")))))))
-					  (codex-ide--handle-file-change-approval
+					  (codex-ide-test--handle-request 'file-change
 					   session
 					   45
 					   '((itemId . "file-change-1")
@@ -7414,7 +7414,7 @@
 							     (changes . (((path . "foo.txt")
 									  (diff . ,diff-text))))
 							     (status . "inProgress")))))))
-				      (codex-ide--handle-file-change-approval
+				      (codex-ide-test--handle-request 'file-change
 				       session
 				       45
 				       '((itemId . "file-change-1")
@@ -7538,7 +7538,7 @@
 							     (changes . (((path . "foo.txt")
 									  (diff . ,diff-text))))
 							     (status . "inProgress")))))))
-				      (codex-ide--handle-file-change-approval
+				      (codex-ide-test--handle-request 'file-change
 				       session
 				       45
 				       '((itemId . "file-change-1")
@@ -7597,7 +7597,7 @@
 							     (changes . (((path . "foo.txt")
 									  (diff . ,diff-text))))
 							     (status . "inProgress")))))))
-				      (codex-ide--handle-file-change-approval
+				      (codex-ide-test--handle-request 'file-change
 				       session
 				       45
 				       '((itemId . "file-change-1")
@@ -7671,7 +7671,7 @@
 					       (lambda (_buffer &optional _action) (selected-window)))
 					      ((symbol-function 'message)
 					       (lambda (&rest _) nil)))
-				      (codex-ide--handle-permissions-approval
+				      (codex-ide-test--handle-request 'permissions
 				       session
 				       43
 				       '((reason . "run a tool")
@@ -9575,17 +9575,13 @@
     (let ((codex-ide-emacs-bridge-require-approval nil)
           (codex-ide-emacs-tool-bridge-name "emacs"))
       (should
-       (codex-ide-mcp-bridge-request-exempt-from-approval-p
-	'((serverName . "emacs")
-          (message . "Allow the emacs MCP server to run tool \"emacs_show_file_buffer\"?"))))
+       (codex-ide-mcp-bridge-request-exempt-from-approval-p "emacs"))
       (let ((codex-ide-emacs-bridge-require-approval t))
 	(should-not
-	 (codex-ide-mcp-bridge-request-exempt-from-approval-p
-          '((serverName . "emacs")))))
+	 (codex-ide-mcp-bridge-request-exempt-from-approval-p "emacs")))
       (let ((codex-ide-emacs-bridge-require-approval nil))
 	(should-not
-	 (codex-ide-mcp-bridge-request-exempt-from-approval-p
-          '((serverName . "other")))))))
+	 (codex-ide-mcp-bridge-request-exempt-from-approval-p "other")))))
 
   (ert-deftest codex-ide-clear-markdown-properties-preserves-non-markdown-faces ()
     (with-temp-buffer

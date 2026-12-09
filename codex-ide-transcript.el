@@ -5561,13 +5561,6 @@ Signal an error when THREAD-READ lacks replayable transcript items."
       "approval"
     status))
 
-(defun codex-ide--approval-display-value (value)
-  "Return a compact display string for approval VALUE."
-  (cond
-   ((stringp value) value)
-   ((symbolp value) (symbol-name value))
-   (t (format "%S" value))))
-
 (defun codex-ide--approval-resolution-status (kind value)
   "Return normalized approval lifecycle status for KIND resolved as VALUE."
   (pcase kind
@@ -5648,27 +5641,20 @@ Signal an error when THREAD-READ lacks replayable transcript items."
       (if (not active-p)
           (message "Codex approval already resolved")
         (let* ((kind (plist-get approval :kind))
-               (result (codex-ide-protocol-requests-result
-                        kind
-                        value
-                        (plist-get approval :params)))
                (status (codex-ide--approval-resolution-status kind value)))
           (codex-ide-log-message
            session
            "%s approval resolved as %s"
            (capitalize (symbol-name kind))
-           (codex-ide--approval-display-value
-            (codex-ide-protocol-requests-wire-value
-             kind value (plist-get approval :params))))
+           (codex-ide-protocol-requests-answer-text session id value))
           (codex-ide--mark-approval-resolved approval label)
           (codex-ide-approvals-data-resolve
            session
            id
            status
            :decision value
-           :result result
            :clear-view t)
-          (codex-ide-protocol-requests-answer session id result)
+          (codex-ide-protocol-requests-answer session id value)
           (codex-ide--render-next-queued-approval session)
           (codex-ide--set-session-status
            session
@@ -6257,13 +6243,13 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
    '(("decline" . decline)
      ("cancel turn" . cancel))))
 
-(defun codex-ide--enqueue-interactive-request (session id kind params)
-  "Queue approval-like request ID of KIND with PARAMS for SESSION."
+(defun codex-ide--enqueue-interactive-request (session id kind request)
+  "Queue approval-like request ID of KIND showing REQUEST for SESSION."
   (codex-ide-approvals-data-add
    session
    id
    kind
-   params
+   request
    :status 'queued
    :turn-id (codex-ide-session-current-turn-id session))
   (codex-ide--set-session-status session "approval" 'approval-requested)
@@ -6274,15 +6260,14 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
    session
    :id id
    :kind kind
-   :params params)
+   :request request)
   (unless (codex-ide--active-approval-p session)
     (codex-ide--render-next-queued-approval session)))
 
 (defun codex-ide--render-command-approval (session approval)
   "Render queued command APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (request (codex-ide-protocol-requests-read
-                   'command (plist-get approval :params)))
+         (request (plist-get approval :request))
          (command (codex-ide--display-command-string
                    (or (plist-get request :command) "unknown command")))
          (choices (codex-ide--command-approval-choices
@@ -6301,8 +6286,7 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
 (defun codex-ide--render-file-change-approval (session approval)
   "Render queued file-change APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (request (codex-ide-protocol-requests-read
-                   'file-change (plist-get approval :params)))
+         (request (plist-get approval :request))
          (reason (or (plist-get request :reason) "approve file changes"))
          (choices '(("accept" . accept)
                     ("accept for session" . accept-for-session)
@@ -6329,8 +6313,7 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
 (defun codex-ide--render-permissions-approval (session approval)
   "Render queued permissions APPROVAL for SESSION."
   (let* ((id (plist-get approval :id))
-         (request (codex-ide-protocol-requests-read
-                   'permissions (plist-get approval :params)))
+         (request (plist-get approval :request))
          (permissions (plist-get request :permissions))
          (choices '(("grant for turn" . turn)
                     ("grant for session" . session)
@@ -6362,8 +6345,7 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
                 #'codex-ide--render-buffer-request-user-input)
               session
               (plist-get approval :id)
-              (codex-ide-protocol-requests-read
-               kind (plist-get approval :params))))
+              (plist-get approval :request)))
     (kind
      (error "Unsupported approval kind: %S" kind))))
 
@@ -6383,7 +6365,6 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      id
      'canceled
      :decision 'render-failed
-     :result nil
      :clear-view t)))
 
 (defun codex-ide--render-next-queued-approval (session)
@@ -6396,13 +6377,13 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
        (codex-ide--render-next-queued-approval session)))
     t))
 
-(defun codex-ide--handle-command-approval (&optional session id params)
+(defun codex-ide--handle-command-approval (&optional session id request)
   "Handle a command approval request for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (codex-ide--schedule-interactive-request
    session
    (lambda ()
-     (codex-ide--enqueue-interactive-request session id 'command params))
+     (codex-ide--enqueue-interactive-request session id 'command request))
    (lambda ()
      (codex-ide-log-message session "Command approval prompt quit; canceling turn")
      (codex-ide-protocol-requests-cancel session id 'command))
@@ -6414,13 +6395,13 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      (codex-ide-protocol-requests-fail
       session id 'command (error-message-string err)))))
 
-(defun codex-ide--handle-file-change-approval (&optional session id params)
+(defun codex-ide--handle-file-change-approval (&optional session id request)
   "Handle a file-change approval request for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (codex-ide--schedule-interactive-request
    session
    (lambda ()
-     (codex-ide--enqueue-interactive-request session id 'file-change params))
+     (codex-ide--enqueue-interactive-request session id 'file-change request))
    (lambda ()
      (codex-ide-log-message session "File-change approval prompt quit; canceling turn")
      (codex-ide-protocol-requests-cancel session id 'file-change))
@@ -6432,13 +6413,13 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      (codex-ide-protocol-requests-fail
       session id 'file-change (error-message-string err)))))
 
-(defun codex-ide--handle-permissions-approval (&optional session id params)
+(defun codex-ide--handle-permissions-approval (&optional session id request)
   "Handle a permissions approval request for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (codex-ide--schedule-interactive-request
    session
    (lambda ()
-     (codex-ide--enqueue-interactive-request session id 'permissions params))
+     (codex-ide--enqueue-interactive-request session id 'permissions request))
    (lambda ()
      (codex-ide-log-message session "Permissions approval prompt quit; declining")
      (codex-ide-protocol-requests-cancel session id 'permissions))
@@ -6450,22 +6431,20 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      (codex-ide-protocol-requests-fail
       session id 'permissions (error-message-string err)))))
 
-(defun codex-ide--handle-elicitation-request (&optional session id params)
+(defun codex-ide--handle-elicitation-request (&optional session id request)
   "Handle an MCP elicitation request for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (codex-ide--schedule-interactive-request
    session
    (lambda ()
      (if (and (fboundp 'codex-ide-mcp-bridge-request-exempt-from-approval-p)
-              (codex-ide-mcp-bridge-request-exempt-from-approval-p params))
+              (codex-ide-mcp-bridge-request-exempt-from-approval-p
+               (plist-get request :server-name)))
 	 (progn
            (codex-ide-log-message
             session "Elicitation request resolved as %s" "accept")
-           (codex-ide-protocol-requests-answer
-            session id
-            (codex-ide-protocol-requests-result
-             'elicitation '(:action accept) params)))
-       (codex-ide--enqueue-interactive-request session id 'elicitation params)))
+           (codex-ide-protocol-requests-answer session id '(:action accept)))
+       (codex-ide--enqueue-interactive-request session id 'elicitation request)))
    (lambda ()
      (codex-ide-log-message session "Elicitation request quit; canceling")
      (codex-ide-protocol-requests-cancel session id 'elicitation))
@@ -6477,13 +6456,13 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      (codex-ide-protocol-requests-fail
       session id 'elicitation (error-message-string err)))))
 
-(defun codex-ide--handle-request-user-input (&optional session id params)
+(defun codex-ide--handle-request-user-input (&optional session id request)
   "Handle a native request_user_input request for SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (codex-ide--schedule-interactive-request
    session
    (lambda ()
-     (codex-ide--enqueue-interactive-request session id 'user-input params))
+     (codex-ide--enqueue-interactive-request session id 'user-input request))
    (lambda ()
      (codex-ide-log-message session "User-input request quit")
      (codex-ide-protocol-requests-cancel session id 'user-input))
@@ -6493,20 +6472,21 @@ AMENDMENT is a command prefix Codex proposes to allow, a list of strings."
      (codex-ide-protocol-requests-fail
       session id 'user-input (error-message-string err)))))
 
-(defun codex-ide--handle-session-request (session kind id params)
-  "Show the request ID of KIND with PARAMS in SESSION's transcript.
-KIND is described in `codex-ide-protocol-requests.el'."
+(defun codex-ide--handle-session-request (session kind id request)
+  "Show the request ID of KIND in SESSION's transcript.
+KIND, and REQUEST, what the prompt shows, are described in
+`codex-ide-protocol-requests.el'."
   (pcase kind
     ('elicitation
-     (codex-ide--handle-elicitation-request session id params))
+     (codex-ide--handle-elicitation-request session id request))
     ('user-input
-     (codex-ide--handle-request-user-input session id params))
+     (codex-ide--handle-request-user-input session id request))
     ('command
-     (codex-ide--handle-command-approval session id params))
+     (codex-ide--handle-command-approval session id request))
     ('file-change
-     (codex-ide--handle-file-change-approval session id params))
+     (codex-ide--handle-file-change-approval session id request))
     ('permissions
-     (codex-ide--handle-permissions-approval session id params))))
+     (codex-ide--handle-permissions-approval session id request))))
 
 (setq codex-ide-protocol-receive-request-function
       #'codex-ide--handle-session-request)

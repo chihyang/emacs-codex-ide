@@ -51,10 +51,11 @@ mutation helpers in this module when possible."
   (gethash id (codex-ide-approvals-data-store session)))
 
 (cl-defun codex-ide-approvals-data-add
-    (session id kind params &key (status 'queued) turn-id view metadata created-at)
+    (session id kind request &key (status 'queued) turn-id view metadata created-at)
   "Add an unresolved approval record for SESSION request ID.
 
-KIND identifies the approval family.  PARAMS are the protocol request params.
+KIND identifies the approval family.  REQUEST is what its prompt shows, as
+`codex-ide-protocol-requests-read' returns it.
 TURN-ID should be captured at request creation time rather than inferred during
 resolution.  STATUS is normally `queued' until the record is rendered, then
 `active' while its buttons are live.  VIEW contains render-only state such as
@@ -64,12 +65,11 @@ extension fields."
                  (list :id id
                        :kind kind
                        :status status
-                       :params params
+                       :request request
                        :turn-id turn-id
                        :created-at (or created-at (current-time))
                        :resolved-at nil
                        :decision nil
-                       :result nil
                        :view view)
                  metadata)))
     (puthash id record (codex-ide-approvals-data-store session))
@@ -166,21 +166,19 @@ elicitation field state are no longer needed for resolved approval behavior."
   (plist-put approval :view nil))
 
 (cl-defun codex-ide-approvals-data-resolve
-    (session id status &key decision result resolved-at clear-view)
+    (session id status &key decision resolved-at clear-view)
   "Mark SESSION approval ID as resolved with STATUS.
 
-DECISION stores the user-facing/raw decision value.  RESULT stores the protocol
-response payload sent back to Codex.  When CLEAR-VIEW is non-nil, remove
-marker-heavy view state from the record after resolution."
+DECISION stores codex-ide's answer, as `codex-ide-protocol-requests.el'
+describes it.  When CLEAR-VIEW is non-nil, remove marker-heavy view state
+from the record after resolution."
   (let ((approval (codex-ide-approvals-data-get session id)))
     (when approval
       (setq approval
             (plist-put
              (plist-put
-              (plist-put
-               (plist-put approval :status status)
-               :decision decision)
-              :result result)
+              (plist-put approval :status status)
+              :decision decision)
              :resolved-at (or resolved-at (current-time))))
       (when clear-view
         (setq approval (codex-ide-approvals-data--clear-view approval)))

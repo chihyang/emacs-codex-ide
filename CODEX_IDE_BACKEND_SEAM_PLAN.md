@@ -111,10 +111,11 @@ commit audited by Codex):
   (`codex-ide-protocol-receive.el`), which hands the UI session events
   and request kinds through functions the UI registers; the UI never
   sees a JSON-RPC message.
-- Session events carry converted fields, never raw params; request
-  params are read into plists and answers are codex-ide's own values
-  (`accept-for-session`, `(:action accept)`, ...), turned into Codex's
-  by `codex-ide-protocol-requests.el`.
+- Session events carry converted fields, never raw params.  A server
+  request's params stay in `codex-ide-protocol-requests.el` until it is
+  answered: the UI gets what its prompt shows as a plist and answers by
+  id with codex-ide's own values (`accept-for-session`,
+  `(:action accept)`, ...), which the module turns into Codex's.
 - Every other payload the UI reads (token usage, rate limits, skills,
   plugins, collaboration modes) is converted into a documented plist
   by `codex-ide-protocol-payloads.el`; protocol functions return the

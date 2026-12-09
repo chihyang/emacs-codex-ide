@@ -88,8 +88,10 @@
                  '(:reason "net" :permissions nil)))
   (let ((request (codex-ide-protocol-requests-read
                   'elicitation
-                  '((request . ((mode . "url") (message . " Go ")
+                  '((serverName . "editor")
+                    (request . ((mode . "url") (message . " Go ")
                                 (url . "https://example.com")))))))
+    (should (equal (plist-get request :server-name) "editor"))
     (should (equal (plist-get request :mode) "url"))
     (should (equal (plist-get request :message) "Go"))
     (should (equal (plist-get request :url) "https://example.com"))
@@ -129,16 +131,38 @@
                    ((id . 8) (error . ((code . -32603) (message . "boom"))))))))
 
 (ert-deftest codex-ide-protocol-requests-answer-and-reject ()
-  (should (equal (codex-ide-protocol-requests-test--sent
-                   (codex-ide-protocol-requests-answer
-                    'session 9 '((decision . "accept")))
-                   (codex-ide-protocol-requests-reject
-                    'session 10 "item/unknown/request"))
-                 '(((id . 9) (result . ((decision . "accept"))))
-                   ((id . 10)
-                    (error . ((code . -32601)
-                              (message
-                               . "Unsupported method: item/unknown/request"))))))))
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session)))
+    ;; Receiving keeps the params and gives the UI what the prompt shows.
+    (should (equal (codex-ide-protocol-requests-receive
+                    session 'command 9
+                    '((command . "ls")
+                      (proposedExecpolicyAmendment . ("ls"))))
+                   '(:command "ls" :reason nil :amendment ("ls"))))
+    (should (equal (codex-ide-protocol-requests-answer-text
+                    session 9 'accept-for-session)
+                   "acceptForSession"))
+    ;; The answer is built from the kept params, which are then forgotten.
+    (should (equal (codex-ide-protocol-requests-test--sent
+                     (codex-ide-protocol-requests-answer
+                      session 9 'accept-with-amendment)
+                     (codex-ide-protocol-requests-reject
+                      session 10 "item/unknown/request"))
+                   '(((id . 9)
+                      (result
+                       . ((decision
+                           . ((acceptWithExecpolicyAmendment
+                               . ((execpolicy_amendment . ("ls")))))))))
+                     ((id . 10)
+                      (error . ((code . -32601)
+                                (message
+                                 . "Unsupported method: item/unknown/request")))))))
+    (should-error (codex-ide-protocol-requests-answer session 9 'accept))
+    ;; Canceling forgets a request too.
+    (codex-ide-protocol-requests-receive session 'command 11 nil)
+    (codex-ide-protocol-requests-test--sent
+      (codex-ide-protocol-requests-cancel session 11 'command))
+    (should-error (codex-ide-protocol-requests-answer session 11 'accept))))
 
 (provide 'codex-ide-protocol-requests-tests)
 

@@ -121,7 +121,8 @@ to `codex-ide-protocol-receive-event-function' when it concerns SESSION."
     (codex-ide-log-message session "Received server request %s (id=%s)" method id)
     (if-let* ((kind (codex-ide-protocol-requests-kind method)))
         (funcall codex-ide-protocol-receive-request-function
-                 session kind id params)
+                 session kind id
+                 (codex-ide-protocol-requests-receive session kind id params))
       (codex-ide-log-message session "Unsupported server request %s" method)
       (funcall codex-ide-protocol-receive-event-function
                session 'unsupported-request (list :method method))

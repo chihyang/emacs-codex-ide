@@ -186,7 +186,7 @@ When nil, `codex-ide' auto-accepts approval-like MCP elicitations that clearly
 refer to the configured Emacs MCP bridge server or one of its tools.")
 (custom-autoload 'codex-ide-emacs-bridge-require-approval "codex-ide-mcp-bridge" t)
 (autoload 'codex-ide-mcp-bridge-request-exempt-from-approval-p "codex-ide-mcp-bridge"
-  "Return non-nil when PARAMS describe an Emacs MCP bridge request.
+  "Return non-nil when SERVER-NAME is the Emacs MCP bridge's.
 
 This is used to bypass bridge-originated elicitation prompts when
 `codex-ide-emacs-bridge-require-approval' is nil.
@@ -276,7 +276,7 @@ elicitations that clearly refer to the configured Emacs MCP bridge server or
 one of its tools.")
 (custom-autoload 'codex-ide-emacs-bridge-require-approval "codex-ide-mcp-bridge" t)
 (autoload 'codex-ide-mcp-bridge-request-exempt-from-approval-p "codex-ide-mcp-bridge" "\
-Return non-nil when PARAMS describe an Emacs MCP bridge request.
+Return non-nil when SERVER-NAME is the Emacs MCP bridge's.
 
 This is used to bypass user confirmation for bridge-originated approval
 requests when `codex-ide-emacs-bridge-require-approval' is nil.

@@ -170,14 +170,13 @@ refer to the configured Emacs MCP bridge server or one of its tools."
   (or codex-ide-emacs-bridge-server-name server-name))
 
 ;;;###autoload
-(defun codex-ide-mcp-bridge-request-exempt-from-approval-p (params)
-  "Return non-nil when PARAMS describe an Emacs MCP bridge request.
+(defun codex-ide-mcp-bridge-request-exempt-from-approval-p (server-name)
+  "Return non-nil when SERVER-NAME is the Emacs MCP bridge's.
 
 This is used to bypass bridge-originated elicitation prompts when
 `codex-ide-emacs-bridge-require-approval' is nil."
   (and (not codex-ide-emacs-bridge-require-approval)
-       (equal (alist-get 'serverName params)
-              codex-ide-emacs-tool-bridge-name)))
+       (equal server-name codex-ide-emacs-tool-bridge-name)))
 
 ;;;###autoload
 (defun codex-ide-mcp-bridge-enabled-p ()

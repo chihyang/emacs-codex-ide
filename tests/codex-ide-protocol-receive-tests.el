@@ -49,7 +49,8 @@ Each call is (event SESSION-EVENT DATA), (request KIND ID PARAMS), or
                       (params . ((threadId . "t") (command . "ls")))))))))
     (should (equal (length calls) 1))
     (should (equal (seq-take (car calls) 3) '(request command 7)))
-    (should (equal (alist-get 'command (nth 3 (car calls))) "ls"))))
+    ;; The UI gets what the prompt shows, never the params.
+    (should (equal (plist-get (nth 3 (car calls)) :command) "ls"))))
 
 (ert-deftest codex-ide-protocol-receive-rejects-unsupported-requests-after-telling-the-ui ()
   (let* ((session (make-codex-ide-session :thread-id "t"))

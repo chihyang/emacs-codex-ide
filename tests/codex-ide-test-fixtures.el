@@ -27,6 +27,21 @@
     (file-name-directory (or load-file-name buffer-file-name))))
   "Repository root used by the codex-ide test suite.")
 
+(declare-function codex-ide--handle-session-request "codex-ide-transcript"
+                  (session kind id request))
+(declare-function codex-ide-protocol-requests-receive
+                  "codex-ide-protocol-requests" (session kind id params))
+
+(defun codex-ide-test--handle-request (kind session id params)
+  "Deliver Codex's request ID of KIND with PARAMS to SESSION's transcript.
+It goes through the protocol layer, which keeps PARAMS and passes the
+transcript what the prompt shows.  SESSION defaults as the handlers'
+does."
+  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (codex-ide--handle-session-request
+   session kind id
+   (codex-ide-protocol-requests-receive session kind id params)))
+
 (defun codex-ide-test--process-put (process key value)
   "Store VALUE at KEY on fake PROCESS."
   (setf (codex-ide-test-process-plist process)
