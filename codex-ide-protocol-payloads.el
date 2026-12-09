@@ -143,13 +143,19 @@ Skills without a name are left out."
 (defun codex-ide-protocol-payloads--source-label (source)
   "Return a readable label for a plugin SOURCE object, such as \"remote\".
 Fields other than the source type, such as a path or URL, follow it."
-  (if (and (listp source) (alist-get 'type source))
-      (string-join
-       (mapcar (lambda (field) (format "%s" (cdr field)))
-               (cons (assq 'type source)
-                     (seq-remove (lambda (field) (eq (car field) 'type))
-                                 source)))
-       " ")
+  ;; Every plugin in a catalog of tens of thousands gets a label, so this
+  ;; avoids generic sequence functions and formats only non-strings.
+  (if-let* (((listp source))
+            (type (alist-get 'type source)))
+      (let ((parts nil))
+        (dolist (field source)
+          (unless (eq (car field) 'type)
+            (let ((value (cdr field)))
+              (push (if (stringp value) value (format "%s" value)) parts))))
+        (mapconcat #'identity
+                   (cons (if (stringp type) type (format "%s" type))
+                         (nreverse parts))
+                   " "))
     source))
 
 (defun codex-ide-protocol-payloads--marketplace (marketplace)
@@ -164,6 +170,15 @@ Fields other than the source type, such as a path or URL, follow it."
 
 (defun codex-ide-protocol-payloads-plugin (plugin &optional marketplace)
   "Convert Codex's PLUGIN, listed in Codex's MARKETPLACE when known."
+  (codex-ide-protocol-payloads--plugin
+   plugin (and marketplace
+               (codex-ide-protocol-payloads--marketplace marketplace))))
+
+(defun codex-ide-protocol-payloads--plugin (plugin marketplace)
+  "Convert Codex's PLUGIN, listed in the converted MARKETPLACE.
+Plugins of one marketplace share its converted MARKETPLACE, which only
+reads the marketplace's own fields: copying a marketplace copies all its
+plugins, and a catalog lists tens of thousands of them."
   (let ((interface (let ((value (alist-get 'interface plugin)))
                      (and (listp value) value))))
     (list :id (alist-get 'id plugin)
@@ -188,20 +203,18 @@ Fields other than the source type, such as a path or URL, follow it."
           :category (alist-get 'category interface)
           :developer (alist-get 'developerName interface)
           :website (alist-get 'websiteUrl interface)
-          :marketplace (and marketplace
-                            (codex-ide-protocol-payloads--marketplace
-                             (assq-delete-all 'plugins
-                                              (copy-tree marketplace)))))))
+          :marketplace marketplace)))
 
 (defun codex-ide-protocol-payloads-plugins (response)
   "Convert Codex's plugin listing RESPONSE."
   (let (plugins errors)
     (dolist (marketplace (codex-ide-protocol-payloads--list
                           (alist-get 'marketplaces response)))
-      (dolist (plugin (codex-ide-protocol-payloads--list
-                       (alist-get 'plugins marketplace)))
-        (push (codex-ide-protocol-payloads-plugin plugin marketplace)
-              plugins)))
+      (let ((converted (codex-ide-protocol-payloads--marketplace marketplace)))
+        (dolist (plugin (codex-ide-protocol-payloads--list
+                         (alist-get 'plugins marketplace)))
+          (push (codex-ide-protocol-payloads--plugin plugin converted)
+                plugins))))
     (dolist (error (codex-ide-protocol-payloads--list
                     (alist-get 'marketplaceLoadErrors response)))
       (push (list :path (alist-get 'marketplacePath error)

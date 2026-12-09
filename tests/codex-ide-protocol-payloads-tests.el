@@ -80,6 +80,19 @@
     (should (equal (plist-get plugin :marketplace)
                    '(:name "m" :path nil :display-name "Market")))))
 
+(ert-deftest codex-ide-protocol-payloads-plugins-share-their-marketplace ()
+  ;; A catalog lists tens of thousands of plugins in one marketplace, so
+  ;; the marketplace is converted once, without its plugins, and shared.
+  (let* ((plugins (plist-get
+                   (codex-ide-protocol-payloads-plugins
+                    '((marketplaces . [((name . "m")
+                                        (plugins . [((name . "a"))
+                                                    ((name . "b"))]))])))
+                   :plugins))
+         (marketplace (plist-get (car plugins) :marketplace)))
+    (should (eq marketplace (plist-get (cadr plugins) :marketplace)))
+    (should (equal marketplace '(:name "m" :path nil :display-name "m")))))
+
 (ert-deftest codex-ide-protocol-payloads-plugin-detail ()
   (let ((detail (codex-ide-protocol-payloads-plugin-detail
                  '((plugin . ((summary . ((name . "a")))
