@@ -5,11 +5,13 @@
 ;; Codex reports the config a thread or turn actually uses (model,
 ;; reasoning effort, collaboration mode, approval policy, sandbox, ...) in
 ;; several notifications, nested in different containers.
-;; `codex-ide-protocol-turn-config-note' is the backend bookkeeping run for
-;; each session event before the transcript handles it: it remembers the
-;; reported model and effort, syncs plan mode, and compares the report
-;; with the config codex-ide submitted, warning once per distinct
-;; mismatch.
+;; The backend bookkeeping for each session event runs before the
+;; transcript handles it, in two phases: `codex-ide-protocol-turn-config-record'
+;; remembers the reported model and effort and syncs plan mode, then
+;; `codex-ide-protocol-turn-config-check' compares the report with the
+;; config codex-ide submitted, warning once per distinct mismatch.  The
+;; header line refreshes between them when the model changed, so a
+;; mismatch warning is the last message shown.
 
 ;;; Code:
 
@@ -232,33 +234,39 @@ the mismatch warning only reflects meaningful behavior changes."
            payload
            mismatches))))))
 
-(defun codex-ide-protocol-turn-config-note (session event data)
-  "Record the config Codex reports with EVENT and DATA for SESSION.
+(defun codex-ide-protocol-turn-config-record (session event data)
+  "Remember the config Codex reports with EVENT and DATA for SESSION.
 EVENT and DATA are a session event, as `codex-ide-protocol-events.el'
 describes.  Return non-nil when an item reported a new model name."
-  (let ((params (plist-get data :params))
-        (method (plist-get data :method)))
+  (let ((params (plist-get data :params)))
     (pcase event
-      ('thread-started
+      ((or 'thread-started 'thread-settings-updated)
        (codex-ide--remember-reasoning-effort session params)
        (codex-ide--remember-model-name session params)
-       nil)
-      ('thread-settings-updated
-       (codex-ide--remember-reasoning-effort session params)
-       (codex-ide--remember-model-name session params)
-       (codex-ide-plan-sync-from-server session params)
-       (codex-ide--check-reported-turn-config session method params)
+       (when (eq event 'thread-settings-updated)
+         (codex-ide-plan-sync-from-server session params))
        nil)
       ('turn-started
        (codex-ide--remember-reasoning-effort session params)
        (codex-ide--remember-or-request-model-name session params)
-       (codex-ide--check-reported-turn-config session method params)
        nil)
       ((or 'item-started 'item-completed)
        (when-let* ((item (plist-get data :item))
                    ((codex-ide--item-reports-turn-config-p item)))
-         (prog1 (codex-ide--remember-or-request-model-name session item)
-           (codex-ide--check-reported-turn-config session method item)))))))
+         (codex-ide--remember-or-request-model-name session item))))))
+
+(defun codex-ide-protocol-turn-config-check (session event data)
+  "Warn when the config reported with EVENT and DATA differs from SESSION's.
+Run after `codex-ide-protocol-turn-config-record'."
+  (let ((method (plist-get data :method)))
+    (pcase event
+      ((or 'thread-settings-updated 'turn-started)
+       (codex-ide--check-reported-turn-config
+        session method (plist-get data :params)))
+      ((or 'item-started 'item-completed)
+       (when-let* ((item (plist-get data :item))
+                   ((codex-ide--item-reports-turn-config-p item)))
+         (codex-ide--check-reported-turn-config session method item))))))
 
 (provide 'codex-ide-protocol-turn-config)
 

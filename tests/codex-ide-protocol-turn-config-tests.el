@@ -11,14 +11,16 @@
 (require 'cl-lib)
 (require 'codex-ide-protocol-turn-config)
 (require 'codex-ide-protocol-events)
-(require 'codex-ide-transcript)
+(require 'codex-ide)
 
 (defun codex-ide-protocol-turn-config-test--note (session method params)
-  "Translate METHOD and PARAMS, note the event for SESSION, return the result."
+  "Translate METHOD and PARAMS, record and check the event for SESSION.
+Return what recording returned."
   (let ((event (codex-ide-protocol-events-translate method params)))
-    (codex-ide-protocol-turn-config-note session (car event) (cdr event))))
+    (prog1 (codex-ide-protocol-turn-config-record session (car event) (cdr event))
+      (codex-ide-protocol-turn-config-check session (car event) (cdr event)))))
 
-(ert-deftest codex-ide-protocol-turn-config-note-remembers-thread-settings ()
+(ert-deftest codex-ide-protocol-turn-config-remembers-thread-settings ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session)))
     (cl-letf (((symbol-function 'codex-ide-plan-sync-from-server) #'ignore))
@@ -31,7 +33,7 @@
     (should (equal (codex-ide--session-metadata-get session :reasoning-effort)
                    "high"))))
 
-(ert-deftest codex-ide-protocol-turn-config-note-reports-item-model-change ()
+(ert-deftest codex-ide-protocol-turn-config-reports-item-model-change ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session))
         (requested 0))
@@ -61,7 +63,7 @@
       (should (equal (codex-ide--session-metadata-get session :model-name)
                      "gpt-5")))))
 
-(ert-deftest codex-ide-protocol-turn-config-note-warns-on-mismatch-once ()
+(ert-deftest codex-ide-protocol-turn-config-warns-on-mismatch-once ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session))
         (messages nil))
@@ -79,7 +81,7 @@
     (should (= (length messages) 1))
     (should (string-match-p "Codex config mismatch" (car messages)))))
 
-(ert-deftest codex-ide-protocol-turn-config-note-ignores-other-events ()
+(ert-deftest codex-ide-protocol-turn-config-ignores-other-events ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session)))
     (should-not (codex-ide-protocol-turn-config-test--note
@@ -110,6 +112,32 @@
                     (item . ((id . "i") (type . "agentMessage")
                              (model . "gpt-5"))))))))
     (should (= refreshed 1))))
+
+(ert-deftest codex-ide-protocol-turn-config-mismatch-is-the-last-message ()
+  ;; The header refreshes before the config check, so when both report a
+  ;; problem the echo area is left showing the config mismatch.
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (codex-ide-header-extra-summary-functions
+         (list (lambda (_session) (error "Boom"))))
+        (messages nil))
+    (with-temp-buffer
+      (let ((session (make-codex-ide-session :thread-id "t"
+                                             :buffer (current-buffer))))
+        (codex-ide--session-metadata-put
+         session :submitted-turn-config '((model . "gpt-5")))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (format &rest args)
+                     (push (apply #'format format args) messages)))
+                  ((symbol-function 'codex-ide-log-message) #'ignore)
+                  ((symbol-function 'codex-ide--render-item-completion) #'ignore))
+          (codex-ide--handle-notification
+           session
+           '((method . "item/completed")
+             (params . ((threadId . "t")
+                        (item . ((id . "i") (type . "agentMessage")
+                                 (model . "gpt-4"))))))))))
+    (should (string-match-p "Codex header summary failed" (cadr messages)))
+    (should (string-match-p "Codex config mismatch" (car messages)))))
 
 (provide 'codex-ide-protocol-turn-config-tests)
 

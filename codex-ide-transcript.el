@@ -6580,8 +6580,9 @@ The notification is translated into a session event, which
          method
          (plist-get data :thread-id)
          (codex-ide-session-thread-id session))
-      (when (codex-ide-protocol-turn-config-note session (car event) data)
-        (setq data (plist-put data :model-changed t)))
+      (when (codex-ide-protocol-turn-config-record session (car event) data)
+        (codex-ide--update-header-line session))
+      (codex-ide-protocol-turn-config-check session (car event) data)
       (codex-ide--handle-session-event session (car event) data))))
 
 (defun codex-ide--handle-session-event (session event data)
@@ -6694,8 +6695,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el'."
            (codex-ide--begin-turn-display session)))
 	('item-started
 	 (when-let* ((item (plist-get data :item)))
-           (when (plist-get data :model-changed)
-             (codex-ide--update-header-line session))
            (codex-ide-log-message
             session
             "Item started: %s (%s)"
@@ -6785,8 +6784,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el'."
 	 (codex-ide--render-reasoning-delta session params))
 	('item-completed
 	 (when-let* ((item (plist-get data :item)))
-           (when (plist-get data :model-changed)
-             (codex-ide--update-header-line session))
            (codex-ide-log-message
             session
             "Item completed: %s (%s, status=%s)"

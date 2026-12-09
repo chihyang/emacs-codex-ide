@@ -16,8 +16,8 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
 - Step 3 done: `codex-ide-items.el` documents the item model and holds
   the item kind classifier, shared with the session graph.
 - Step 4 done: `codex-ide-protocol-turn-config.el` holds the config
-  report checks and the bookkeeping run for each event before the
-  transcript handles it.
+  report checks and the bookkeeping, recording then checking, run for
+  each event before the transcript handles it.
 - Step 5 next.
 
 ## Working notes
@@ -52,12 +52,10 @@ For whoever picks up or audits the next commit.
   elicitation actions, question answers), are still Codex's.  Like
   items, they may be adopted as codex-ide's own model; to decide when a
   second backend's requests are known.
-- **Step 4's one reordering:** on item events the header line used to
-  refresh between remembering a new model and checking the reported
-  config; it now refreshes after the check.  The header reads nothing
-  the check writes, so the only observable difference is the order of
-  two `message`s in `*Messages*` when a config mismatch coincides with a
-  user's header extra-summary function signaling an error.
+- **Step 4's ordering:** the bookkeeping runs in two phases, record and
+  check, because on item events the header line refreshes between them:
+  the echo area must end on a config mismatch warning, not on a header
+  extra-summary error.  A test pins this.
 
 ## Goal
 
