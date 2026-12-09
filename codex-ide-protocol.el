@@ -34,7 +34,8 @@
 ;;              `codex-ide--list-fork-sources', `codex-ide--set-thread-name',
 ;;              `codex-ide--set-thread-archived', `codex-ide--delete-thread',
 ;;              `codex-ide--unsubscribe-thread',
-;;              `codex-ide--start-thread-compaction'
+;;              `codex-ide--start-thread-compaction',
+;;              `codex-ide--remember-thread-model'
 ;;   Turns      `codex-ide--send-turn-start' (in codex-ide-protocol-turn-config.el),
 ;;              `codex-ide--steer-turn', `codex-ide--interrupt-turn'
 ;;   Settings   `codex-ide--config-read', `codex-ide--available-model-names',
@@ -60,6 +61,7 @@
 (require 'codex-ide-errors)
 (require 'codex-ide-mcp-bridge)
 (require 'codex-ide-mcp-elicitation)
+(require 'codex-ide-plan)
 (require 'codex-ide-protocol-payloads)
 (require 'codex-ide-websocket)
 
@@ -417,21 +419,42 @@ ERROR is what an asynchronous request's callback receives."
                       ,@(codex-ide-mcp-elicitation-capabilities))))))
 
 (defun codex-ide--start-thread (session &optional buffer)
-  "Start a new thread for SESSION and return the response.
-The thread's settings are read in BUFFER, SESSION's buffer by default."
-  (codex-ide--request-sync
-   session
-   "thread/start"
-   (with-current-buffer (or buffer (codex-ide-session-buffer session))
-     (codex-ide--thread-start-params session))))
+  "Start a new thread for SESSION and return its id.
+The thread's settings are read in BUFFER, SESSION's buffer by default.
+SESSION forgets its model, then remembers the model and reasoning effort
+Codex reports for the thread."
+  (codex-ide--clear-session-model-name session)
+  (let ((result (codex-ide--request-sync
+                 session
+                 "thread/start"
+                 (with-current-buffer (or buffer
+                                          (codex-ide-session-buffer session))
+                   (codex-ide--thread-start-params session)))))
+    (codex-ide--remember-reasoning-effort session result)
+    (codex-ide--remember-model-name session result)
+    (codex-ide--extract-thread-id result)))
 
 (defun codex-ide--resume-thread (session thread-id)
-  "Resume THREAD-ID in SESSION and return the response."
-  (codex-ide--request-sync
-   session
-   "thread/resume"
-   (with-current-buffer (codex-ide-session-buffer session)
-     (codex-ide--thread-resume-params thread-id session))))
+  "Resume THREAD-ID in SESSION.
+SESSION remembers the model, reasoning effort, and collaboration mode
+Codex reports for the thread, adopting the mode even when another one
+was chosen locally."
+  (let ((result (codex-ide--request-sync
+                 session
+                 "thread/resume"
+                 (with-current-buffer (codex-ide-session-buffer session)
+                   (codex-ide--thread-resume-params thread-id session)))))
+    (codex-ide--remember-reasoning-effort session result)
+    (codex-ide--remember-model-name session result)
+    (codex-ide-plan-sync-from-server
+     session (codex-ide-protocol-payloads-collaboration-mode result) t)
+    nil))
+
+(defun codex-ide--remember-thread-model (session thread)
+  "Make SESSION forget its model, then remember THREAD's.
+THREAD is as `codex-ide--read-thread' returns it, or nil."
+  (codex-ide--clear-session-model-name session)
+  (codex-ide--remember-model-name session thread))
 
 (defun codex-ide--unsubscribe-thread (session thread-id)
   "Stop SESSION receiving notifications for THREAD-ID."

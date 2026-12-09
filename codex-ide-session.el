@@ -555,18 +555,13 @@ protocol requests such as thread listing."
      session
      "Resume thread/read completed in %.0fms"
      (codex-ide--elapsed-ms read-start))
-    (codex-ide--clear-session-model-name session)
-    (codex-ide--remember-model-name session thread-read)
-    (let* ((thread-resume-start (float-time))
-           (result (codex-ide--resume-thread session thread-id)))
+    (codex-ide--remember-thread-model session thread-read)
+    (let ((thread-resume-start (float-time)))
+      (codex-ide--resume-thread session thread-id)
       (codex-ide-log-message
        session
        "Resume thread/resume completed in %.0fms"
-       (codex-ide--elapsed-ms thread-resume-start))
-      (codex-ide--remember-reasoning-effort session result)
-      (codex-ide--remember-model-name session result)
-      (codex-ide-plan-sync-from-server
-       session (codex-ide-protocol-payloads-collaboration-mode result) t))
+       (codex-ide--elapsed-ms thread-resume-start)))
     (setf (codex-ide-session-thread-id session) thread-id)
     (codex-ide--mark-session-thread-attached session)
     (codex-ide--run-session-event
@@ -622,8 +617,7 @@ new Codex working directory."
     (unless (codex-ide--input-prompt-active-p session)
       (codex-ide--insert-input-prompt session))
     (codex-ide--session-metadata-put session :session-context-sent t)
-    (codex-ide--clear-session-model-name session)
-    (codex-ide--remember-model-name session thread-read)
+    (codex-ide--remember-thread-model session thread-read)
     (codex-ide--update-header-line session)
     (codex-ide-mention-refresh-skill-cache session)
     session))
@@ -753,18 +747,14 @@ header, and generated buffer name."
             (codex-ide--initialize-session session)
             (pcase mode
               ('new
-               (codex-ide--clear-session-model-name session)
-               (let ((result (codex-ide--start-thread session)))
-                 (codex-ide--remember-reasoning-effort session result)
-                 (codex-ide--remember-model-name session result)
-                 (setf (codex-ide-session-thread-id session)
-                       (codex-ide--extract-thread-id result))
-                 (codex-ide--mark-session-thread-attached session)
-                 (codex-ide--session-metadata-put session :session-context-sent nil)
-                 (codex-ide-log-message
-                  session
-                  "Started new thread %s"
-                  (codex-ide-session-thread-id session))))
+               (setf (codex-ide-session-thread-id session)
+                     (codex-ide--start-thread session))
+               (codex-ide--mark-session-thread-attached session)
+               (codex-ide--session-metadata-put session :session-context-sent nil)
+               (codex-ide-log-message
+                session
+                "Started new thread %s"
+                (codex-ide-session-thread-id session)))
               ((or 'continue 'resume)
                (codex-ide--resume-thread-into-session
                 session
@@ -1008,16 +998,14 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
     (condition-case err
         (progn
           (codex-ide--initialize-session new-session)
-          (let ((result (codex-ide--start-thread new-session buffer)))
-            (codex-ide--remember-reasoning-effort new-session result)
-            (setf (codex-ide-session-thread-id new-session)
-                  (codex-ide--extract-thread-id result))
-            (codex-ide--mark-session-thread-attached new-session)
-            (codex-ide--session-metadata-put new-session :session-context-sent nil)
-            (codex-ide-log-message
-             new-session
-             "Started new thread %s after reset"
-             (codex-ide-session-thread-id new-session)))
+          (setf (codex-ide-session-thread-id new-session)
+                (codex-ide--start-thread new-session buffer))
+          (codex-ide--mark-session-thread-attached new-session)
+          (codex-ide--session-metadata-put new-session :session-context-sent nil)
+          (codex-ide-log-message
+           new-session
+           "Started new thread %s after reset"
+           (codex-ide-session-thread-id new-session))
           (codex-ide--set-session-status new-session "idle" 'reset)
           (codex-ide--update-header-line new-session)
           (codex-ide--run-session-event 'reset new-session)

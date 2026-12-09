@@ -173,6 +173,51 @@
     (should (< (length (car messages)) 700))
     (should (seq-every-p (lambda (line) (< (length line) 700)) logged))))
 
+(ert-deftest codex-ide-thread-start-and-resume-record-reported-config ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session))
+        (results
+         '(("thread/start"
+            . ((thread . ((id . "thread-1") (model . "gpt-start")))
+               (reasoningEffort . "low")))
+           ("thread/resume"
+            . ((thread . ((id . "thread-1") (model . "gpt-resume")))
+               (reasoningEffort . "high")
+               (collaborationMode . ((mode . "plan"))))))))
+    (cl-letf (((symbol-function 'codex-ide--request-sync)
+               (lambda (_session method _params)
+                 (cdr (assoc method results))))
+              ((symbol-function 'codex-ide--thread-start-params) #'ignore)
+              ((symbol-function 'codex-ide--thread-resume-params) #'ignore)
+              ((symbol-function 'codex-ide-session-buffer)
+               (lambda (_session) (current-buffer))))
+      ;; Starting forgets the previous model and returns the thread id.
+      (codex-ide--session-metadata-put session :model-name-requested t)
+      (should (equal (codex-ide--start-thread session) "thread-1"))
+      (should-not (codex-ide--session-metadata-get
+                   session :model-name-requested))
+      (should (equal (codex-ide--session-metadata-get session :model-name)
+                     "gpt-start"))
+      (should (equal (codex-ide--session-metadata-get
+                      session :reasoning-effort)
+                     "low"))
+      ;; Resuming adopts the reported mode over a pending local choice.
+      (codex-ide-plan-set-mode 'default session)
+      (codex-ide--resume-thread session "thread-1")
+      (should (equal (codex-ide--session-metadata-get session :model-name)
+                     "gpt-resume"))
+      (should (equal (codex-ide--session-metadata-get
+                      session :reasoning-effort)
+                     "high"))
+      (should (codex-ide-plan-mode-p session))
+      ;; A read thread's model replaces the remembered one, even when absent.
+      (codex-ide--remember-thread-model
+       session '((thread . ((id . "thread-1") (model . "gpt-read")))))
+      (should (equal (codex-ide--session-metadata-get session :model-name)
+                     "gpt-read"))
+      (codex-ide--remember-thread-model session nil)
+      (should-not (codex-ide--session-metadata-get session :model-name)))))
+
 (ert-deftest codex-ide-plugin-location-params-support-local-and-remote ()
   (should
    (equal (codex-ide--plugin-location-params

@@ -133,9 +133,6 @@ Still Codex-shaped in the UI, for a second backend to settle:
   `localImage`, and `skill` items in `codex-ide-context.el` and
   `codex-ide-mention.el`); the same shape comes back in `userMessage`
   items, so it may be adopted as a model like items.
-- `codex-ide-session.el` remembers reported model and effort after
-  thread start and resume itself, passing the resume result to the
-  bookkeeping and the collaboration mode converter.
 - Codex-only features (plugins, skills, the approvals reviewer, plan
   mode presets) have no capability flags.
 - How a second backend dispatches: inside each protocol function, or a
