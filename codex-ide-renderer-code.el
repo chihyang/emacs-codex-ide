@@ -18,9 +18,7 @@
 (require 'subr-x)
 (require 'codex-ide-renderer-core)
 
-(defvar codex-ide--markdown-display-mode-function-cache 'unset)
-
-(defun codex-ide-renderer--markdown-language-mode-candidates (language)
+(defun codex-ide-renderer-code--language-mode-candidates (language)
   "Return Emacs major mode functions for fenced code block LANGUAGE."
   (let* ((lang (downcase (string-trim (or language ""))))
          (modes
@@ -57,10 +55,10 @@
                 (list (intern-soft (format "%s-mode" lang))))))
      :test #'eq)))
 
-(defvar codex-ide-renderer--font-lock-spec-cache (make-hash-table :test 'eq)
+(defvar codex-ide-renderer-code--font-lock-spec-cache (make-hash-table :test 'eq)
   "Cache of font-lock setup captured from major modes.")
 
-(defconst codex-ide-renderer--cached-font-lock-variables
+(defconst codex-ide-renderer-code--cached-font-lock-variables
   '(font-lock-defaults
     font-lock-keywords
     font-lock-keywords-only
@@ -74,9 +72,9 @@
     font-lock-multiline
     syntax-propertize-function))
 
-(defun codex-ide-renderer--font-lock-spec-for-mode (mode)
+(defun codex-ide-renderer-code--font-lock-spec-for-mode (mode)
   "Return cached font-lock setup for MODE."
-  (or (gethash mode codex-ide-renderer--font-lock-spec-cache)
+  (or (gethash mode codex-ide-renderer-code--font-lock-spec-cache)
       (let ((spec
              (with-temp-buffer
                (delay-mode-hooks
@@ -89,11 +87,11 @@
                                 (local-variable-p variable)
                                 (when (boundp variable)
                                   (symbol-value variable))))
-                        codex-ide-renderer--cached-font-lock-variables)))))
-        (puthash mode spec codex-ide-renderer--font-lock-spec-cache)
+                        codex-ide-renderer-code--cached-font-lock-variables)))))
+        (puthash mode spec codex-ide-renderer-code--font-lock-spec-cache)
         spec)))
 
-(defun codex-ide-renderer--apply-font-lock-spec (spec)
+(defun codex-ide-renderer-code--apply-font-lock-spec (spec)
   "Apply cached font-lock SPEC to the current buffer."
   (set-syntax-table (copy-syntax-table (plist-get spec :syntax-table)))
   (dolist (entry (plist-get spec :variables))
@@ -103,7 +101,7 @@
       (when localp
         (set (make-local-variable variable) (copy-tree value))))))
 
-(defun codex-ide-renderer--copy-code-font-lock-properties (source-buffer start end)
+(defun codex-ide-renderer-code--copy-font-lock-properties (source-buffer start end)
   "Copy font-lock properties from current buffer to SOURCE-BUFFER START END."
   (let ((pos (point-min)))
     (while (< pos (point-max))
@@ -125,17 +123,17 @@
              'append)))
         (setq pos next)))))
 
-(defun codex-ide-renderer--fontify-code-block-with-mode (source-buffer start end code language mode)
+(defun codex-ide-renderer-code--fontify-with-mode (source-buffer start end code language mode)
   "Apply MODE fontification for CODE into SOURCE-BUFFER between START and END."
   (or
    (condition-case nil
-       (let ((spec (codex-ide-renderer--font-lock-spec-for-mode mode)))
+       (let ((spec (codex-ide-renderer-code--font-lock-spec-for-mode mode)))
          (with-temp-buffer
            (insert code)
-           (codex-ide-renderer--apply-font-lock-spec spec)
+           (codex-ide-renderer-code--apply-font-lock-spec spec)
            (font-lock-mode 1)
            (font-lock-ensure (point-min) (point-max))
-           (codex-ide-renderer--copy-code-font-lock-properties
+           (codex-ide-renderer-code--copy-font-lock-properties
             source-buffer start end))
          t)
      (error nil))
@@ -151,31 +149,27 @@
              (funcall mode)))
          (font-lock-mode 1)
          (font-lock-ensure (point-min) (point-max))
-         (codex-ide-renderer--copy-code-font-lock-properties
+         (codex-ide-renderer-code--copy-font-lock-properties
           source-buffer start end)
          t)
      (error nil))))
 
-(defun codex-ide-renderer--fontify-code-block-region (start end language)
+(defun codex-ide-renderer-code-fontify-region (start end language)
   "Apply syntax highlighting to region START END using LANGUAGE."
   (let ((source-buffer (current-buffer))
         (code (buffer-substring-no-properties start end)))
     (cl-some
      (lambda (mode)
-       (codex-ide-renderer--fontify-code-block-with-mode
+       (codex-ide-renderer-code--fontify-with-mode
         source-buffer
         start
         end
         code
         language
         mode))
-     (codex-ide-renderer--markdown-language-mode-candidates language))))
+     (codex-ide-renderer-code--language-mode-candidates language))))
 
-(defun codex-ide-renderer-fontify-code-block-region (start end language)
-  "Apply syntax highlighting to region START END using LANGUAGE."
-  (codex-ide-renderer--fontify-code-block-region start end language))
-
-(defun codex-ide-renderer--render-fenced-code-blocks (start end)
+(defun codex-ide-renderer-code-render-fenced-blocks (start end)
   "Render fenced code blocks between START and END."
   (goto-char start)
   (while (re-search-forward "^[ \t]*```\\([^`\n]*\\)[ \t]*$" end t)
@@ -202,7 +196,7 @@
                      (not (get-text-property
                            code-start
                            'codex-ide-markdown-code-fontified)))
-            (codex-ide-renderer--fontify-code-block-region code-start closing-start language)
+            (codex-ide-renderer-code-fontify-region code-start closing-start language)
             (add-text-properties
              code-start closing-start
              '(codex-ide-markdown-code-fontified t)))

@@ -556,7 +556,7 @@ so users can navigate within those controls without opting out of follow mode."
 
 (defun codex-ide-session-mode--teardown-table-resize ()
   "Remove table resize subscriptions for the current session buffer."
-  (codex-ide-renderer-teardown-markdown-table-resize)
+  (codex-ide-renderer-table-teardown-resize)
   (remove-hook 'kill-buffer-hook #'codex-ide-session-mode--teardown-table-resize t)
   (remove-hook 'change-major-mode-hook
                #'codex-ide-session-mode--teardown-table-resize
@@ -759,7 +759,7 @@ adds these bindings:
   (codex-ide-session-mode--teardown-theme-refresh)
   (codex-ide-session-mode--setup-theme-refresh)
   (codex-ide-session-mode--teardown-table-resize)
-  (codex-ide-renderer-setup-markdown-table-resize)
+  (codex-ide-renderer-table-setup-resize)
   (add-hook 'kill-buffer-hook #'codex-ide-session-mode--teardown-table-resize nil t)
   (add-hook 'change-major-mode-hook
             #'codex-ide-session-mode--teardown-table-resize

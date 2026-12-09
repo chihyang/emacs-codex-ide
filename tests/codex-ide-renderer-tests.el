@@ -50,7 +50,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-indented-fenced-code-blocks ()
   (with-temp-buffer
     (insert "Each PR should target:\n\n    ```text\n    dgillis/emacs-codex-ide:main\n    ```\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (goto-char (point-min))
     (search-forward "```text")
     (should (equal (get-text-property (match-beginning 0) 'display) ""))
@@ -65,7 +65,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-javascript-fenced-code-blocks ()
   (with-temp-buffer
     (insert "```javascript\nconst x = 1;\n```\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (goto-char (point-min))
     (should (equal (get-text-property (point-min) 'display) ""))
     (search-forward "const x")
@@ -82,7 +82,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-json-fenced-code-blocks-with-stock-mode ()
   (with-temp-buffer
     (insert "```json\n{\"tool\": true}\n```\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (goto-char (point-min))
     (search-forward "tool")
     (let ((code-pos (1- (point))))
@@ -95,7 +95,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-leading-underscore-inline-code ()
   (with-temp-buffer
     (insert "prefix `_x_yz` suffix")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (goto-char (point-min))
     (search-forward "_x_yz")
     (let ((code-pos (match-beginning 0))
@@ -111,7 +111,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-bold-containing-inline-code ()
   (with-temp-buffer
     (insert "**bold with `verbatim` and `_x_yz` inside**\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (should (equal (buffer-string)
                    "bold with `verbatim` and `_x_yz` inside\n"))
     (goto-char (point-min))
@@ -138,7 +138,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-fontifies-completed-fences-while-streaming ()
   (with-temp-buffer
     (insert "```javascript\nconst x = 1;\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) nil)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) nil)
     (goto-char (point-min))
     (search-forward "const x")
     (let ((code-pos (match-beginning 0)))
@@ -146,7 +146,7 @@ BODY may refer to the lexical variable `session'."
                         (ensure-list (get-text-property code-pos 'face)))))
     (goto-char (point-max))
     (insert "```\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) nil)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) nil)
     (goto-char (point-min))
     (search-forward "const x")
     (let ((code-pos (match-beginning 0)))
@@ -274,15 +274,15 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-wraps-wide-markdown-tables-with-unicode-box ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width 50)
-          (codex-ide-renderer-markdown-table-max-cell-width 24)
-          (codex-ide-renderer-markdown-table-min-cell-width 8)
+    (let ((codex-ide-renderer-table-max-width 50)
+          (codex-ide-renderer-table-max-cell-width 24)
+          (codex-ide-renderer-table-min-cell-width 8)
           (unicode-box-p
-           (codex-ide-renderer--markdown-table-unicode-box-safe-p)))
+           (codex-ide-renderer-table--unicode-box-safe-p)))
       (insert "| Commit | Date | Summary |\n")
       (insert "| --- | --- | --- |\n")
       (insert "| `8a1c3c8` | 2026-04-30 | Added richer incremental markdown rendering that wraps across several visual table rows. |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (let ((rendered (buffer-string)))
         (should (string-prefix-p (if unicode-box-p "┌" "+") rendered))
         (should (string-match-p (if unicode-box-p "^├" "^+") rendered))
@@ -308,9 +308,9 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-falls-back-from-wide-unicode-box-characters ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width 50)
-          (codex-ide-renderer-markdown-table-max-cell-width 24)
-          (codex-ide-renderer-markdown-table-min-cell-width 8)
+    (let ((codex-ide-renderer-table-max-width 50)
+          (codex-ide-renderer-table-max-cell-width 24)
+          (codex-ide-renderer-table-min-cell-width 8)
           (original-char-width (symbol-function 'char-width))
           (box-characters (string-to-list "─│┌┐└┘├┤┬┴┼")))
       (cl-letf (((symbol-function 'char-width)
@@ -321,7 +321,7 @@ BODY may refer to the lexical variable `session'."
         (insert "| Commit | Date | Summary |\n")
         (insert "| --- | --- | --- |\n")
         (insert "| `8a1c3c8` | 2026-04-30 | Added richer incremental markdown rendering that wraps across several visual table rows. |\n")
-        (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+        (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
         (let ((rendered (buffer-string)))
           (should (string-prefix-p "+" rendered))
           (should (string-match-p
@@ -332,15 +332,15 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-wrapped-table-preserves-file-link-buttons ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width 42)
-          (codex-ide-renderer-markdown-table-max-cell-width 20)
-          (codex-ide-renderer-markdown-table-min-cell-width 8))
+    (let ((codex-ide-renderer-table-max-width 42)
+          (codex-ide-renderer-table-max-cell-width 20)
+          (codex-ide-renderer-table-min-cell-width 8))
       (insert "| File | Summary |\n")
       (insert "| --- | --- |\n")
       (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This wrapped cell keeps the file link active. |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (should (string-prefix-p
-               (if (codex-ide-renderer--markdown-table-unicode-box-safe-p)
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
                    "┌"
                  "+")
                (buffer-string)))
@@ -354,12 +354,12 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-table-width-uses-rendered-link-label ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width 20)
-          (codex-ide-renderer-markdown-table-max-cell-width nil))
+    (let ((codex-ide-renderer-table-max-width 20)
+          (codex-ide-renderer-table-max-cell-width nil))
       (insert "| File | Note |\n")
       (insert "| --- | --- |\n")
       (insert "| [`foo.el`](/tmp/some/really/long/path/foo.el#L3C2) | ok |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (let ((rendered (buffer-string)))
         (should (string-prefix-p "|" rendered))
         (should (string-match-p "^| foo\\.el | ok" rendered))
@@ -589,9 +589,9 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-streaming-wide-table-shrink-keeps-tail-cleanup-in-range ()
   (codex-ide-renderer-test-with-agent-message-buffer
-   (let ((codex-ide-renderer-markdown-table-max-width 48)
-         (codex-ide-renderer-markdown-table-max-cell-width 22)
-         (codex-ide-renderer-markdown-table-min-cell-width 8))
+   (let ((codex-ide-renderer-table-max-width 48)
+         (codex-ide-renderer-table-max-cell-width 22)
+         (codex-ide-renderer-table-min-cell-width 8))
      (insert "| File | Summary |\n")
      (insert "| --- | --- |\n")
      (insert "| [`foo.el`](/tmp/some/really/long/path/foo.el#L3C2) | This is a long streaming table cell that should render to less text than the original markdown source. |\n")
@@ -605,7 +605,7 @@ BODY may refer to the lexical variable `session'."
                                 'codex-ide-markdown-deferred))
      (codex-ide--render-current-agent-message-markdown session "msg-1" t)
      (should (string-prefix-p
-              (if (codex-ide-renderer--markdown-table-unicode-box-safe-p)
+              (if (codex-ide-renderer-table--unicode-box-safe-p)
                   "┌"
                 "+")
               (buffer-string)))
@@ -615,16 +615,16 @@ BODY may refer to the lexical variable `session'."
 
 (ert-deftest codex-ide-renderer-table-render-width-can-use-window-sized-override ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width nil)
-          (codex-ide-renderer-markdown-table-max-cell-width nil)
-          (codex-ide-renderer-markdown-table-min-cell-width 6)
-          (codex-ide-renderer--markdown-table-max-width-override 38))
+    (let ((codex-ide-renderer-table-max-width nil)
+          (codex-ide-renderer-table-max-cell-width nil)
+          (codex-ide-renderer-table-min-cell-width 6)
+          (codex-ide-renderer-table-max-width-override 38))
       (insert "| File | Summary |\n")
       (insert "| --- | --- |\n")
       (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This is a long table cell that should wrap after width constraining. |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (should (string-prefix-p
-               (if (codex-ide-renderer--markdown-table-unicode-box-safe-p)
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
                    "┌"
                  "+")
                (buffer-string)))
@@ -637,28 +637,28 @@ BODY may refer to the lexical variable `session'."
       (should (button-at (match-beginning 0))))))
 
 (ert-deftest codex-ide-renderer-table-width-override-supersedes-static-cap ()
-  (let ((codex-ide-renderer-markdown-table-max-width 20)
-        (codex-ide-renderer-markdown-table-max-cell-width nil)
-        (codex-ide-renderer-markdown-table-min-cell-width 6))
-    (should (equal (codex-ide-renderer--markdown-table-constrain-widths
+  (let ((codex-ide-renderer-table-max-width 20)
+        (codex-ide-renderer-table-max-cell-width nil)
+        (codex-ide-renderer-table-min-cell-width 6))
+    (should (equal (codex-ide-renderer-table--constrain-widths
                     '(30)
                     40)
                    '(30)))))
 
 (ert-deftest codex-ide-renderer-rerenders-existing-table-for-new-width ()
   (with-temp-buffer
-    (let ((codex-ide-renderer-markdown-table-max-width nil)
-          (codex-ide-renderer-markdown-table-max-cell-width nil)
-          (codex-ide-renderer-markdown-table-min-cell-width 6)
-          (codex-ide-renderer--markdown-table-max-width-override 120))
+    (let ((codex-ide-renderer-table-max-width nil)
+          (codex-ide-renderer-table-max-cell-width nil)
+          (codex-ide-renderer-table-min-cell-width 6)
+          (codex-ide-renderer-table-max-width-override 120))
       (insert "| File | Summary |\n")
       (insert "| --- | --- |\n")
       (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This is a long table cell that should wrap after rerendering. |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (should (string-prefix-p "| File" (buffer-string)))
-      (codex-ide-renderer-rerender-markdown-tables (point-min) (point-max) 38)
+      (codex-ide-renderer-table-rerender (point-min) (point-max) 38)
       (should (string-prefix-p
-               (if (codex-ide-renderer--markdown-table-unicode-box-safe-p)
+               (if (codex-ide-renderer-table--unicode-box-safe-p)
                    "┌"
                  "+")
                (buffer-string)))
@@ -678,7 +678,7 @@ BODY may refer to the lexical variable `session'."
           (set-window-buffer (selected-window) buffer)
           (let ((selected (selected-window)))
             (split-window-right)
-            (should (eq (codex-ide-renderer-markdown-table-layout-window buffer)
+            (should (eq (codex-ide-renderer-table-layout-window buffer)
                         selected))))
       (kill-buffer buffer))))
 
@@ -688,11 +688,11 @@ BODY may refer to the lexical variable `session'."
         (save-window-excursion
           (delete-other-windows)
           (set-window-buffer (selected-window) buffer)
-          (let ((codex-ide-renderer-markdown-table-window-margin 4))
+          (let ((codex-ide-renderer-table-window-margin 4))
             (cl-letf (((symbol-function 'window-body-width)
                        (lambda (_window &optional _pixelwise) 80)))
               (should (equal
-                       (codex-ide-renderer-markdown-table-max-width-for-buffer
+                       (codex-ide-renderer-table-max-width-for-buffer
                         buffer)
                        76)))))
       (kill-buffer buffer))))
@@ -711,7 +711,7 @@ BODY may refer to the lexical variable `session'."
             (cl-letf (((symbol-function 'window-body-width)
                        (lambda (window &optional _pixelwise)
                          (if (eq window narrow) 40 100))))
-              (should (eq (codex-ide-renderer-markdown-table-layout-window buffer)
+              (should (eq (codex-ide-renderer-table-layout-window buffer)
                           narrow)))))
       (kill-buffer buffer)
       (kill-buffer other-buffer))))
@@ -735,13 +735,13 @@ BODY may refer to the lexical variable `session'."
                 ((symbol-function 'cancel-timer)
                  (lambda (timer)
                    (push timer cancelled))))
-        (codex-ide-renderer--schedule-markdown-table-rerender buffer 80)
-        (codex-ide-renderer--schedule-markdown-table-rerender buffer 72)
+        (codex-ide-renderer-table--schedule-rerender buffer 80)
+        (codex-ide-renderer-table--schedule-rerender buffer 72)
         (should (= (length scheduled) 2))
         (should (equal cancelled (list timer-1)))
-        (should (equal codex-ide-renderer--markdown-table-pending-rerender-width
+        (should (equal codex-ide-renderer-table--pending-rerender-width
                        72))
-        (should (eq codex-ide-renderer--markdown-table-rerender-timer
+        (should (eq codex-ide-renderer-table--rerender-timer
                     timer-2))))))
 
 (ert-deftest codex-ide-renderer-streaming-releases-pipe-line-when-not-table ()
@@ -900,7 +900,7 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-renders-indented-pipe-tables ()
   (with-temp-buffer
     (insert "Indented table inside a list item:\n\n    | Remote | Branch | Purpose |\n    | --- | --- | --- |\n    | upstream | main | PR base |\n    | fork | topic-branch | PR head |\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (should (string-match-p "^    | Remote   | Branch       | Purpose |$"
                             (buffer-string)))
     (should (string-match-p "^    |----------|--------------|---------|$"
@@ -1114,7 +1114,7 @@ BODY may refer to the lexical variable `session'."
   "Return TEXT rendered as a reply, as a string with its properties."
   (with-temp-buffer
     (insert text)
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (buffer-string)))
 
 (ert-deftest codex-ide-renderer-math-rendering-keeps-source-text ()
@@ -1137,8 +1137,8 @@ BODY may refer to the lexical variable `session'."
 (ert-deftest codex-ide-renderer-math-clearing-removes-only-marks ()
   (with-temp-buffer
     (insert "See $x*y$ and `code`.\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
-    (codex-ide-renderer--clear-markdown-properties (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown--clear-properties (point-min) (point-max))
     (should (equal (buffer-string) "See $x*y$ and `code`.\n"))
     (should-not (text-property-not-all (point-min) (point-max)
                                        'codex-ide-markdown nil))
@@ -1178,8 +1178,8 @@ BODY may refer to the lexical variable `session'."
            (list (lambda (start end _info)
                    (overlay-put (make-overlay start end)
                                 'codex-ide-markdown-math t)))))
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t))
     (should (= 1 (length (overlays-in (point-min) (point-max)))))
     (should (equal (buffer-string) "See $x$ here.\n"))))
 

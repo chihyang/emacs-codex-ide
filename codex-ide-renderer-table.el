@@ -20,7 +20,10 @@
 (require 'subr-x)
 (require 'codex-ide-renderer-core)
 
-(defcustom codex-ide-renderer-markdown-table-max-width 100
+(define-obsolete-variable-alias 'codex-ide-renderer-markdown-table-max-width
+  'codex-ide-renderer-table-max-width "2026-12-09")
+
+(defcustom codex-ide-renderer-table-max-width 100
   "Maximum width for rendered markdown tables before cells are wrapped.
 When a session buffer is visible, its window width takes precedence.
 When nil, markdown tables without a visible session window use their
@@ -29,18 +32,27 @@ natural rendered width."
                  (integer :tag "Maximum columns"))
   :group 'codex-ide)
 
-(defcustom codex-ide-renderer-markdown-table-max-cell-width 60
+(define-obsolete-variable-alias 'codex-ide-renderer-markdown-table-max-cell-width
+  'codex-ide-renderer-table-max-cell-width "2026-12-09")
+
+(defcustom codex-ide-renderer-table-max-cell-width 60
   "Maximum width for a rendered markdown table cell before wrapping."
   :type '(choice (const :tag "No per-cell limit" nil)
                  (integer :tag "Maximum columns"))
   :group 'codex-ide)
 
-(defcustom codex-ide-renderer-markdown-table-min-cell-width 8
+(define-obsolete-variable-alias 'codex-ide-renderer-markdown-table-min-cell-width
+  'codex-ide-renderer-table-min-cell-width "2026-12-09")
+
+(defcustom codex-ide-renderer-table-min-cell-width 8
   "Minimum width used when shrinking markdown table columns."
   :type 'integer
   :group 'codex-ide)
 
-(defcustom codex-ide-renderer-markdown-table-rerender-delay 0.15
+(define-obsolete-variable-alias 'codex-ide-renderer-markdown-table-rerender-delay
+  'codex-ide-renderer-table-rerender-delay "2026-12-09")
+
+(defcustom codex-ide-renderer-table-rerender-delay 0.15
   "Seconds to debounce markdown table rerendering after window size changes.
 When nil, visible session tables are rerendered immediately after a
 window size change."
@@ -48,24 +60,27 @@ window size change."
                  (number :tag "Seconds"))
   :group 'codex-ide)
 
-(defcustom codex-ide-renderer-markdown-table-window-margin 4
+(define-obsolete-variable-alias 'codex-ide-renderer-markdown-table-window-margin
+  'codex-ide-renderer-table-window-margin "2026-12-09")
+
+(defcustom codex-ide-renderer-table-window-margin 4
   "Columns to leave unused when sizing markdown tables to a window."
   :type 'integer
   :group 'codex-ide)
 
-(defvar codex-ide-renderer--markdown-table-max-width-override nil
+(defvar codex-ide-renderer-table-max-width-override nil
   "Dynamic table max width used while rendering markdown tables.")
 
-(defvar codex-ide-renderer--markdown-table-resize-buffers nil
+(defvar codex-ide-renderer-table--resize-buffers nil
   "Live buffers subscribed to markdown table resize rerendering.")
 
-(defvar-local codex-ide-renderer--markdown-table-rerender-timer nil
+(defvar-local codex-ide-renderer-table--rerender-timer nil
   "Pending markdown table resize rerender timer for this buffer.")
 
-(defvar-local codex-ide-renderer--markdown-table-pending-rerender-width nil
+(defvar-local codex-ide-renderer-table--pending-rerender-width nil
   "Latest requested markdown table rerender width for this buffer.")
 
-(defun codex-ide-renderer-markdown-table-layout-window (buffer)
+(defun codex-ide-renderer-table-layout-window (buffer)
   "Return the window whose width should drive BUFFER's table layout."
   (let ((windows (get-buffer-window-list buffer nil t)))
     (cond
@@ -77,14 +92,14 @@ window size change."
              (lambda (left right)
                (< (window-body-width left) (window-body-width right)))))))))
 
-(defun codex-ide-renderer-markdown-table-max-width-for-buffer (buffer)
+(defun codex-ide-renderer-table-max-width-for-buffer (buffer)
   "Return the effective markdown table max width for BUFFER."
-  (when-let* ((window (codex-ide-renderer-markdown-table-layout-window buffer)))
+  (when-let* ((window (codex-ide-renderer-table-layout-window buffer)))
     (max 1
          (- (window-body-width window)
-            (max 0 codex-ide-renderer-markdown-table-window-margin)))))
+            (max 0 codex-ide-renderer-table-window-margin)))))
 
-(defun codex-ide-renderer--capture-window-positions (buffer)
+(defun codex-ide-renderer-table--capture-window-positions (buffer)
   "Return window position state for visible windows displaying BUFFER."
   (mapcar
    (lambda (window)
@@ -93,7 +108,7 @@ window size change."
            :point-marker (copy-marker (window-point window))))
    (get-buffer-window-list buffer nil t)))
 
-(defun codex-ide-renderer--restore-window-positions (states)
+(defun codex-ide-renderer-table--restore-window-positions (states)
   "Restore window positions from STATES."
   (dolist (state states)
     (let ((window (plist-get state :window))
@@ -112,13 +127,13 @@ window size change."
         (when (markerp point-marker)
           (set-marker point-marker nil))))))
 
-(defun codex-ide-renderer--perform-markdown-table-rerender
+(defun codex-ide-renderer-table--perform-rerender
     (buffer table-max-width)
   "Rerender visible markdown tables in BUFFER for TABLE-MAX-WIDTH."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (setq codex-ide-renderer--markdown-table-rerender-timer nil
-            codex-ide-renderer--markdown-table-pending-rerender-width nil)
+      (setq codex-ide-renderer-table--rerender-timer nil
+            codex-ide-renderer-table--pending-rerender-width nil)
       (when (and table-max-width
                  (get-buffer-window-list buffer nil t)
                  (text-property-not-all
@@ -127,84 +142,84 @@ window size change."
                   'codex-ide-markdown-table-original
                   nil))
         (let ((window-states
-               (codex-ide-renderer--capture-window-positions buffer)))
+               (codex-ide-renderer-table--capture-window-positions buffer)))
           (unwind-protect
-              (codex-ide-renderer-rerender-markdown-tables
+              (codex-ide-renderer-table-rerender
                (point-min)
                (point-max)
                table-max-width)
-            (codex-ide-renderer--restore-window-positions window-states)))))))
+            (codex-ide-renderer-table--restore-window-positions window-states)))))))
 
-(defun codex-ide-renderer--schedule-markdown-table-rerender
+(defun codex-ide-renderer-table--schedule-rerender
     (buffer table-max-width)
   "Schedule a debounced markdown table rerender for BUFFER."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (setq codex-ide-renderer--markdown-table-pending-rerender-width
+      (setq codex-ide-renderer-table--pending-rerender-width
             table-max-width)
-      (when (timerp codex-ide-renderer--markdown-table-rerender-timer)
-        (cancel-timer codex-ide-renderer--markdown-table-rerender-timer))
-      (setq codex-ide-renderer--markdown-table-rerender-timer
-            (if codex-ide-renderer-markdown-table-rerender-delay
+      (when (timerp codex-ide-renderer-table--rerender-timer)
+        (cancel-timer codex-ide-renderer-table--rerender-timer))
+      (setq codex-ide-renderer-table--rerender-timer
+            (if codex-ide-renderer-table-rerender-delay
                 (run-at-time
-                 codex-ide-renderer-markdown-table-rerender-delay
+                 codex-ide-renderer-table-rerender-delay
                  nil
-                 #'codex-ide-renderer--perform-markdown-table-rerender
+                 #'codex-ide-renderer-table--perform-rerender
                  buffer
                  table-max-width)
               nil))
-      (unless codex-ide-renderer-markdown-table-rerender-delay
-        (codex-ide-renderer--perform-markdown-table-rerender
+      (unless codex-ide-renderer-table-rerender-delay
+        (codex-ide-renderer-table--perform-rerender
          buffer
          table-max-width)))))
 
-(defun codex-ide-renderer--handle-window-size-change (&optional _frame)
+(defun codex-ide-renderer-table--handle-window-size-change (&optional _frame)
   "Schedule table rerenders for visible session buffers after window changes."
-  (setq codex-ide-renderer--markdown-table-resize-buffers
+  (setq codex-ide-renderer-table--resize-buffers
         (cl-remove-if-not
          #'buffer-live-p
-         codex-ide-renderer--markdown-table-resize-buffers))
-  (dolist (buffer codex-ide-renderer--markdown-table-resize-buffers)
+         codex-ide-renderer-table--resize-buffers))
+  (dolist (buffer codex-ide-renderer-table--resize-buffers)
     (when-let* ((table-max-width
-                 (codex-ide-renderer-markdown-table-max-width-for-buffer
+                 (codex-ide-renderer-table-max-width-for-buffer
                   buffer)))
-      (codex-ide-renderer--schedule-markdown-table-rerender
+      (codex-ide-renderer-table--schedule-rerender
        buffer
        table-max-width))))
 
-(defun codex-ide-renderer-setup-markdown-table-resize ()
+(defun codex-ide-renderer-table-setup-resize ()
   "Enable resize-driven markdown table rerendering for the current buffer."
   (cl-pushnew (current-buffer)
-              codex-ide-renderer--markdown-table-resize-buffers)
+              codex-ide-renderer-table--resize-buffers)
   (add-hook 'window-size-change-functions
-            #'codex-ide-renderer--handle-window-size-change))
+            #'codex-ide-renderer-table--handle-window-size-change))
 
-(defun codex-ide-renderer-teardown-markdown-table-resize ()
+(defun codex-ide-renderer-table-teardown-resize ()
   "Disable resize-driven markdown table rerendering for the current buffer."
-  (when (timerp codex-ide-renderer--markdown-table-rerender-timer)
-    (cancel-timer codex-ide-renderer--markdown-table-rerender-timer))
-  (setq codex-ide-renderer--markdown-table-rerender-timer nil
-        codex-ide-renderer--markdown-table-pending-rerender-width nil
-        codex-ide-renderer--markdown-table-resize-buffers
+  (when (timerp codex-ide-renderer-table--rerender-timer)
+    (cancel-timer codex-ide-renderer-table--rerender-timer))
+  (setq codex-ide-renderer-table--rerender-timer nil
+        codex-ide-renderer-table--pending-rerender-width nil
+        codex-ide-renderer-table--resize-buffers
         (delq (current-buffer)
               (cl-remove-if-not
                #'buffer-live-p
-               codex-ide-renderer--markdown-table-resize-buffers)))
-  (unless codex-ide-renderer--markdown-table-resize-buffers
+               codex-ide-renderer-table--resize-buffers)))
+  (unless codex-ide-renderer-table--resize-buffers
     (remove-hook 'window-size-change-functions
-                 #'codex-ide-renderer--handle-window-size-change)))
+                 #'codex-ide-renderer-table--handle-window-size-change)))
 
-(defun codex-ide-renderer--markdown-table-row-line-p (line)
+(defun codex-ide-renderer-table-row-line-p (line)
   "Return non-nil when LINE looks like a markdown pipe table row."
   (string-match-p "\\`[ \t]*|.*|[ \t]*\\'" line))
 
-(defun codex-ide-renderer--markdown-table-separator-line-p (line)
+(defun codex-ide-renderer-table-separator-line-p (line)
   "Return non-nil when LINE looks like a markdown table separator row."
   (string-match-p
    "\\`[ \t]*|[ \t]*:?-+:?[ \t]*\\(?:|[ \t]*:?-+:?[ \t]*\\)+|[ \t]*\\'"
    line))
 
-(defun codex-ide-renderer--markdown-table-parse-row (line)
+(defun codex-ide-renderer-table--parse-row (line)
   "Split markdown pipe table LINE into trimmed cell strings."
   (let ((trimmed (string-trim line)))
     (mapcar #'string-trim
@@ -213,12 +228,12 @@ window size change."
                                    (string-remove-suffix "|" trimmed))
              "|"))))
 
-(defun codex-ide-renderer--markdown-table-potential-header-line-p (line)
+(defun codex-ide-renderer-table-potential-header-line-p (line)
   "Return non-nil when LINE could be a markdown table header."
-  (and (codex-ide-renderer--markdown-table-row-line-p line)
-       (>= (length (codex-ide-renderer--markdown-table-parse-row line)) 2)))
+  (and (codex-ide-renderer-table-row-line-p line)
+       (>= (length (codex-ide-renderer-table--parse-row line)) 2)))
 
-(defun codex-ide-renderer--markdown-table-column-alignments (separator)
+(defun codex-ide-renderer-table--column-alignments (separator)
   "Return column alignments parsed from markdown table SEPARATOR."
   (mapcar
    (lambda (cell)
@@ -230,9 +245,9 @@ window size change."
         ((string-suffix-p ":" trimmed)
          'right)
         (t 'left))))
-   (codex-ide-renderer--markdown-table-parse-row separator)))
+   (codex-ide-renderer-table--parse-row separator)))
 
-(defconst codex-ide-renderer--markdown-table-inline-pattern
+(defconst codex-ide-renderer-table--inline-pattern
   (concat
    "\\(\\[\\([^]\n]+\\)\\](\\([^)\n]+\\))\\)"
    "\\|`\\([^`\n]+\\)`"
@@ -242,11 +257,11 @@ window size change."
    "\\|\\(\\*\\([^*\n ]\\(?:[^*\n]*[^*\n ]\\)?\\)\\*\\)"
    "\\|\\(_\\([^_\n ]\\(?:[^_\n]*[^_\n ]\\)?\\)_\\)"))
 
-(defun codex-ide-renderer--markdown-table-render-cell (cell)
+(defun codex-ide-renderer-table--render-cell (cell)
   "Return CELL rendered as visible table text."
   (let ((pos 0)
         (parts nil))
-    (while (string-match codex-ide-renderer--markdown-table-inline-pattern cell pos)
+    (while (string-match codex-ide-renderer-table--inline-pattern cell pos)
       (let ((match-start (match-beginning 0))
             (match-end (match-end 0)))
         (when (> match-start pos)
@@ -303,7 +318,7 @@ window size change."
       (push (substring cell pos) parts))
     (apply #'concat (nreverse parts))))
 
-(defun codex-ide-renderer--markdown-table-pad-cell (cell width alignment)
+(defun codex-ide-renderer-table--pad-cell (cell width alignment)
   "Return CELL padded to WIDTH using ALIGNMENT."
   (let* ((cell-width (string-width cell))
          (padding (max 0 (- width cell-width))))
@@ -319,19 +334,19 @@ window size change."
       (_
        (concat cell (make-string padding ?\s))))))
 
-(defun codex-ide-renderer--markdown-table-format-row (cells widths alignments)
+(defun codex-ide-renderer-table--format-row (cells widths alignments)
   "Return a propertized table row from CELLS using WIDTHS and ALIGNMENTS."
   (concat
    "| "
    (mapconcat
     (lambda (triple)
       (pcase-let ((`(,cell ,width ,alignment) triple))
-        (codex-ide-renderer--markdown-table-pad-cell cell width alignment)))
+        (codex-ide-renderer-table--pad-cell cell width alignment)))
     (cl-mapcar #'list cells widths alignments)
     " | ")
    " |\n"))
 
-(defun codex-ide-renderer--markdown-table-separator-string (widths alignments)
+(defun codex-ide-renderer-table--separator-string (widths alignments)
   "Return a separator line for WIDTHS and ALIGNMENTS."
   (concat
    "|"
@@ -349,7 +364,7 @@ window size change."
     "|")
    "|\n"))
 
-(defun codex-ide-renderer--markdown-table-box-border
+(defun codex-ide-renderer-table--box-border
     (widths left intersection right &optional horizontal)
   "Return a box border for WIDTHS.
 Use LEFT, INTERSECTION, and RIGHT as the border junction characters.
@@ -364,22 +379,22 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
    right
    "\n"))
 
-(defun codex-ide-renderer--markdown-table-unicode-box-safe-p ()
+(defun codex-ide-renderer-table--unicode-box-safe-p ()
   "Return non-nil when Unicode box characters occupy one column each."
   (seq-every-p (lambda (char) (= (char-width char) 1))
                (string-to-list "─│┌┐└┘├┤┬┴┼")))
 
-(defun codex-ide-renderer--markdown-table-display-width (widths)
+(defun codex-ide-renderer-table--display-width (widths)
   "Return the rendered display width for a table with WIDTHS."
   (+ (apply #'+ widths)
      (* 3 (length widths))
      1))
 
-(defun codex-ide-renderer--markdown-table-shrink-widths (widths max-width)
+(defun codex-ide-renderer-table--shrink-widths (widths max-width)
   "Return WIDTHS reduced to fit MAX-WIDTH where possible."
-  (let* ((minimum (max 1 codex-ide-renderer-markdown-table-min-cell-width))
+  (let* ((minimum (max 1 codex-ide-renderer-table-min-cell-width))
          (widths (copy-sequence widths)))
-    (while (and (> (codex-ide-renderer--markdown-table-display-width widths)
+    (while (and (> (codex-ide-renderer-table--display-width widths)
                    max-width)
                 (seq-some (lambda (width) (> width minimum)) widths))
       (let ((widest-index nil)
@@ -396,12 +411,12 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
                 (1- (nth widest-index widths))))))
     widths))
 
-(defun codex-ide-renderer--markdown-table-constrain-widths
+(defun codex-ide-renderer-table--constrain-widths
     (widths &optional table-max)
   "Return table WIDTHS constrained by markdown table width settings."
-  (let* ((cell-max codex-ide-renderer-markdown-table-max-cell-width)
+  (let* ((cell-max codex-ide-renderer-table-max-cell-width)
          (table-max (or table-max
-                        codex-ide-renderer-markdown-table-max-width))
+                        codex-ide-renderer-table-max-width))
          (widths
           (mapcar
            (lambda (width)
@@ -410,35 +425,35 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
                width))
            widths)))
     (if (and table-max (> table-max 0)
-             (> (codex-ide-renderer--markdown-table-display-width widths)
+             (> (codex-ide-renderer-table--display-width widths)
                 table-max))
-        (codex-ide-renderer--markdown-table-shrink-widths widths table-max)
+        (codex-ide-renderer-table--shrink-widths widths table-max)
       widths)))
 
-(defun codex-ide-renderer--markdown-table-whitespace-char-p (char)
+(defun codex-ide-renderer-table--whitespace-char-p (char)
   "Return non-nil when CHAR is horizontal whitespace."
   (or (= char ?\s)
       (= char ?\t)))
 
-(defun codex-ide-renderer--markdown-table-trim-right (text)
+(defun codex-ide-renderer-table--trim-right (text)
   "Return TEXT without trailing horizontal whitespace."
   (let ((end (length text)))
     (while (and (> end 0)
-                (codex-ide-renderer--markdown-table-whitespace-char-p
+                (codex-ide-renderer-table--whitespace-char-p
                  (aref text (1- end))))
       (setq end (1- end)))
     (substring text 0 end)))
 
-(defun codex-ide-renderer--markdown-table-skip-whitespace (text start)
+(defun codex-ide-renderer-table--skip-whitespace (text start)
   "Return the next non-whitespace index in TEXT at or after START."
   (let ((pos start))
     (while (and (< pos (length text))
-                (codex-ide-renderer--markdown-table-whitespace-char-p
+                (codex-ide-renderer-table--whitespace-char-p
                  (aref text pos)))
       (setq pos (1+ pos)))
     pos))
 
-(defun codex-ide-renderer--markdown-table-line-break (text width)
+(defun codex-ide-renderer-table--line-break (text width)
   "Return a word-break index for TEXT within WIDTH columns."
   (let ((pos 0)
         (display-width 0)
@@ -449,7 +464,7 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
       (let ((char (aref text pos)))
         (setq display-width (+ display-width (char-width char))
               pos (1+ pos))
-        (if (codex-ide-renderer--markdown-table-whitespace-char-p char)
+        (if (codex-ide-renderer-table--whitespace-char-p char)
             (setq last-space (1- pos))
           (setq last-fit pos))))
     (cond
@@ -460,34 +475,34 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
      (t
       (min 1 (length text))))))
 
-(defun codex-ide-renderer--markdown-table-wrap-cell (cell width)
+(defun codex-ide-renderer-table--wrap-cell (cell width)
   "Return CELL split into propertized lines no wider than WIDTH."
   (apply
    #'append
    (mapcar
     (lambda (segment)
-      (let ((pos (codex-ide-renderer--markdown-table-skip-whitespace segment 0))
+      (let ((pos (codex-ide-renderer-table--skip-whitespace segment 0))
             (lines nil))
         (while (< pos (length segment))
           (let* ((remaining (substring segment pos))
-                 (break (codex-ide-renderer--markdown-table-line-break
+                 (break (codex-ide-renderer-table--line-break
                          remaining
                          width))
-                 (line (codex-ide-renderer--markdown-table-trim-right
+                 (line (codex-ide-renderer-table--trim-right
                         (substring remaining 0 break))))
             (push line lines)
-            (setq pos (codex-ide-renderer--markdown-table-skip-whitespace
+            (setq pos (codex-ide-renderer-table--skip-whitespace
                        segment
                        (+ pos break)))))
         (or (nreverse lines)
             (list ""))))
     (split-string cell "\n"))))
 
-(defun codex-ide-renderer--markdown-table-cell-width (cell)
+(defun codex-ide-renderer-table--cell-width (cell)
   "Return the maximum display width of any hard-broken line in CELL."
   (apply #'max 1 (mapcar #'string-width (split-string cell "\n"))))
 
-(defun codex-ide-renderer--markdown-table-format-box-line
+(defun codex-ide-renderer-table--format-box-line
     (cells widths alignments &optional vertical)
   "Return one box table line from CELLS.
 VERTICAL defaults to the Unicode box-drawing vertical character."
@@ -497,27 +512,27 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
    (mapconcat
     (lambda (triple)
       (pcase-let ((`(,cell ,width ,alignment) triple))
-        (codex-ide-renderer--markdown-table-pad-cell cell width alignment)))
+        (codex-ide-renderer-table--pad-cell cell width alignment)))
     (cl-mapcar #'list cells widths alignments)
     (concat " " (string (or vertical ?│)) " "))
    " "
    (string (or vertical ?│))
    "\n"))
 
-(defun codex-ide-renderer--markdown-table-format-box-row
+(defun codex-ide-renderer-table--format-box-row
     (cells widths alignments &optional vertical)
   "Return a wrapped box table row from CELLS.
 VERTICAL defaults to the Unicode box-drawing vertical character."
   (let* ((wrapped-cells
           (cl-mapcar
-           #'codex-ide-renderer--markdown-table-wrap-cell
+           #'codex-ide-renderer-table--wrap-cell
            cells
            widths))
          (height (apply #'max 1 (mapcar #'length wrapped-cells)))
          (lines nil))
     (dotimes (line-index height)
       (push
-       (codex-ide-renderer--markdown-table-format-box-line
+       (codex-ide-renderer-table--format-box-line
         (mapcar
          (lambda (cell-lines)
            (or (nth line-index cell-lines) ""))
@@ -528,20 +543,20 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
        lines))
     (apply #'concat (nreverse lines))))
 
-(defun codex-ide-renderer--markdown-table-leading-indentation (line)
+(defun codex-ide-renderer-table--leading-indentation (line)
   "Return indentation before the opening table pipe in LINE."
   (if (string-match "\\`\\([ \t]*\\)|" line)
       (match-string 1 line)
     ""))
 
-(defun codex-ide-renderer--markdown-table-effective-max-width (indent)
+(defun codex-ide-renderer-table--effective-max-width (indent)
   "Return the table max width after accounting for INDENT."
-  (when-let* ((table-max (or codex-ide-renderer--markdown-table-max-width-override
-                             codex-ide-renderer-markdown-table-max-width)))
+  (when-let* ((table-max (or codex-ide-renderer-table-max-width-override
+                             codex-ide-renderer-table-max-width)))
     (when (> table-max 0)
       (max 1 (- table-max (string-width indent))))))
 
-(defun codex-ide-renderer--markdown-prefix-lines (text prefix)
+(defun codex-ide-renderer-table--prefix-lines (text prefix)
   "Return TEXT with PREFIX added to each non-empty line."
   (if (string-empty-p prefix)
       text
@@ -553,19 +568,19 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
      (split-string text "\n")
      "\n")))
 
-(defun codex-ide-renderer--markdown-table-display-string (lines)
+(defun codex-ide-renderer-table--display-string (lines)
   "Return a rendered display string for markdown table LINES, or nil."
   (when (>= (length lines) 2)
     (let* ((header (car lines))
            (separator (cadr lines))
            (body (cddr lines)))
-      (when (and (codex-ide-renderer--markdown-table-row-line-p header)
-                 (codex-ide-renderer--markdown-table-separator-line-p separator))
-        (let* ((indent (codex-ide-renderer--markdown-table-leading-indentation header))
-               (alignments (codex-ide-renderer--markdown-table-column-alignments separator))
-               (raw-rows (mapcar #'codex-ide-renderer--markdown-table-parse-row
+      (when (and (codex-ide-renderer-table-row-line-p header)
+                 (codex-ide-renderer-table-separator-line-p separator))
+        (let* ((indent (codex-ide-renderer-table--leading-indentation header))
+               (alignments (codex-ide-renderer-table--column-alignments separator))
+               (raw-rows (mapcar #'codex-ide-renderer-table--parse-row
                                  (cons header
-                                       (seq-filter #'codex-ide-renderer--markdown-table-row-line-p
+                                       (seq-filter #'codex-ide-renderer-table-row-line-p
                                                    body))))
                (column-count (apply #'max (mapcar #'length raw-rows)))
                (normalized-alignments
@@ -576,20 +591,20 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                 (mapcar
                  (lambda (row)
                    (append
-                    (mapcar #'codex-ide-renderer--markdown-table-render-cell row)
+                    (mapcar #'codex-ide-renderer-table--render-cell row)
                     (make-list (max 0 (- column-count (length row))) "")))
                  raw-rows))
 	       (widths
                 (cl-loop for column from 0 below column-count
                          collect (apply #'max 1
                                         (mapcar (lambda (row)
-                                                  (codex-ide-renderer--markdown-table-cell-width
+                                                  (codex-ide-renderer-table--cell-width
                                                    (nth column row)))
                                                 rendered-rows))))
                (constrained-widths
-                (codex-ide-renderer--markdown-table-constrain-widths
+                (codex-ide-renderer-table--constrain-widths
                  widths
-                 (codex-ide-renderer--markdown-table-effective-max-width
+                 (codex-ide-renderer-table--effective-max-width
                   indent)))
                (box-table-p
                 (or (seq-some
@@ -600,24 +615,24 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                      rendered-rows)
                     (not (equal constrained-widths widths))))
 	       (unicode-box-p
-                (codex-ide-renderer--markdown-table-unicode-box-safe-p))
+                (codex-ide-renderer-table--unicode-box-safe-p))
 	       (horizontal (if unicode-box-p ?─ ?-))
 	       (vertical (if unicode-box-p ?│ ?|))
 	       (table-text
                 (if box-table-p
                     (concat
-                     (codex-ide-renderer--markdown-table-box-border
+                     (codex-ide-renderer-table--box-border
                       constrained-widths
                       (if unicode-box-p "┌" "+")
                       (if unicode-box-p "┬" "+")
                       (if unicode-box-p "┐" "+")
                       horizontal)
-                     (codex-ide-renderer--markdown-table-format-box-row
+                     (codex-ide-renderer-table--format-box-row
                       (car rendered-rows)
                       constrained-widths
                       normalized-alignments
                       vertical)
-                     (codex-ide-renderer--markdown-table-box-border
+                     (codex-ide-renderer-table--box-border
                       constrained-widths
                       (if unicode-box-p "├" "+")
                       (if unicode-box-p "┼" "+")
@@ -629,12 +644,12 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                                for last = (eq row (car (last rendered-rows)))
                                collect
                                (concat
-                                (codex-ide-renderer--markdown-table-format-box-row
+                                (codex-ide-renderer-table--format-box-row
                                  row
                                  constrained-widths
                                  normalized-alignments
                                  vertical)
-                                (codex-ide-renderer--markdown-table-box-border
+                                (codex-ide-renderer-table--box-border
                                  constrained-widths
                                  (if unicode-box-p
                                      (if last "└" "├")
@@ -648,27 +663,27 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                                  horizontal)))
                       ""))
                   (concat
-                   (codex-ide-renderer--markdown-table-format-row
+                   (codex-ide-renderer-table--format-row
                     (car rendered-rows)
                     widths
                     normalized-alignments)
-                   (codex-ide-renderer--markdown-table-separator-string
+                   (codex-ide-renderer-table--separator-string
                     widths
                     normalized-alignments)
                    (mapconcat
                     (lambda (row)
-                      (codex-ide-renderer--markdown-table-format-row
+                      (codex-ide-renderer-table--format-row
                        row
                        widths
                        normalized-alignments))
                     (cdr rendered-rows)
                     ""))))
-               (table-text (codex-ide-renderer--markdown-prefix-lines table-text indent)))
+               (table-text (codex-ide-renderer-table--prefix-lines table-text indent)))
           (add-face-text-property
            0 (length table-text) 'fixed-pitch 'append table-text)
           table-text)))))
 
-(defun codex-ide-renderer--buttonize-markdown-table-links (start end)
+(defun codex-ide-renderer-table--buttonize-links (start end)
   "Convert rendered file-link spans between START and END into buttons."
   (let ((pos start))
     (while (< pos end)
@@ -689,13 +704,13 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
            'codex-ide-column (get-text-property pos 'codex-ide-column)))
         (setq pos next)))))
 
-(defun codex-ide-renderer--markdown-table-block-at-point (end &optional allow-trailing)
+(defun codex-ide-renderer-table--block-at-point (end &optional allow-trailing)
   "Return markdown table data at point as (START END LINES), or nil."
   (let* ((header-start (line-beginning-position))
          (header-end (line-end-position))
          (header (buffer-substring-no-properties header-start header-end)))
     (when (and (not (get-text-property header-start 'codex-ide-markdown))
-               (codex-ide-renderer--markdown-table-row-line-p header))
+               (codex-ide-renderer-table-row-line-p header))
       (save-excursion
         (forward-line 1)
         (when (< (point) end)
@@ -704,7 +719,7 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                  (separator
                   (buffer-substring-no-properties separator-start separator-end)))
             (when (and (not (get-text-property separator-start 'codex-ide-markdown))
-                       (codex-ide-renderer--markdown-table-separator-line-p separator))
+                       (codex-ide-renderer-table-separator-line-p separator))
               (let ((lines (list header separator))
                     (block-end
                      (save-excursion
@@ -719,7 +734,7 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                                      row-start row-end)))
                               (and (not (get-text-property
                                          row-start 'codex-ide-markdown))
-                                   (codex-ide-renderer--markdown-table-row-line-p row))))
+                                   (codex-ide-renderer-table-row-line-p row))))
                   (let* ((row-start (line-beginning-position))
                          (row-end (line-end-position))
                          (row (buffer-substring-no-properties row-start row-end)))
@@ -730,16 +745,16 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                           (< block-end end))
                   (list header-start block-end lines))))))))))
 
-(defun codex-ide-renderer--render-markdown-tables (start end &optional allow-trailing)
+(defun codex-ide-renderer-table-render (start end &optional allow-trailing)
   "Render markdown pipe tables between START and END."
   (let ((end-marker (copy-marker end t)))
     (goto-char start)
     (while (< (point) (marker-position end-marker))
-      (if-let* ((table (codex-ide-renderer--markdown-table-block-at-point
+      (if-let* ((table (codex-ide-renderer-table--block-at-point
 			(marker-position end-marker)
 			allow-trailing)))
           (pcase-let ((`(,block-start ,block-end ,lines) table))
-            (if-let* ((rendered (codex-ide-renderer--markdown-table-display-string lines)))
+            (if-let* ((rendered (codex-ide-renderer-table--display-string lines)))
                 (let ((original (buffer-substring-no-properties
                                  block-start
                                  block-end))
@@ -756,24 +771,24 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                    `(codex-ide-markdown t
 					codex-ide-markdown-table-original ,original
 					codex-ide-markdown-table-render-width
-					,(or codex-ide-renderer--markdown-table-max-width-override
-                                             codex-ide-renderer-markdown-table-max-width)))
+					,(or codex-ide-renderer-table-max-width-override
+                                             codex-ide-renderer-table-max-width)))
                   (when read-only-table
                     (codex-ide-renderer-freeze-region block-start (point)))
-                  (codex-ide-renderer--buttonize-markdown-table-links block-start (point))
+                  (codex-ide-renderer-table--buttonize-links block-start (point))
                   (goto-char (point)))
               (goto-char block-end)))
         (forward-line 1)))
     (set-marker end-marker nil)))
 
-(defun codex-ide-renderer-rerender-markdown-tables (start end table-max-width)
+(defun codex-ide-renderer-table-rerender (start end table-max-width)
   "Rerender already-rendered markdown tables between START and END.
 TABLE-MAX-WIDTH is the effective table width to use for this pass."
   (codex-ide-renderer--without-undo-recording
    (save-excursion
      (let ((inhibit-read-only t)
            (end-marker (copy-marker end t))
-           (codex-ide-renderer--markdown-table-max-width-override
+           (codex-ide-renderer-table-max-width-override
             table-max-width))
        (goto-char start)
        (while (< (point) (marker-position end-marker))
@@ -793,7 +808,7 @@ TABLE-MAX-WIDTH is the effective table width to use for this pass."
            (cond
             ((and original
                   (not (equal render-width table-max-width)))
-             (if-let* ((rendered (codex-ide-renderer--markdown-table-display-string
+             (if-let* ((rendered (codex-ide-renderer-table--display-string
                                   (split-string original "\n" t))))
                  (let ((read-only-table
                         (codex-ide-renderer--fully-read-only-region-p
@@ -811,7 +826,7 @@ TABLE-MAX-WIDTH is the effective table width to use for this pass."
                                          ,table-max-width))
                    (when read-only-table
                      (codex-ide-renderer-freeze-region pos (point)))
-                   (codex-ide-renderer--buttonize-markdown-table-links
+                   (codex-ide-renderer-table--buttonize-links
                     pos
                     (point)))
                (goto-char next)))

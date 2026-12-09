@@ -77,13 +77,13 @@
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
 
 (defvar codex-ide-log-max-lines)
-(defvar codex-ide-renderer-render-markdown-during-streaming)
+(defvar codex-ide-renderer-markdown-render-during-streaming)
 (defvar codex-ide-renderer-markdown-render-max-chars)
-(defvar codex-ide-renderer--markdown-table-max-width-override)
+(defvar codex-ide-renderer-table-max-width-override)
 (defvar codex-ide-renderer-command-output-fold-on-start)
 (defvar codex-ide-renderer-command-output-max-rendered-lines)
 (defvar codex-ide-renderer-command-output-max-rendered-chars)
-(defvar codex-ide-renderer-streaming-deferred-reveal-function)
+(defvar codex-ide-renderer-markdown-streaming-deferred-reveal-function)
 (defvar codex-ide-diff-inline-fold-threshold)
 (defvar codex-ide-diff-auto-display-policy)
 (defvar codex-ide-diff-inline-body-map)
@@ -688,7 +688,7 @@ list should be created or deleted, or whether an approval is pending."
       (codex-ide--normalize-active-prompt-padding session)
       (when-let* ((range (codex-ide--active-prompt-render-cleanup-range session)))
         (let ((inhibit-read-only t))
-          (codex-ide-renderer-clear-streaming-deferred-markdown
+          (codex-ide-renderer-markdown-clear-streaming-deferred
            (car range)
            (cdr range))))
       (codex-ide--refresh-input-placeholder session))))
@@ -1931,10 +1931,10 @@ When DRAFT is nil, preserve the current active prompt text."
                  (codex-ide--maybe-save-transcript-position
                   end
                   (prog1
-                      (let ((codex-ide-renderer--markdown-table-max-width-override
-                             (codex-ide-renderer-markdown-table-max-width-for-buffer
+                      (let ((codex-ide-renderer-table-max-width-override
+                             (codex-ide-renderer-table-max-width-for-buffer
                               buffer)))
-                        (codex-ide-renderer-maybe-render-markdown-region
+                        (codex-ide-renderer-markdown-maybe-render-region
                          start
                          end
                          allow-trailing-tables))
@@ -1980,11 +1980,11 @@ When DRAFT is nil, preserve the current active prompt text."
                 (codex-ide--with-transcript-render-transaction-at
                  (session buffer (marker-position render-start-marker))
                  (unwind-protect
-                     (let ((codex-ide-renderer--markdown-table-max-width-override
-                            (codex-ide-renderer-markdown-table-max-width-for-buffer
+                     (let ((codex-ide-renderer-table-max-width-override
+                            (codex-ide-renderer-table-max-width-for-buffer
                              buffer)))
                        (prog1
-                           (codex-ide-renderer-render-markdown-streaming
+                           (codex-ide-renderer-markdown-render-streaming
                             (marker-position message-start)
                             message-end
                             render-start-marker)
@@ -4960,10 +4960,10 @@ timer before revealing."
             (codex-ide--with-transcript-render-transaction-at
              (session buffer bounded-start)
              (if cancel-timer
-                 (codex-ide-renderer-reveal-streaming-deferred-markdown
+                 (codex-ide-renderer-markdown-reveal-streaming-deferred
                   bounded-start
                   bounded-end)
-               (codex-ide-renderer-clear-streaming-deferred-markdown
+               (codex-ide-renderer-markdown-clear-streaming-deferred
                 bounded-start
                 bounded-end))
              (codex-ide--transcript-render-context-note-position
@@ -4981,7 +4981,7 @@ Return non-nil when BUFFER is a Codex transcript and the reveal was handled."
        (codex-ide--streaming-deferred-markdown-start session buffer)
        (point-max)))))
 
-(setq codex-ide-renderer-streaming-deferred-reveal-function
+(setq codex-ide-renderer-markdown-streaming-deferred-reveal-function
       #'codex-ide--reveal-streaming-deferred-markdown-in-buffer)
 
 (defun codex-ide--close-current-message-streaming-markdown (&optional session)
@@ -6661,7 +6661,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		(length delta)))
              (codex-ide--ensure-agent-message-prefix session item-id)
              (codex-ide--append-agent-text buffer delta)
-             (when codex-ide-renderer-render-markdown-during-streaming
+             (when codex-ide-renderer-markdown-render-during-streaming
                (codex-ide--render-current-agent-message-markdown-streaming
 		session
 		item-id)))))

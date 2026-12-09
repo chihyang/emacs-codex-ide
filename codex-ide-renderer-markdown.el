@@ -31,14 +31,14 @@
 (require 'codex-ide-renderer-table)
 (require 'codex-ide-renderer-math)
 
-(defconst codex-ide-renderer--streaming-deferred-invisibility
+(defconst codex-ide-renderer-markdown--streaming-deferred-invisibility
   'codex-ide-renderer-markdown-deferred
   "Invisible property value for delayed streaming markdown tails.")
 
-(defvar-local codex-ide-renderer--streaming-defer-timer nil
+(defvar-local codex-ide-renderer-markdown--streaming-defer-timer nil
   "Timer used to reveal delayed streaming markdown tails.")
 
-(defvar codex-ide-renderer-streaming-deferred-reveal-function nil
+(defvar codex-ide-renderer-markdown-streaming-deferred-reveal-function nil
   "Optional function that reveals delayed streaming markdown in a buffer.
 
 When non-nil, the function is called with one live BUFFER argument and should
@@ -46,7 +46,10 @@ return non-nil when it handled the reveal.  Transcript controllers use this to
 route timer-triggered buffer mutations through their own transaction layer
 without making the renderer depend on transcript state.")
 
-(defcustom codex-ide-renderer-render-markdown-during-streaming t
+(define-obsolete-variable-alias 'codex-ide-renderer-render-markdown-during-streaming
+  'codex-ide-renderer-markdown-render-during-streaming "2026-12-09")
+
+(defcustom codex-ide-renderer-markdown-render-during-streaming t
   "Whether to apply incremental markdown rendering while text streams."
   :type 'boolean
   :group 'codex-ide)
@@ -65,9 +68,9 @@ immediately."
                  (number :tag "Seconds"))
   :group 'codex-ide)
 
-(defun codex-ide-renderer--clear-markdown-properties (start end)
+(defun codex-ide-renderer-markdown--clear-properties (start end)
   "Clear Codex markdown rendering properties between START and END."
-  (codex-ide-renderer--clear-streaming-deferred-markdown start end)
+  (codex-ide-renderer-markdown--clear-streaming-deferred start end)
   (let ((end-marker (copy-marker end t)))
     (save-excursion
       (goto-char start)
@@ -157,7 +160,7 @@ immediately."
             (goto-char next))))))
     (set-marker end-marker nil)))
 
-(defun codex-ide-renderer--clear-streaming-deferred-markdown (start end)
+(defun codex-ide-renderer-markdown--clear-streaming-deferred (start end)
   "Reveal delayed streaming markdown between START and END."
   (let ((bounded-start (min (max start (point-min)) (point-max)))
         (bounded-end (min (max end (point-min)) (point-max))))
@@ -179,7 +182,7 @@ immediately."
                        bounded-end)
                       bounded-end))))
             (when (or (eq (get-text-property pos 'invisible)
-                          codex-ide-renderer--streaming-deferred-invisibility)
+                          codex-ide-renderer-markdown--streaming-deferred-invisibility)
                       (get-text-property pos 'codex-ide-markdown-deferred))
               (remove-text-properties
                pos next
@@ -188,41 +191,41 @@ immediately."
 			   codex-ide-markdown-deferred nil)))
             (setq pos next)))))))
 
-(defun codex-ide-renderer-clear-streaming-deferred-markdown (start end)
+(defun codex-ide-renderer-markdown-clear-streaming-deferred (start end)
   "Reveal delayed streaming markdown between START and END."
   (codex-ide-renderer--without-undo-recording
    (let ((inhibit-read-only t))
-     (codex-ide-renderer--clear-streaming-deferred-markdown start end))))
+     (codex-ide-renderer-markdown--clear-streaming-deferred start end))))
 
-(defun codex-ide-renderer--reveal-streaming-deferred-markdown (buffer)
+(defun codex-ide-renderer-markdown--reveal-streaming-deferred (buffer)
   "Reveal delayed streaming markdown in BUFFER."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (setq codex-ide-renderer--streaming-defer-timer nil))
-    (unless (and (functionp codex-ide-renderer-streaming-deferred-reveal-function)
-                 (funcall codex-ide-renderer-streaming-deferred-reveal-function
+      (setq codex-ide-renderer-markdown--streaming-defer-timer nil))
+    (unless (and (functionp codex-ide-renderer-markdown-streaming-deferred-reveal-function)
+                 (funcall codex-ide-renderer-markdown-streaming-deferred-reveal-function
                           buffer))
       (with-current-buffer buffer
         (codex-ide-renderer--without-undo-recording
          (let ((inhibit-read-only t))
-           (codex-ide-renderer--clear-streaming-deferred-markdown
+           (codex-ide-renderer-markdown--clear-streaming-deferred
             (point-min)
             (point-max))))))))
 
-(defun codex-ide-renderer--cancel-streaming-defer-timer ()
+(defun codex-ide-renderer-markdown--cancel-streaming-defer-timer ()
   "Cancel any pending streaming markdown reveal timer."
-  (when (timerp codex-ide-renderer--streaming-defer-timer)
-    (cancel-timer codex-ide-renderer--streaming-defer-timer))
-  (setq codex-ide-renderer--streaming-defer-timer nil))
+  (when (timerp codex-ide-renderer-markdown--streaming-defer-timer)
+    (cancel-timer codex-ide-renderer-markdown--streaming-defer-timer))
+  (setq codex-ide-renderer-markdown--streaming-defer-timer nil))
 
-(defun codex-ide-renderer-reveal-streaming-deferred-markdown (start end)
+(defun codex-ide-renderer-markdown-reveal-streaming-deferred (start end)
   "Cancel pending deferred markdown reveal and reveal START to END."
-  (codex-ide-renderer--cancel-streaming-defer-timer)
+  (codex-ide-renderer-markdown--cancel-streaming-defer-timer)
   (codex-ide-renderer--without-undo-recording
    (let ((inhibit-read-only t))
-     (codex-ide-renderer--clear-streaming-deferred-markdown start end))))
+     (codex-ide-renderer-markdown--clear-streaming-deferred start end))))
 
-(defun codex-ide-renderer--markdown-last-unmatched-single-backtick (text)
+(defun codex-ide-renderer-markdown--last-unmatched-single-backtick (text)
   "Return the last unmatched single-backtick position in TEXT, or nil.
 Runs of three or more backticks are fenced-code delimiters and are
 intentionally ignored."
@@ -236,7 +239,7 @@ intentionally ignored."
         (setq pos run-end)))
     open))
 
-(defun codex-ide-renderer--markdown-incomplete-link-start (text)
+(defun codex-ide-renderer-markdown--incomplete-link-start (text)
   "Return the last incomplete markdown link start in TEXT, or nil."
   (let ((pos 0)
         start)
@@ -245,7 +248,7 @@ intentionally ignored."
             pos (1+ (match-beginning 0))))
     start))
 
-(defun codex-ide-renderer--streaming-line-in-open-fence-p (start line-start)
+(defun codex-ide-renderer-markdown--streaming-line-in-open-fence-p (start line-start)
   "Return non-nil when LINE-START is inside an unclosed fence from START."
   (let ((open nil))
     (save-excursion
@@ -254,7 +257,7 @@ intentionally ignored."
         (setq open (not open))))
     open))
 
-(defun codex-ide-renderer--streaming-current-line-inline-region (start end)
+(defun codex-ide-renderer-markdown--streaming-current-line-inline-region (start end)
   "Return current-line inline markdown region between START and END, or nil."
   (when (< start end)
     (save-excursion
@@ -262,16 +265,16 @@ intentionally ignored."
       (unless (bolp)
         (let* ((line-start (max start (line-beginning-position)))
                (line (buffer-substring-no-properties line-start end)))
-          (unless (or (codex-ide-renderer--markdown-fence-line-p line)
-                      (codex-ide-renderer--streaming-line-in-open-fence-p
+          (unless (or (codex-ide-renderer-markdown--fence-line-p line)
+                      (codex-ide-renderer-markdown--streaming-line-in-open-fence-p
                        start
                        line-start))
             (cons line-start end)))))))
 
-(defun codex-ide-renderer--render-streaming-current-line-inline-markdown
+(defun codex-ide-renderer-markdown--render-streaming-current-line-inline
     (start end)
   "Render completed inline markdown spans on the current streaming line."
-  (when-let* ((region (codex-ide-renderer--streaming-current-line-inline-region
+  (when-let* ((region (codex-ide-renderer-markdown--streaming-current-line-inline-region
                        start
                        end)))
     (let ((line-start (car region))
@@ -279,12 +282,12 @@ intentionally ignored."
       (save-excursion
         (goto-char line-start)
         (while (re-search-forward
-                codex-ide-renderer--markdown-link-pattern
+                codex-ide-renderer-markdown--link-pattern
                 (min (marker-position line-end-marker) (point-max))
                 t)
           (let ((next-marker (copy-marker (match-end 1) t)))
             (unless (get-text-property (match-beginning 1) 'codex-ide-markdown)
-              (codex-ide-renderer-maybe-render-markdown-region
+              (codex-ide-renderer-markdown-maybe-render-region
                (match-beginning 1)
                (match-end 1)))
             (goto-char
@@ -294,21 +297,21 @@ intentionally ignored."
             (set-marker next-marker nil)))
         (goto-char line-start)
         (while (re-search-forward
-                codex-ide-renderer--markdown-inline-code-pattern
+                codex-ide-renderer-markdown--inline-code-pattern
                 (min (marker-position line-end-marker) (point-max))
                 t)
           (unless (get-text-property (match-beginning 0) 'codex-ide-markdown)
-            (codex-ide-renderer-maybe-render-markdown-region
+            (codex-ide-renderer-markdown-maybe-render-region
              (match-beginning 0)
              (match-end 0)))))
       (set-marker line-end-marker nil))))
 
-(defun codex-ide-renderer--streaming-deferred-markdown-span (start end)
+(defun codex-ide-renderer-markdown--streaming-deferred-span (start end)
   "Return the trailing incomplete inline markdown span between START and END."
   (when (and codex-ide-renderer-markdown-streaming-defer-delay
              (> codex-ide-renderer-markdown-streaming-defer-delay 0)
              (< start end))
-    (when-let* ((region (codex-ide-renderer--streaming-current-line-inline-region
+    (when-let* ((region (codex-ide-renderer-markdown--streaming-current-line-inline-region
                          start
                          end)))
       (let* ((line-start (car region))
@@ -316,12 +319,12 @@ intentionally ignored."
              (candidates
               (delq nil
                     (list
-                     (codex-ide-renderer--markdown-incomplete-link-start tail)
-                     (codex-ide-renderer--markdown-last-unmatched-single-backtick tail)))))
+                     (codex-ide-renderer-markdown--incomplete-link-start tail)
+                     (codex-ide-renderer-markdown--last-unmatched-single-backtick tail)))))
         (when candidates
           (cons (+ line-start (apply #'min candidates)) end))))))
 
-(defun codex-ide-renderer--streaming-table-context-before-p (start line-start)
+(defun codex-ide-renderer-markdown--streaming-table-context-before-p (start line-start)
   "Return non-nil when LINE-START follows markdown table content."
   (save-excursion
     (goto-char line-start)
@@ -329,16 +332,16 @@ intentionally ignored."
          (= 0 (forward-line -1))
          (or (get-text-property (line-beginning-position)
                                 'codex-ide-markdown-table-original)
-             (codex-ide-renderer--markdown-table-row-line-p
+             (codex-ide-renderer-table-row-line-p
               (buffer-substring-no-properties
                (line-beginning-position)
                (line-end-position)))
-             (codex-ide-renderer--markdown-table-separator-line-p
+             (codex-ide-renderer-table-separator-line-p
               (buffer-substring-no-properties
                (line-beginning-position)
                (line-end-position)))))))
 
-(defun codex-ide-renderer--streaming-trailing-table-source-span (start end)
+(defun codex-ide-renderer-markdown--streaming-trailing-table-source-span (start end)
   "Return a trailing raw table source span between START and END, or nil."
   (catch 'span
     (save-excursion
@@ -350,14 +353,14 @@ intentionally ignored."
           (cond
            ((get-text-property line-start 'codex-ide-markdown-table-original)
             (forward-line 1))
-           ((codex-ide-renderer--markdown-table-potential-header-line-p line)
+           ((codex-ide-renderer-table-potential-header-line-p line)
             (let ((candidate-start line-start))
               (save-excursion
                 (forward-line 1)
                 (cond
                  ((>= (point) end)
                   (throw 'span (cons candidate-start end)))
-                 ((codex-ide-renderer--markdown-table-separator-line-p
+                 ((codex-ide-renderer-table-separator-line-p
                    (buffer-substring-no-properties
                     (point)
                     (line-end-position)))
@@ -369,7 +372,7 @@ intentionally ignored."
                                   (point)
                                   (line-end-position))))
                         (cond
-                         ((codex-ide-renderer--markdown-table-row-line-p row)
+                         ((codex-ide-renderer-table-row-line-p row)
                           (forward-line 1))
                          ((string-match-p "\\`[ \t]*|" row)
                           (goto-char end))
@@ -383,7 +386,7 @@ intentionally ignored."
             (forward-line 1))))))
     nil))
 
-(defun codex-ide-renderer--streaming-deferred-table-row-span (start end)
+(defun codex-ide-renderer-markdown--streaming-deferred-table-row-span (start end)
   "Return a trailing in-progress table row span between START and END."
   (when (and codex-ide-renderer-markdown-streaming-defer-delay
              (> codex-ide-renderer-markdown-streaming-defer-delay 0)
@@ -394,47 +397,47 @@ intentionally ignored."
         (let* ((line-start (max start (line-beginning-position)))
                (line (buffer-substring-no-properties line-start end)))
           (when (and (string-match-p "\\`[ \t]*|" line)
-                     (codex-ide-renderer--streaming-table-context-before-p
+                     (codex-ide-renderer-markdown--streaming-table-context-before-p
                       start
                       line-start))
             (cons line-start end)))))))
 
-(defun codex-ide-renderer--defer-streaming-markdown-tail (start end)
+(defun codex-ide-renderer-markdown--defer-streaming-tail (start end)
   "Temporarily hide trailing incomplete streaming markdown."
   (codex-ide-renderer--without-undo-recording
    (let ((inhibit-read-only t)
          (bounded-start (min (max start (point-min)) (point-max)))
          (bounded-end (min (max end (point-min)) (point-max))))
-     (codex-ide-renderer--clear-streaming-deferred-markdown
+     (codex-ide-renderer-markdown--clear-streaming-deferred
       bounded-start
       bounded-end)
-     (if-let* ((span (or (codex-ide-renderer--streaming-trailing-table-source-span
+     (if-let* ((span (or (codex-ide-renderer-markdown--streaming-trailing-table-source-span
                           bounded-start
                           bounded-end)
-                         (codex-ide-renderer--streaming-deferred-table-row-span
+                         (codex-ide-renderer-markdown--streaming-deferred-table-row-span
                           bounded-start
                           bounded-end)
-                         (codex-ide-renderer--streaming-deferred-markdown-span
+                         (codex-ide-renderer-markdown--streaming-deferred-span
                           bounded-start
                           bounded-end))))
          (progn
            (add-to-invisibility-spec
-            codex-ide-renderer--streaming-deferred-invisibility)
+            codex-ide-renderer-markdown--streaming-deferred-invisibility)
            (add-text-properties
             (car span)
             (cdr span)
-            `(invisible ,codex-ide-renderer--streaming-deferred-invisibility
+            `(invisible ,codex-ide-renderer-markdown--streaming-deferred-invisibility
 			codex-ide-markdown-deferred t))
-           (codex-ide-renderer--cancel-streaming-defer-timer)
-           (setq codex-ide-renderer--streaming-defer-timer
+           (codex-ide-renderer-markdown--cancel-streaming-defer-timer)
+           (setq codex-ide-renderer-markdown--streaming-defer-timer
                  (run-at-time
                   codex-ide-renderer-markdown-streaming-defer-delay
                   nil
-                  #'codex-ide-renderer--reveal-streaming-deferred-markdown
+                  #'codex-ide-renderer-markdown--reveal-streaming-deferred
                   (current-buffer))))
-       (codex-ide-renderer--cancel-streaming-defer-timer)))))
+       (codex-ide-renderer-markdown--cancel-streaming-defer-timer)))))
 
-(defun codex-ide-renderer--streaming-open-fence-tail (start end)
+(defun codex-ide-renderer-markdown--streaming-open-fence-tail (start end)
   "Return provisional open fenced-code block data between START and END."
   (let (open)
     (save-excursion
@@ -450,13 +453,13 @@ intentionally ignored."
           (goto-char (max line-end fence-end)))))
     open))
 
-(defun codex-ide-renderer--render-streaming-open-fenced-code-block (start end)
+(defun codex-ide-renderer-markdown--render-streaming-open-fence (start end)
   "Render an unclosed fenced code block between START and END."
-  (when-let* ((open (codex-ide-renderer--streaming-open-fence-tail start end)))
+  (when-let* ((open (codex-ide-renderer-markdown--streaming-open-fence-tail start end)))
     (pcase-let ((`(,fence-start ,code-start ,language) open))
       (codex-ide-renderer--without-undo-recording
        (let ((inhibit-read-only t))
-         (codex-ide-renderer--clear-markdown-properties fence-start end)
+         (codex-ide-renderer-markdown--clear-properties fence-start end)
          (add-text-properties
           fence-start code-start
           '(display ""
@@ -467,53 +470,53 @@ intentionally ignored."
             '(codex-ide-markdown t
 				 codex-ide-markdown-code-content t))
            (add-face-text-property code-start end 'fixed-pitch 'append)
-           (codex-ide-renderer--fontify-code-block-region
+           (codex-ide-renderer-code-fontify-region
             code-start
             end
             language)))))))
 
-(defconst codex-ide-renderer--markdown-link-pattern
+(defconst codex-ide-renderer-markdown--link-pattern
   "\\(\\[\\([^]\n]+\\)\\](\\([^)\n]+\\))\\)"
   "Pattern matching a simple inline markdown link `[label](target)`.")
 
-(defconst codex-ide-renderer--markdown-inline-code-pattern
+(defconst codex-ide-renderer-markdown--inline-code-pattern
   "`\\([^`\n]+\\)`"
   "Pattern matching inline markdown code spans.")
 
-(defconst codex-ide-renderer--markdown-bold-asterisk-pattern
+(defconst codex-ide-renderer-markdown--bold-asterisk-pattern
   "\\(^\\|[^*]\\)\\(\\*\\*\\([^*\n ]\\(?:[^*\n]*[^*\n ]\\)?\\)\\*\\*\\)"
   "Pattern matching bold markdown emphasis delimited by `**`.")
 
-(defconst codex-ide-renderer--markdown-bold-underscore-pattern
+(defconst codex-ide-renderer-markdown--bold-underscore-pattern
   "\\(^\\|[^_]\\)\\(__\\([^_\n ]\\(?:[^\n]*?[^_\n ]\\)?\\)__\\)"
   "Pattern matching bold markdown emphasis delimited by `__`.")
 
-(defconst codex-ide-renderer--markdown-italic-asterisk-pattern
+(defconst codex-ide-renderer-markdown--italic-asterisk-pattern
   "\\(^\\|[^*]\\)\\(\\*\\([^*\n ]\\(?:[^*\n]*[^*\n ]\\)?\\)\\*\\)"
   "Pattern matching italic markdown emphasis delimited by `*`.")
 
-(defconst codex-ide-renderer--markdown-italic-underscore-pattern
+(defconst codex-ide-renderer-markdown--italic-underscore-pattern
   "\\(^\\|[^_]\\)\\(_\\([^_\n ]\\(?:[^_\n]*[^_\n ]\\)?\\)_\\)"
   "Pattern matching italic markdown emphasis delimited by `_`.")
 
-(defun codex-ide-renderer--markdown-region-unrendered-p (start end)
+(defun codex-ide-renderer-markdown--region-unrendered-p (start end)
   "Return non-nil when START to END has no markdown-rendered text."
   (not (text-property-not-all start end 'codex-ide-markdown nil)))
 
-(defun codex-ide-renderer--markdown-emphasis-delimiters-unrendered-p
+(defun codex-ide-renderer-markdown--emphasis-delimiters-unrendered-p
     (span-start content-start content-end span-end)
   "Return non-nil when emphasis delimiters have not already been rendered."
-  (and (codex-ide-renderer--markdown-region-unrendered-p span-start content-start)
-       (codex-ide-renderer--markdown-region-unrendered-p content-end span-end)))
+  (and (codex-ide-renderer-markdown--region-unrendered-p span-start content-start)
+       (codex-ide-renderer-markdown--region-unrendered-p content-end span-end)))
 
-(defun codex-ide-renderer--markdown-emphasis-underscore-boundary-p (start end)
+(defun codex-ide-renderer-markdown--emphasis-underscore-boundary-p (start end)
   "Return non-nil when underscores from START to END are markdown delimiters."
   (and (not (codex-ide-renderer--markdown-inline-word-char-p
              (char-before start)))
        (not (codex-ide-renderer--markdown-inline-word-char-p
              (char-after end)))))
 
-(defun codex-ide-renderer--render-markdown-emphasis (start end pattern face &optional underscore)
+(defun codex-ide-renderer-markdown--render-emphasis (start end pattern face &optional underscore)
   "Render markdown emphasis matching PATTERN with FACE between START and END."
   (goto-char start)
   (while (re-search-forward pattern end t)
@@ -521,10 +524,10 @@ intentionally ignored."
           (span-end (match-end 2))
           (content-start (match-beginning 3))
           (content-end (match-end 3)))
-      (when (and (codex-ide-renderer--markdown-emphasis-delimiters-unrendered-p
+      (when (and (codex-ide-renderer-markdown--emphasis-delimiters-unrendered-p
                   span-start content-start content-end span-end)
                  (or (not underscore)
-                     (codex-ide-renderer--markdown-emphasis-underscore-boundary-p
+                     (codex-ide-renderer-markdown--emphasis-underscore-boundary-p
                       span-start span-end)))
         (let ((content-length (- content-end content-start)))
           (add-face-text-property content-start content-end face 'append)
@@ -532,7 +535,7 @@ intentionally ignored."
           (delete-region span-start content-start)
           (goto-char (+ span-start content-length)))))))
 
-(cl-defun codex-ide-renderer-render-markdown-region (start end &optional allow-trailing-tables)
+(cl-defun codex-ide-renderer-markdown-render-region (start end &optional allow-trailing-tables)
   "Apply lightweight markdown rendering between START and END."
   (codex-ide-renderer--without-undo-recording
    (save-excursion
@@ -540,19 +543,19 @@ intentionally ignored."
             (codex-ide-renderer--fully-read-only-region-p start end))
            (inhibit-read-only t)
            (end-marker (copy-marker end t)))
-       (codex-ide-renderer--clear-markdown-properties start (marker-position end-marker))
+       (codex-ide-renderer-markdown--clear-properties start (marker-position end-marker))
        (goto-char start)
-       (codex-ide-renderer--render-fenced-code-blocks
+       (codex-ide-renderer-code-render-fenced-blocks
         start
         (marker-position end-marker))
        (goto-char start)
-       (codex-ide-renderer--render-markdown-tables
+       (codex-ide-renderer-table-render
         start
         (marker-position end-marker)
         allow-trailing-tables)
        (goto-char start)
        (while (re-search-forward
-               codex-ide-renderer--markdown-link-pattern
+               codex-ide-renderer-markdown--link-pattern
                (marker-position end-marker)
                t)
          (unless (or (get-text-property (match-beginning 1) 'codex-ide-markdown)
@@ -584,7 +587,7 @@ intentionally ignored."
                 codex-ide-renderer--file-link-nonsticky-properties)))))
        (goto-char start)
        (while (re-search-forward
-               codex-ide-renderer--markdown-inline-code-pattern
+               codex-ide-renderer-markdown--inline-code-pattern
                (marker-position end-marker)
                t)
          (unless (or (get-text-property (match-beginning 0) 'codex-ide-markdown)
@@ -604,51 +607,51 @@ intentionally ignored."
               '(display ""
 			codex-ide-markdown t)))))
        (codex-ide-renderer-math-mark-region start (marker-position end-marker))
-       (codex-ide-renderer--render-markdown-emphasis
+       (codex-ide-renderer-markdown--render-emphasis
         start
         (marker-position end-marker)
-        codex-ide-renderer--markdown-bold-asterisk-pattern
+        codex-ide-renderer-markdown--bold-asterisk-pattern
         'bold)
-       (codex-ide-renderer--render-markdown-emphasis
+       (codex-ide-renderer-markdown--render-emphasis
         start
         (marker-position end-marker)
-        codex-ide-renderer--markdown-bold-underscore-pattern
+        codex-ide-renderer-markdown--bold-underscore-pattern
         'bold
         t)
-       (codex-ide-renderer--render-markdown-emphasis
+       (codex-ide-renderer-markdown--render-emphasis
         start
         (marker-position end-marker)
-        codex-ide-renderer--markdown-italic-asterisk-pattern
+        codex-ide-renderer-markdown--italic-asterisk-pattern
         'italic)
-       (codex-ide-renderer--render-markdown-emphasis
+       (codex-ide-renderer-markdown--render-emphasis
         start
         (marker-position end-marker)
-        codex-ide-renderer--markdown-italic-underscore-pattern
+        codex-ide-renderer-markdown--italic-underscore-pattern
         'italic
         t)
        (when region-read-only
          (codex-ide-renderer-freeze-region start (marker-position end-marker)))
        (set-marker end-marker nil)))))
 
-(defun codex-ide-renderer--markdown-region-over-size-limit-p (start end)
+(defun codex-ide-renderer-markdown--region-over-size-limit-p (start end)
   "Return non-nil when START to END should stay plain for performance."
   (and (integerp codex-ide-renderer-markdown-render-max-chars)
        (or (<= codex-ide-renderer-markdown-render-max-chars 0)
            (> (- end start) codex-ide-renderer-markdown-render-max-chars))))
 
-(defun codex-ide-renderer-maybe-render-markdown-region (start end &optional allow-trailing-tables)
+(defun codex-ide-renderer-markdown-maybe-render-region (start end &optional allow-trailing-tables)
   "Render markdown between START and END unless the region is too large."
-  (if (codex-ide-renderer--markdown-region-over-size-limit-p start end)
+  (if (codex-ide-renderer-markdown--region-over-size-limit-p start end)
       (progn
         (codex-ide-renderer--without-undo-recording
          (save-excursion
            (let ((inhibit-read-only t))
-             (codex-ide-renderer--clear-markdown-properties start end))))
+             (codex-ide-renderer-markdown--clear-properties start end))))
         nil)
-    (codex-ide-renderer-render-markdown-region start end allow-trailing-tables)
+    (codex-ide-renderer-markdown-render-region start end allow-trailing-tables)
     t))
 
-(defun codex-ide-renderer--streaming-markdown-complete-line-limit (end)
+(defun codex-ide-renderer-markdown--streaming-complete-line-limit (end)
   "Return the completed-line boundary at or before END."
   (save-excursion
     (goto-char end)
@@ -656,45 +659,45 @@ intentionally ignored."
         (point)
       (line-beginning-position))))
 
-(defun codex-ide-renderer--markdown-fence-line-p (line)
+(defun codex-ide-renderer-markdown--fence-line-p (line)
   "Return non-nil when LINE is a fenced-code delimiter."
   (string-match-p "\\`[ \t]*```[^`\n]*[ \t]*\\'" line))
 
-(defun codex-ide-renderer--streaming-markdown-table-block-end (limit)
+(defun codex-ide-renderer-markdown--streaming-table-block-end (limit)
   "Return the raw markdown table block end at point, or nil."
   (let* ((header-start (point))
          (header (buffer-substring-no-properties
                   header-start
                   (line-end-position))))
-    (when (codex-ide-renderer--markdown-table-row-line-p header)
+    (when (codex-ide-renderer-table-row-line-p header)
       (save-excursion
         (forward-line 1)
         (when (< (point) limit)
           (let ((separator (buffer-substring-no-properties
                             (point)
                             (line-end-position))))
-            (when (codex-ide-renderer--markdown-table-separator-line-p separator)
+            (when (codex-ide-renderer-table-separator-line-p separator)
               (forward-line 1)
               (while (and (< (point) limit)
-                          (codex-ide-renderer--markdown-table-row-line-p
+                          (codex-ide-renderer-table-row-line-p
                            (buffer-substring-no-properties
                             (point)
                             (line-end-position))))
                 (forward-line 1))
               (min (point) limit))))))))
 
-(defun codex-ide-renderer--streaming-markdown-pending-table-header-p (line limit)
+(defun codex-ide-renderer-markdown--streaming-pending-table-header-p (line limit)
   "Return non-nil when LINE may be a table header awaiting more input."
-  (and (codex-ide-renderer--markdown-table-row-line-p line)
+  (and (codex-ide-renderer-table-row-line-p line)
        (save-excursion
          (forward-line 1)
          (or (>= (point) limit)
-             (codex-ide-renderer--markdown-table-separator-line-p
+             (codex-ide-renderer-table-separator-line-p
               (buffer-substring-no-properties
                (point)
                (line-end-position)))))))
 
-(defun codex-ide-renderer--streaming-markdown-segments (start limit)
+(defun codex-ide-renderer-markdown--streaming-segments (start limit)
   "Return stream-safe markdown segments from START to LIMIT."
   (let ((segments nil)
         (segment-start start)
@@ -709,7 +712,7 @@ intentionally ignored."
                       line-start
                       (line-end-position))))
           (cond
-           ((codex-ide-renderer--markdown-fence-line-p line)
+           ((codex-ide-renderer-markdown--fence-line-p line)
             (when (< segment-start line-start)
               (push (list (copy-marker segment-start)
                           (copy-marker line-start)
@@ -735,7 +738,7 @@ intentionally ignored."
                 (setq next-position line-start
                       stop t))))
            ((let ((table-end
-                   (codex-ide-renderer--streaming-markdown-table-block-end limit)))
+                   (codex-ide-renderer-markdown--streaming-table-block-end limit)))
               (when table-end
                 (if (= table-end limit)
                     (progn
@@ -763,7 +766,7 @@ intentionally ignored."
                 (_
                  (goto-char math-end)
                  t))))
-           ((codex-ide-renderer--streaming-markdown-pending-table-header-p line limit)
+           ((codex-ide-renderer-markdown--streaming-pending-table-header-p line limit)
             (when (< segment-start line-start)
               (push (list (copy-marker segment-start)
                           (copy-marker line-start)
@@ -782,7 +785,7 @@ intentionally ignored."
               segments)))
     (list (nreverse segments) (copy-marker next-position))))
 
-(defun codex-ide-renderer-render-markdown-streaming (start end &optional state-marker)
+(defun codex-ide-renderer-markdown-render-streaming (start end &optional state-marker)
   "Incrementally render stream-safe markdown from START to END.
 When STATE-MARKER is non-nil, it tracks the next dirty position."
   (let* ((render-start (if (and (markerp state-marker)
@@ -790,12 +793,12 @@ When STATE-MARKER is non-nil, it tracks the next dirty position."
                            (marker-position state-marker)
                          start))
          (end-marker (copy-marker end t))
-         (limit (codex-ide-renderer--streaming-markdown-complete-line-limit end)))
+         (limit (codex-ide-renderer-markdown--streaming-complete-line-limit end)))
     (unwind-protect
         (prog1
             (when (< render-start limit)
               (pcase-let ((`(,segments ,next-marker)
-                           (codex-ide-renderer--streaming-markdown-segments
+                           (codex-ide-renderer-markdown--streaming-segments
                             render-start
                             limit)))
                 (dolist (segment segments)
@@ -803,7 +806,7 @@ When STATE-MARKER is non-nil, it tracks the next dirty position."
                         (segment-end (marker-position (nth 1 segment)))
                         (allow-trailing-tables (nth 2 segment)))
                     (when (< segment-start segment-end)
-                      (codex-ide-renderer-maybe-render-markdown-region
+                      (codex-ide-renderer-markdown-maybe-render-region
                        segment-start
                        segment-end
                        allow-trailing-tables)))
@@ -814,13 +817,13 @@ When STATE-MARKER is non-nil, it tracks the next dirty position."
                 (prog1 (marker-position next-marker)
                   (set-marker next-marker nil))))
           (let ((current-end (min (marker-position end-marker) (point-max))))
-            (codex-ide-renderer--render-streaming-open-fenced-code-block
+            (codex-ide-renderer-markdown--render-streaming-open-fence
              start
              current-end)
-            (codex-ide-renderer--render-streaming-current-line-inline-markdown
+            (codex-ide-renderer-markdown--render-streaming-current-line-inline
              start
              current-end)
-            (codex-ide-renderer--defer-streaming-markdown-tail
+            (codex-ide-renderer-markdown--defer-streaming-tail
              start
              current-end)))
       (set-marker end-marker nil))))

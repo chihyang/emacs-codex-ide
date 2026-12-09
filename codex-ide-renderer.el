@@ -982,7 +982,7 @@ PROPERTIES is appended to the inserted region.  Return (START . END)."
              properties))
     (let ((inhibit-message t)
           (message-log-max nil))
-      (codex-ide-renderer-fontify-code-block-region
+      (codex-ide-renderer-code-fontify-region
        command-start command-end "sh"))
     (codex-ide-renderer-freeze-region start (point))
     (cons start (point))))

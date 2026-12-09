@@ -636,18 +636,18 @@
     (should-not jit-lock-functions)))
 
 (ert-deftest codex-ide-session-mode-table-resize-subscribes-and-tears-down-hooks ()
-  (let ((codex-ide-renderer--markdown-table-resize-buffers nil)
+  (let ((codex-ide-renderer-table--resize-buffers nil)
         (window-size-change-functions nil))
     (with-temp-buffer
       (codex-ide-session-mode)
       (should (memq (current-buffer)
-                    codex-ide-renderer--markdown-table-resize-buffers))
-      (should (memq #'codex-ide-renderer--handle-window-size-change
+                    codex-ide-renderer-table--resize-buffers))
+      (should (memq #'codex-ide-renderer-table--handle-window-size-change
                     window-size-change-functions))
       (codex-ide-session-mode--teardown-table-resize)
       (should-not (memq (current-buffer)
-                        codex-ide-renderer--markdown-table-resize-buffers))
-      (should-not (memq #'codex-ide-renderer--handle-window-size-change
+                        codex-ide-renderer-table--resize-buffers))
+      (should-not (memq #'codex-ide-renderer-table--handle-window-size-change
                         window-size-change-functions)))))
 
 (ert-deftest codex-ide-log-mode-disables-undo ()
@@ -1138,7 +1138,7 @@
                     :status "running"
                     :current-message-item-id "msg"))
           (original
-           (symbol-function 'codex-ide-renderer-clear-streaming-deferred-markdown))
+           (symbol-function 'codex-ide-renderer-markdown-clear-streaming-deferred))
           contexts)
       (setq-local codex-ide--session session)
       (insert "partial table")
@@ -1151,11 +1151,11 @@
          '(invisible codex-ide-renderer-markdown-deferred
                      codex-ide-markdown-deferred t)))
       (cl-letf (((symbol-function
-                  'codex-ide-renderer-clear-streaming-deferred-markdown)
+                  'codex-ide-renderer-markdown-clear-streaming-deferred)
                  (lambda (&rest args)
                    (push codex-ide--transcript-render-context contexts)
                    (apply original args))))
-        (codex-ide-renderer--reveal-streaming-deferred-markdown
+        (codex-ide-renderer-markdown--reveal-streaming-deferred
          (current-buffer)))
       (should (codex-ide-transcript-render-context-p (car contexts)))
       (should-not (text-property-any
@@ -1263,7 +1263,7 @@
                     :status "running"
                     :current-message-item-id "msg"))
           (original
-           (symbol-function 'codex-ide-renderer-render-markdown-streaming))
+           (symbol-function 'codex-ide-renderer-markdown-render-streaming))
           context)
       (setq-local codex-ide--session session)
       (setf (codex-ide-session-current-message-start-marker session)
@@ -1272,7 +1272,7 @@
        session
        :agent-message-stream-render-start-marker
        (copy-marker (point-min)))
-      (cl-letf (((symbol-function 'codex-ide-renderer-render-markdown-streaming)
+      (cl-letf (((symbol-function 'codex-ide-renderer-markdown-render-streaming)
                  (lambda (&rest args)
                    (setq context codex-ide--transcript-render-context)
                    (apply original args))))
@@ -1428,7 +1428,7 @@
     (buffer-enable-undo)
     (insert "See [`foo.el`](/tmp/foo.el#L3C2) and `code`.\n")
     (setq buffer-undo-list nil)
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (should-not buffer-undo-list)))
 
 (ert-deftest codex-ide-discard-buffer-undo-history-clears-undo-tree-history ()
@@ -2470,13 +2470,13 @@
                              (point-max)
                              'codex-ide-markdown-deferred
                              t))))
-          (codex-ide-renderer-reveal-streaming-deferred-markdown
+          (codex-ide-renderer-markdown-reveal-streaming-deferred
            (point-min)
            (point-max)))))))
 
 (ert-deftest codex-ide-turn-completed-notification-closes-deferred-streaming-markdown ()
   (let ((codex-ide-renderer-markdown-streaming-defer-delay 999)
-        (codex-ide-renderer-render-markdown-during-streaming t))
+        (codex-ide-renderer-markdown-render-during-streaming t))
     (with-temp-buffer
       (codex-ide-session-mode)
       (let ((session (make-codex-ide-session
@@ -2522,7 +2522,7 @@
                              (point-max)
                              'invisible
                              'codex-ide-renderer-markdown-deferred))))
-          (codex-ide-renderer-reveal-streaming-deferred-markdown
+          (codex-ide-renderer-markdown-reveal-streaming-deferred
            (point-min)
            (point-max)))))))
 
@@ -4599,7 +4599,7 @@
       (codex-ide-session-mode)
       (let ((inhibit-read-only t))
 	(insert "`code`")
-	(codex-ide-renderer-render-markdown-region (point-min) (point-max))
+	(codex-ide-renderer-markdown-render-region (point-min) (point-max))
 	(font-lock-mode 1)
 	(font-lock-ensure (point-min) (point-max))
 	(goto-char (point-min))
@@ -9595,17 +9595,17 @@
              (summary-end (line-end-position 2)))
 	(add-text-properties summary-start summary-end
                              '(face codex-ide-item-summary-face))
-	(codex-ide-renderer-render-markdown-region markdown-start markdown-end)
+	(codex-ide-renderer-markdown-render-region markdown-start markdown-end)
 	(should (eq (get-text-property summary-start 'face)
                     'codex-ide-item-summary-face))
-	(codex-ide-renderer-render-markdown-region markdown-start (point-max))
+	(codex-ide-renderer-markdown-render-region markdown-start (point-max))
 	(should (eq (get-text-property summary-start 'face)
                     'codex-ide-item-summary-face)))))
 
   (ert-deftest codex-ide-render-markdown-region-renders-file-links ()
     (with-temp-buffer
       (insert "See [`foo.el`](/tmp/foo.el#L3C2)\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (search-forward "foo.el")
       (let ((pos (1- (point))))
@@ -9621,8 +9621,8 @@
   (ert-deftest codex-ide-render-markdown-file-links-survive-rerender ()
     (with-temp-buffer
       (insert "See [`foo.el`](/tmp/foo.el#L3C2)\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (search-forward "foo.el")
       (let ((pos (1- (point))))
@@ -9638,7 +9638,7 @@
   (ert-deftest codex-ide-render-markdown-file-links-do-not-stick-to-appended-text ()
     (with-temp-buffer
       (insert "See [`foo.el`](/tmp/foo.el#L3C2)")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-max))
       (let ((append-start (point)))
 	(insert "\nplain text\n")
@@ -9697,7 +9697,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-file-links-with-escaped-slashes ()
     (with-temp-buffer
       (insert "See [`foo.el`](\\/tmp\\/foo.el#L3C2)\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (search-forward "foo.el")
       (let ((pos (1- (point))))
@@ -9721,7 +9721,7 @@
           "Four [`foo.txt`](  </tmp/foo.txt:888  )")
 	"\n"))
       (insert "\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (dolist (expected-line '(nil 123 nil 888))
 	(search-forward "foo.txt")
@@ -9743,7 +9743,7 @@
             (with-temp-buffer
               (insert (format "See [`main.c`](%s)\n"
                               (replace-regexp-in-string " " "%20" file-path)))
-              (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+              (codex-ide-renderer-markdown-render-region (point-min) (point-max))
               (goto-char (point-min))
               (search-forward "main.c")
               (let ((pos (1- (point))))
@@ -9774,7 +9774,7 @@
                               (replace-regexp-in-string
                                "#" "%23"
                                (replace-regexp-in-string ":" "%3A" colon-file))))
-              (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+              (codex-ide-renderer-markdown-render-region (point-min) (point-max))
               (goto-char (point-min))
               (search-forward "my-file#L3")
               (let ((pos (1- (point))))
@@ -9792,7 +9792,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-inline-code ()
     (with-temp-buffer
       (insert "prefix `code` suffix")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (search-forward "code")
       (let ((code-pos (- (point) 2))
@@ -9806,7 +9806,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-fenced-code-blocks ()
     (with-temp-buffer
       (insert "```elisp\n(setq x 1)\n```\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (goto-char (point-min))
       (should (equal (get-text-property (point-min) 'display) ""))
       (search-forward "setq")
@@ -9821,7 +9821,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-pipe-tables ()
     (with-temp-buffer
       (insert "| Name | Age |\n| --- | ---: |\n| Bob | 3 |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (let ((rendered (buffer-string)))
 	(should (string-match-p "^| Name | Age |" rendered))
 	(should (string-match-p "^|------|----:|$" rendered))
@@ -9833,7 +9833,7 @@
     (with-temp-buffer
       (insert "| Name | Age |\n| --- | ---: |\n| Bob | 3 |\n")
       (codex-ide-renderer-freeze-region (point-min) (point-max))
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (should (not (text-property-not-all (point-min) (point-max) 'read-only t)))
       (goto-char (point-min))
       (search-forward "Bob")
@@ -9843,9 +9843,9 @@
     (with-temp-buffer
       (insert "| Description | Count |\n| --- | ---: |\n| This is a long table cell that should wrap | 3 |\n")
       (codex-ide-renderer-freeze-region (point-min) (point-max))
-      (let ((codex-ide-renderer-markdown-table-max-width nil))
-	(codex-ide-renderer-render-markdown-region (point-min) (point-max)))
-      (codex-ide-renderer-rerender-markdown-tables (point-min) (point-max) 28)
+      (let ((codex-ide-renderer-table-max-width nil))
+	(codex-ide-renderer-markdown-render-region (point-min) (point-max)))
+      (codex-ide-renderer-table-rerender (point-min) (point-max) 28)
       (should (not (text-property-not-all (point-min) (point-max) 'read-only t)))
       (goto-char (point-min))
       (search-forward "Description")
@@ -9854,7 +9854,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-file-links-inside-pipe-tables ()
     (with-temp-buffer
       (insert "| File |\n| --- |\n| [`foo.el`](/tmp/foo.el#L3C2) |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max))
       (let ((rendered (buffer-string)))
 	(should (string-match-p "^| File   |" rendered))
 	(should (string-match-p "^| foo\\.el |" rendered))
@@ -9871,7 +9871,7 @@
   (ert-deftest codex-ide-render-markdown-region-renders-table-br-as-line-breaks ()
     (with-temp-buffer
       (insert "| Item | Notes |\n| --- | --- |\n| alpha<br/>beta<br />gamma | ok |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (let ((rendered (buffer-string)))
 	(should (string-match-p "^│ alpha │ ok    │$" rendered))
 	(should (string-match-p "^│ beta  │       │$" rendered))
@@ -9881,7 +9881,7 @@
   (ert-deftest codex-ide-render-markdown-region-keeps-literal-table-br-text ()
     (with-temp-buffer
       (insert "| Kind | Value |\n| --- | --- |\n| code | `<br>` |\n| escaped | &lt;br&gt; |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (let ((rendered (buffer-string)))
 	(should (string-match-p "^| code    | <br>      |$" rendered))
 	(should (string-match-p "^| escaped | &lt;br&gt; |$" rendered)))))
@@ -9889,10 +9889,10 @@
   (ert-deftest codex-ide-render-markdown-region-defers-trailing-pipe-tables ()
     (with-temp-buffer
       (insert "| Name | Age |\n| --- | ---: |\n| Bob | 3 |\n")
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) nil)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) nil)
       (should (equal (buffer-string)
                      "| Name | Age |\n| --- | ---: |\n| Bob | 3 |\n"))
-      (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (should (string-match-p "^| Bob  |   3 |$" (buffer-string)))
       (should-not (get-text-property (point-min) 'display))))
 
@@ -9991,7 +9991,7 @@
 (ert-deftest codex-ide-render-markdown-region-renders-emphasis ()
   (with-temp-buffer
     (insert "This is **bold** and *italic* plus __strong_with_underscores__ and _emphasis_.\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (should (equal (buffer-string)
                    "This is bold and italic plus strong_with_underscores and emphasis.\n"))
     (goto-char (point-min))
@@ -10007,8 +10007,8 @@
 (ert-deftest codex-ide-render-markdown-region-keeps-emphasis-after-rerender ()
   (with-temp-buffer
     (insert "This is **bold** and _italic_.\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (should (equal (buffer-string) "This is bold and italic.\n"))
     (goto-char (point-min))
     (search-forward "bold")
@@ -10019,7 +10019,7 @@
 (ert-deftest codex-ide-render-markdown-region-keeps-intraword-underscores-literal ()
   (with-temp-buffer
     (insert "Keep my_table_id literal.\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (should (equal (buffer-string)
                    "Keep my_table_id literal.\n"))
     (goto-char (point-min))
@@ -10030,7 +10030,7 @@
 (ert-deftest codex-ide-render-markdown-region-renders-bold-with-internal-underscores ()
   (with-temp-buffer
     (insert "Render **bold_with_underscores** and __strong_with_underscores__.\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max))
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (should (equal (buffer-string)
                    "Render bold_with_underscores and strong_with_underscores.\n"))
     (goto-char (point-min))
@@ -10042,7 +10042,7 @@
 (ert-deftest codex-ide-render-markdown-region-renders-table-emphasis ()
   (with-temp-buffer
     (insert "| Kind | Value |\n| --- | --- |\n| **Bold** | _italic_ |\n| Star bold | **bold_with_underscores** |\n| Underscore bold | __strong_with_underscores__ |\n")
-    (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
     (goto-char (point-min))
     (search-forward "Bold")
     (should (memq 'bold
@@ -10070,8 +10070,8 @@
                              '((("\\_<foo\\_>" . font-lock-keyword-face)))))))
       (with-temp-buffer
         (insert "```codex-ide-test-cached\nfoo\n```\n")
-        (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
-        (codex-ide-renderer-render-markdown-region (point-min) (point-max) t)
+        (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+        (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
         (should (= mode-call-count 1))
         (goto-char (point-min))
         (search-forward "foo")
