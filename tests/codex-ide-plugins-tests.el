@@ -283,9 +283,8 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
     (codex-ide-plugins-test--with-list (list plain wide long)
       (should (eq tabulated-list-printer #'codex-ide-plugins--print-entry))
       (cl-flet ((version-column (id)
-                  (goto-char (point-min))
-                  (while (not (equal (tabulated-list-get-id) id))
-                    (forward-line 1))
+                  ;; Fail rather than search past the last row.
+                  (should (codex-ide-plugins--goto-id id))
                   (let ((start (point)))
                     (goto-char (prop-match-beginning
                                 (text-property-search-forward
@@ -316,9 +315,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                      '(space :align-to 29)))
       ;; ASCII cells use plain spaces, even when the string is multibyte as
       ;; strings returned by `json-parse-string' are.
-      (goto-char (point-min))
-      (while (not (equal (tabulated-list-get-id) "plain@test"))
-        (forward-line 1))
+      (should (codex-ide-plugins--goto-id "plain@test"))
       (search-forward "Plain")
       (should-not (get-text-property (point) 'display)))))
 
