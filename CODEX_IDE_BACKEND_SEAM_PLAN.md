@@ -2,9 +2,36 @@
 
 ## Status
 
-Started 2026-12-08 on branch `refactor/backend-seam`.  Step 0 is done:
-`tests/codex-ide-golden-tests.el` and its snapshots in
-`tests/fixtures/golden/`.  Step 1 next.
+Started 2026-12-08 on branch `refactor/backend-seam`.
+
+- Step 0 done: `tests/codex-ide-golden-tests.el` and its snapshots in
+  `tests/fixtures/golden/`.
+- Step 1 done: `codex-ide-protocol-events.el` translates notifications
+  into session events; `codex-ide--handle-session-event` in the
+  transcript handles them.
+- Step 2 next.
+
+## Working notes
+
+For whoever picks up or audits the next commit.
+
+- **The gate:** `./bin/run-tests.sh` passes in full, golden snapshots
+  included, and the snapshots are unchanged (`git diff
+  tests/fixtures/golden` is empty).  Never record snapshots on this
+  branch.  To check that the snapshots catch a change, alter a visible
+  string, see them fail, and restore it.
+- **Auditing a step:** the commit message says what moved where; check
+  that bodies moved verbatim (`git diff -w --color-moved` helps) and
+  that nothing a user or the app server sees changed.
+- **Gotchas paid for already:** arrays arrive as lists, so test data
+  goes through a JSON round trip; snapshot helpers find buttons from the
+  end of the buffer (earlier requests' buttons share labels); `sh-mode`
+  setup messages are filtered as noise; log lines name Codex methods, so
+  events carry `:method` for diagnostics only.
+- **Step 1 left for later steps:** handlers still read raw `:params` for
+  config reports, plan mode, reasoning and plan deltas, errors, and
+  elicitation details, and dispatch on Codex item types; see steps 3
+  and 4.
 
 ## Goal
 
@@ -166,6 +193,8 @@ this branch (the snapshots record them as they are):
   in the transcript's item details, since the schema sends it as an
   object; the session log's entry page reads it correctly ("edited").
 - `codex-ide-mcp-bridge-get-current-context-describes-selected-window`
-  failed once in a full run, finding `/tmp/` as the project root of a
-  fresh temporary directory, and never again in many runs with or
-  without the golden tests; it depends on the machine's `/tmp`.
+  fails now and then in full runs, finding `/tmp/` as the project root of
+  a fresh temporary directory.  It failed on the step-0 code too, and
+  the same code passes on rerun (six full runs in a row after step 1);
+  no test or production code creates a VC marker there, so its cause is
+  outside the tested code.

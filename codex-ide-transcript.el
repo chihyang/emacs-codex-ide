@@ -47,6 +47,7 @@
 (require 'codex-ide-mention)
 (require 'codex-ide-header)
 (require 'codex-ide-protocol)
+(require 'codex-ide-protocol-events)
 (require 'codex-ide-plan)
 (require 'codex-ide-diff-data)
 (require 'codex-ide-diff-view)
@@ -6569,48 +6570,47 @@ still records LABEL."
                "\n")
        'shadow))))
 
-(defun codex-ide--notification-thread-id (params)
-  "Return the thread identifier carried by notification PARAMS, if any."
-  (or (alist-get 'threadId params)
-      (when-let* ((thread (alist-get 'thread params)))
-        (or (alist-get 'id thread)
-            (alist-get 'threadId thread)))
-      (when-let* ((turn (alist-get 'turn params)))
-        (alist-get 'threadId turn))))
-
-(defun codex-ide--notification-belongs-to-session-p (session params)
-  "Return non-nil when notification PARAMS should mutate SESSION.
-Notifications without a `threadId' are treated as session-scoped for backward
-compatibility with older app-server payloads and global notifications.  Thread
-identifiers nested in `thread' or `turn' objects are also recognized."
-  (let ((notification-thread-id
-         (codex-ide--notification-thread-id params))
-        (session-thread-id (codex-ide-session-thread-id session)))
+(defun codex-ide--event-belongs-to-session-p (session notification-thread-id)
+  "Return non-nil when an event naming NOTIFICATION-THREAD-ID may mutate SESSION.
+Events that name no thread are treated as session-scoped, for backward
+compatibility with older app-server payloads and global notifications."
+  (let ((session-thread-id (codex-ide-session-thread-id session)))
     (or (null notification-thread-id)
         (and (null session-thread-id)
              (not (codex-ide--query-only-session-p session)))
         (equal notification-thread-id session-thread-id))))
 
 (defun codex-ide--handle-notification (&optional session message)
-  "Handle a notification MESSAGE for SESSION."
+  "Handle a notification MESSAGE for SESSION.
+The notification is translated into a session event, which
+`codex-ide--handle-session-event' handles when it concerns SESSION."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
-  (let ((method (alist-get 'method message))
-        (params (alist-get 'params message))
-        (buffer (codex-ide-session-buffer session)))
+  (let* ((method (alist-get 'method message))
+         (event (codex-ide-protocol-events-translate
+                 method (alist-get 'params message)))
+         (data (cdr event)))
     (codex-ide-log-message session "Received notification %s" method)
-    (if (and (not (member method '("thread/deleted" "thread/name/updated")))
-             (not (codex-ide--notification-belongs-to-session-p session params)))
+    (if (and (not (plist-get data :any-thread))
+             (not (codex-ide--event-belongs-to-session-p
+                   session (plist-get data :thread-id))))
         (codex-ide-log-message
          session
          "Ignoring notification %s for thread %s (session thread %s)"
          method
-         (codex-ide--notification-thread-id params)
+         (plist-get data :thread-id)
          (codex-ide-session-thread-id session))
-      (pcase method
-	("thread/started"
+      (codex-ide--handle-session-event session (car event) data))))
+
+(defun codex-ide--handle-session-event (session event data)
+  "Update SESSION's transcript and state for EVENT with DATA.
+EVENT and DATA are described in `codex-ide-protocol-events.el'."
+  (let ((params (plist-get data :params))
+        (buffer (codex-ide-session-buffer session)))
+      (pcase event
+	('thread-started
 	 (codex-ide--remember-reasoning-effort session params)
 	 (codex-ide--remember-model-name session params)
-	 (when-let* ((thread-id (alist-get 'id (alist-get 'thread params))))
+	 (when-let* ((thread-id (plist-get data :new-thread-id)))
 	   (setf (codex-ide-session-thread-id session) thread-id)
 	   (codex-ide--mark-session-thread-attached session)
 	   (codex-ide--run-session-event
@@ -6624,22 +6624,22 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	  (codex-ide-session-thread-id session))
 	 (codex-ide--set-session-status session "idle" 'thread-started)
 	 (codex-ide--update-header-line session))
-	((or "thread/deleted" "thread/name/updated")
-	 (let ((thread-id (codex-ide--notification-thread-id params)))
-	   (codex-ide-log-message session "%s: %s" method thread-id)
+	((or 'thread-deleted 'thread-name-updated)
+	 (let ((thread-id (plist-get data :thread-id)))
+	   (codex-ide-log-message session "%s: %s" (plist-get data :method) thread-id)
 	   (codex-ide--run-session-event
-	    (if (equal method "thread/deleted")
+	    (if (eq event 'thread-deleted)
 	        'thread-deleted
 	      'thread-name-updated)
 	    session
 	    :thread-id thread-id)))
-	("thread/settings/updated"
+	('thread-settings-updated
 	 (codex-ide--remember-reasoning-effort session params)
 	 (codex-ide--remember-model-name session params)
 	 (codex-ide-plan-sync-from-server session params)
 	 (codex-ide--check-reported-turn-config
           session
-          "thread/settings/updated"
+          (plist-get data :method)
           params)
 	 (codex-ide-log-message
 	  session
@@ -6647,11 +6647,8 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	  (codex-ide--server-model-name session)
 	  (codex-ide--session-metadata-get session :reasoning-effort))
 	 (codex-ide--update-header-line session))
-	("thread/status/changed"
-	 (let* ((thread (alist-get 'thread params))
-	        (status (or (alist-get 'status params)
-	                    (alist-get 'status thread)))
-	        (normalized-status (codex-ide--normalize-session-status status)))
+	('thread-status-changed
+	 (let ((normalized-status (plist-get data :status)))
            (when normalized-status
              (codex-ide--set-session-status
               session
@@ -6667,8 +6664,8 @@ identifiers nested in `thread' or `turn' objects are also recognized."
           "Thread status changed to %s"
           (codex-ide-session-status session))
 	 (codex-ide--update-header-line session))
-	("thread/tokenUsage/updated"
-	 (let ((token-usage (alist-get 'tokenUsage params)))
+	('token-usage-updated
+	 (let ((token-usage (plist-get data :token-usage)))
            (codex-ide--session-metadata-put session :token-usage token-usage)
 	   (codex-ide-log-message
 	    session
@@ -6678,8 +6675,8 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	   (codex-ide--update-header-line session)
 	   (codex-ide--schedule-live-usage-refresh session)
            (codex-ide-usage-note-updated session 'context)))
-	("account/rateLimits/updated"
-	 (let ((rate-limits (alist-get 'rateLimits params)))
+	('rate-limits-updated
+	 (let ((rate-limits (plist-get data :rate-limits)))
 	   (codex-ide--session-metadata-put session :rate-limits rate-limits)
 	   (codex-ide-log-message
 	    session
@@ -6689,21 +6686,20 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	   (codex-ide--update-header-line session)
 	   (codex-ide--schedule-live-usage-refresh session)
            (codex-ide-usage-note-updated session 'quota)))
-        ("skills/changed"
+        ('skills-changed
          (codex-ide-log-message
           session
           "Skills changed; refreshing skill completion cache")
          (codex-ide-mention-refresh-skill-cache-after-change session)
          (codex-ide--run-session-event 'skills-changed session))
-	("turn/started"
+	('turn-started
 	 (codex-ide--remember-reasoning-effort session params)
 	 (codex-ide--remember-or-request-model-name session params)
 	 (codex-ide--check-reported-turn-config
           session
-          "turn/started"
+          (plist-get data :method)
           params)
-	 (let ((turn-id (or (alist-get 'id (alist-get 'turn params))
-                            (alist-get 'turnId params))))
+	 (let ((turn-id (plist-get data :turn-id)))
            (setf (codex-ide-session-current-turn-id session) turn-id
 		 (codex-ide-session-current-message-item-id session) nil
 		 (codex-ide-session-current-message-prefix-inserted session) nil
@@ -6728,14 +6724,14 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 	 (codex-ide--update-header-line session)
 	 (unless (codex-ide-session-output-prefix-inserted session)
            (codex-ide--begin-turn-display session)))
-	("item/started"
-	 (when-let* ((item (alist-get 'item params)))
+	('item-started
+	 (when-let* ((item (plist-get data :item)))
            (when (codex-ide--item-reports-turn-config-p item)
              (when (codex-ide--remember-or-request-model-name session item)
                (codex-ide--update-header-line session))
              (codex-ide--check-reported-turn-config
               session
-              "item/started"
+              (plist-get data :method)
               item))
            (codex-ide-log-message
             session
@@ -6749,9 +6745,9 @@ identifiers nested in `thread' or `turn' objects are also recognized."
               item)
              (codex-ide-session-diff-note-session-updated session))
            (codex-ide--render-item-start session item)))
-	("item/agentMessage/delta"
-	 (let ((item-id (alist-get 'itemId params))
-               (delta (or (alist-get 'delta params) "")))
+	('message-delta
+	 (let ((item-id (plist-get data :item-id))
+               (delta (plist-get data :delta)))
            (let ((codex-ide--current-agent-item-type "agentMessage"))
              (when (and codex-ide-log-stream-deltas
 			(not (string-empty-p delta)))
@@ -6766,9 +6762,9 @@ identifiers nested in `thread' or `turn' objects are also recognized."
                (codex-ide--render-current-agent-message-markdown-streaming
 		session
 		item-id)))))
-	("item/commandExecution/outputDelta"
-	 (let ((item-id (alist-get 'itemId params))
-               (delta (or (alist-get 'delta params) "")))
+	('command-output-delta
+	 (let ((item-id (plist-get data :item-id))
+               (delta (plist-get data :delta)))
            (when codex-ide-log-stream-deltas
              (codex-ide-log-message
               session
@@ -6790,9 +6786,9 @@ identifiers nested in `thread' or `turn' objects are also recognized."
                    state
                    :pending-output-p
                    t)))))))
-	("item/fileChange/outputDelta"
-	 (let ((item-id (alist-get 'itemId params))
-               (delta (or (alist-get 'delta params) "")))
+	('file-change-output-delta
+	 (let ((item-id (plist-get data :item-id))
+               (delta (plist-get data :delta)))
            (when codex-ide-log-stream-deltas
              (codex-ide-log-message
               session
@@ -6808,14 +6804,14 @@ identifiers nested in `thread' or `turn' objects are also recognized."
            (unless (string-empty-p delta)
              (codex-ide--put-current-turn-file-change session item-id nil delta)
              (codex-ide-session-diff-note-session-updated session))))
-	("item/plan/delta"
+	('plan-delta
 	 (when codex-ide-log-stream-deltas
            (codex-ide-log-message
             session
             "Plan delta (%d chars)"
             (length (or (alist-get 'delta params) ""))))
 	 (codex-ide--render-plan-delta session params))
-	("item/reasoning/summaryTextDelta"
+	('reasoning-summary-delta
 	 (when codex-ide-log-stream-deltas
            (codex-ide-log-message
             session
@@ -6824,14 +6820,14 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 			(alist-get 'text params)
 			""))))
 	 (codex-ide--render-reasoning-delta session params))
-	("item/completed"
-	 (when-let* ((item (alist-get 'item params)))
+	('item-completed
+	 (when-let* ((item (plist-get data :item)))
            (when (codex-ide--item-reports-turn-config-p item)
              (when (codex-ide--remember-or-request-model-name session item)
                (codex-ide--update-header-line session))
              (codex-ide--check-reported-turn-config
               session
-              "item/completed"
+              (plist-get data :method)
               item))
            (codex-ide-log-message
             session
@@ -6846,7 +6842,7 @@ identifiers nested in `thread' or `turn' objects are also recognized."
               item)
              (codex-ide-session-diff-note-session-updated session))
            (codex-ide--render-item-completion session item)))
-	("turn/completed"
+	('turn-completed
 	 (let ((interrupted (codex-ide-session-interrupt-requested session))
                (turn-id (codex-ide-session-current-turn-id session)))
            (codex-ide-log-message
@@ -6866,7 +6862,7 @@ identifiers nested in `thread' or `turn' objects are also recognized."
              (codex-ide-log-message
               session
               "Ignoring duplicate turn/completed notification for an already-closed turn"))))
-	("error"
+	('error
 	 (let* ((codex-ide--current-agent-item-type "error")
 		(info (codex-ide--notification-error-info params))
 		(message (codex-ide--notification-error-message info))
@@ -6886,18 +6882,17 @@ identifiers nested in `thread' or `turn' objects are also recognized."
 		"Codex notification")
                (codex-ide--append-notification-additional-details session details)
                (codex-ide--recover-from-session-error session classification)))))
-	((or "notifications/elicitation/complete"
-             "mcpServer/elicitation/complete")
+	('elicitation-completed
 	 (codex-ide-log-message
           session
           "Elicitation completed: %s"
-          (alist-get 'elicitationId params))
+          (plist-get data :elicitation-id))
 	 (codex-ide--append-to-buffer
           buffer
           (format "\n[%s]\n"
                   (codex-ide-mcp-elicitation-format-completion params))
           'shadow))
-        (_ nil)))))
+        (_ nil))))
 
 (defun codex-ide--queued-prompts (session)
   "Return SESSION's queued prompt entries."
