@@ -659,7 +659,8 @@ an error."
                                (alist-get 'overriddenMetadata result)))))))))
 
 (defun codex-ide--list-collaboration-modes (&optional session)
-  "Return collaboration mode presets advertised for SESSION."
+  "Return collaboration mode presets advertised for SESSION.
+They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -667,10 +668,9 @@ an error."
           (codex-ide--request-sync
            session "collaborationMode/list" (make-hash-table)))
          (data (alist-get 'data response)))
-    (cond
-     ((vectorp data) (append data nil))
-     ((proper-list-p data) data)
-     (t (error "App server returned invalid collaboration mode presets")))))
+    (unless (or (vectorp data) (proper-list-p data))
+      (error "App server returned invalid collaboration mode presets"))
+    (codex-ide-protocol-payloads-collaboration-modes data)))
 
 (defun codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.

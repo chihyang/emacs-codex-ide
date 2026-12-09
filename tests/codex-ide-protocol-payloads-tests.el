@@ -92,6 +92,28 @@
     (should (equal (plist-get detail :hooks) '("h")))
     (should-not (codex-ide-protocol-payloads-plugin-detail nil))))
 
+(ert-deftest codex-ide-protocol-payloads-collaboration-modes ()
+  (should (equal (codex-ide-protocol-payloads-collaboration-modes
+                  [((name . "Plan") (mode . "PLAN") (model . "")
+                    (reasoning_effort . "high"))
+                   ((name . "Other") (mode . :json-null))
+                   ((name . ""))])
+                 '((:name "Plan" :mode plan :model nil
+                    :reasoning-effort "high")
+                   (:name "Other" :mode nil :model nil
+                    :reasoning-effort nil))))
+  ;; The mode may come directly, in thread settings, or in the thread.
+  (should (eq (codex-ide-protocol-payloads-collaboration-mode
+               '((thread . ((collaborationMode . ((mode . "plan")))))))
+              'plan))
+  (should-not (codex-ide-protocol-payloads-collaboration-mode
+               '((collaborationMode . ((mode . "other"))))))
+  (should (equal (codex-ide-protocol-payloads-plan-reasoning-effort
+                  '((config . ((plan_mode_reasoning_effort . "low")))))
+                 "low"))
+  (should-not (codex-ide-protocol-payloads-plan-reasoning-effort
+               '((config . ((plan_mode_reasoning_effort . :json-null)))))))
+
 (provide 'codex-ide-protocol-payloads-tests)
 
 ;;; codex-ide-protocol-payloads-tests.el ends here

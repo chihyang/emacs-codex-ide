@@ -50,6 +50,7 @@
         (session (make-codex-ide-session)))
     (should-not (codex-ide-plan-presets-loaded-p session))
     (codex-ide-plan-set-presets
+     (codex-ide-protocol-payloads-collaboration-modes
      [((name . "Plan")
        (mode . "plan")
        (model . "gpt-plan")
@@ -59,7 +60,7 @@
        (model . "gpt-default")
        (reasoning_effort . "medium"))
       ((name . ""))
-      ((mode . "plan"))]
+      ((mode . "plan"))])
      session)
     (should (codex-ide-plan-presets-loaded-p session))
     (let ((plan (codex-ide-plan-preset session 'plan))
@@ -67,7 +68,7 @@
       (should (equal (codex-ide-plan-preset-model plan) "gpt-plan"))
       (should (equal (codex-ide-plan-preset-reasoning-effort plan) "high"))
       (should (equal (codex-ide-plan-preset-model default) "gpt-default"))
-      (should (equal (alist-get 'mode default) nil)))))
+      (should (equal (plist-get default :mode) nil)))))
 
 (ert-deftest codex-ide-plan-caches-reasoning-effort-override-from-config ()
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
@@ -77,7 +78,8 @@
     (should
      (equal
       (codex-ide-plan-set-reasoning-effort-override
-       '((config . ((plan_mode_reasoning_effort . "none"))))
+       (codex-ide-protocol-payloads-plan-reasoning-effort
+        '((config . ((plan_mode_reasoning_effort . "none")))))
        session)
       "none"))
     (should (codex-ide-plan-reasoning-effort-override-loaded-p session))
@@ -85,7 +87,8 @@
      (equal (codex-ide-plan-reasoning-effort-override session) "none"))
     (should-not
      (codex-ide-plan-set-reasoning-effort-override
-      '((config . ((plan_mode_reasoning_effort . ""))))
+      (codex-ide-protocol-payloads-plan-reasoning-effort
+       '((config . ((plan_mode_reasoning_effort . "")))))
       session))
     (should-not (codex-ide-plan-reasoning-effort-override session))))
 
@@ -93,11 +96,11 @@
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session)))
     (should-not
-     (codex-ide-plan-collaboration-mode session "gpt-test" "high"))
+     (codex-ide--collaboration-mode-param session "gpt-test" "high"))
     (codex-ide-plan-enable session)
     (should
      (equal
-      (codex-ide-plan-collaboration-mode session "gpt-test" "high")
+      (codex-ide--collaboration-mode-param session "gpt-test" "high")
       '((mode . "plan")
         (settings
          (model . "gpt-test")
@@ -106,7 +109,7 @@
     (codex-ide-plan-disable session)
     (should (equal (alist-get
                     'mode
-                    (codex-ide-plan-collaboration-mode
+                    (codex-ide--collaboration-mode-param
                      session "gpt-test" "high"))
                    "default"))))
 
@@ -172,14 +175,15 @@
                (lambda (preset-session)
                  (should (eq preset-session session))
                  (cl-incf list-calls)
-                 '(((name . "Plan")
-                    (mode . "plan")
-                    (model . "plan-model")
-                    (reasoning_effort . "xhigh"))
-                   ((name . "Default")
-                    (mode . "default")
-                    (model . "default-model")
-                    (reasoning_effort . "medium")))))
+                 (codex-ide-protocol-payloads-collaboration-modes
+                  '(((name . "Plan")
+                     (mode . "plan")
+                     (model . "plan-model")
+                     (reasoning_effort . "xhigh"))
+                    ((name . "Default")
+                     (mode . "default")
+                     (model . "default-model")
+                     (reasoning_effort . "medium"))))))
               ((symbol-function 'codex-ide--config-read)
                (lambda (config-session)
                  (should (eq config-session session))
@@ -210,10 +214,7 @@
         (session (make-codex-ide-session)))
     (codex-ide-plan-enable session)
     (codex-ide-plan-set-presets
-     '(((name . "Plan")
-        (mode . "plan")
-        (model . "plan-model")
-        (reasoning_effort . "high")))
+     '((:name "Plan" :mode plan :model "plan-model" :reasoning-effort "high"))
      session)
     (cl-letf (((symbol-function 'codex-ide--config-read)
                (lambda (_session) '((config . ())))))
@@ -258,16 +259,18 @@
     (should
      (eq (codex-ide-plan-sync-from-server
           session
-          '((collaborationMode . ((mode . "plan") (settings . ()))))
+          (codex-ide-protocol-payloads-collaboration-mode
+           '((collaborationMode . ((mode . "plan") (settings . ())))))
           t)
          'plan))
     (should (codex-ide-plan-mode-p session))
     (should
      (eq (codex-ide-plan-sync-from-server
           session
-          '((threadSettings
-             . ((collaborationMode
-                 . ((mode . "default") (settings . ())))))))
+          (codex-ide-protocol-payloads-collaboration-mode
+           '((threadSettings
+              . ((collaborationMode
+                  . ((mode . "default") (settings . ()))))))))
          'default))
     (should-not (codex-ide-plan-mode-p session))))
 
@@ -277,14 +280,12 @@
     (codex-ide-plan-enable session)
     (should
      (eq (codex-ide-plan-sync-from-server
-          session
-          '((collaborationMode . ((mode . "default") (settings . ())))))
+          session 'default)
          'plan))
     (should (codex-ide-plan-mode-p session))
     (should
      (eq (codex-ide-plan-sync-from-server
-          session
-          '((collaborationMode . ((mode . "plan") (settings . ())))))
+          session 'plan)
          'plan))
     (should-not
      (codex-ide--session-metadata-get

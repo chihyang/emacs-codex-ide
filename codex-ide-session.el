@@ -565,7 +565,8 @@ protocol requests such as thread listing."
        (codex-ide--elapsed-ms thread-resume-start))
       (codex-ide--remember-reasoning-effort session result)
       (codex-ide--remember-model-name session result)
-      (codex-ide-plan-sync-from-server session result t))
+      (codex-ide-plan-sync-from-server
+       session (codex-ide-protocol-payloads-collaboration-mode result) t))
     (setf (codex-ide-session-thread-id session) thread-id)
     (codex-ide--mark-session-thread-attached session)
     (codex-ide--run-session-event

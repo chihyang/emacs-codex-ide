@@ -63,7 +63,7 @@
                  '((data . [((name . "Plan") (mode . "plan"))])))))
       (should
        (equal (codex-ide--list-collaboration-modes 'query-session)
-              '(((name . "Plan") (mode . "plan")))))
+              '((:name "Plan" :mode plan :model nil :reasoning-effort nil))))
       (should (eq (nth 0 request) 'query-session))
       (should (equal (nth 1 request) "collaborationMode/list"))
       (should (hash-table-p (nth 2 request)))

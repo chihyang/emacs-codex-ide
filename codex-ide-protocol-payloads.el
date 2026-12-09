@@ -34,6 +34,11 @@
 ;; Plugin detail: (:summary PLUGIN :marketplace-name :description :skills
 ;;               :apps :mcp-servers :hooks), the last four being lists of
 ;;               display strings.
+;; Collaboration modes: a list of presets, each (:name :mode :model
+;;               :reasoning-effort), :mode being `plan', `default', or nil
+;;               when Codex leaves it out.
+;; Collaboration mode: the mode a payload reports, `plan' or `default'.
+;; Plan reasoning effort: the configured effort for Plan turns, or nil.
 
 ;;; Code:
 
@@ -229,6 +234,53 @@ Fields other than the source type, such as a path or URL, follow it."
                         (alist-get 'mcpServers detail) 'name)
           :hooks (codex-ide-protocol-payloads--names
                   (alist-get 'hooks detail) 'key))))
+
+(defun codex-ide-protocol-payloads--nonempty-string (value)
+  "Return VALUE when it is a non-empty string, else nil."
+  (and (stringp value) (not (string-empty-p value)) value))
+
+(defun codex-ide-protocol-payloads--mode (mode)
+  "Return Codex's collaboration MODE name as `plan' or `default', or nil."
+  (pcase (and (stringp mode) (downcase mode))
+    ("plan" 'plan)
+    ("default" 'default)))
+
+(defun codex-ide-protocol-payloads-collaboration-modes (presets)
+  "Convert Codex's collaboration mode PRESETS, leaving out unnamed ones."
+  (delq nil
+        (mapcar
+         (lambda (preset)
+           (when-let* (((listp preset))
+                       (name (codex-ide-protocol-payloads--nonempty-string
+                              (alist-get 'name preset))))
+             (list :name name
+                   :mode (codex-ide-protocol-payloads--mode
+                          (alist-get 'mode preset))
+                   :model (codex-ide-protocol-payloads--nonempty-string
+                           (alist-get 'model preset))
+                   :reasoning-effort
+                   (codex-ide-protocol-payloads--nonempty-string
+                    (alist-get 'reasoning_effort preset)))))
+         (codex-ide-protocol-payloads--list presets))))
+
+(defun codex-ide-protocol-payloads-collaboration-mode (payload)
+  "Return the collaboration mode PAYLOAD reports, or nil.
+PAYLOAD may carry it directly, in its thread settings, or in its thread."
+  (let* ((field (lambda (alist key) (and (listp alist) (alist-get key alist))))
+         (collaboration-mode
+          (or (funcall field payload 'collaborationMode)
+              (funcall field (funcall field payload 'threadSettings)
+                       'collaborationMode)
+              (funcall field (funcall field payload 'thread)
+                       'collaborationMode))))
+    (codex-ide-protocol-payloads--mode
+     (funcall field collaboration-mode 'mode))))
+
+(defun codex-ide-protocol-payloads-plan-reasoning-effort (config)
+  "Return the Plan reasoning effort in Codex's CONFIG response, or nil."
+  (let ((config (and (listp config) (alist-get 'config config))))
+    (codex-ide-protocol-payloads--nonempty-string
+     (and (listp config) (alist-get 'plan_mode_reasoning_effort config)))))
 
 (provide 'codex-ide-protocol-payloads)
 

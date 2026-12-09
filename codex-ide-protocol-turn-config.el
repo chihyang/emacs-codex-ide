@@ -257,7 +257,8 @@ Read and cache the effective app-server config on the first Plan turn."
     (unless (codex-ide-plan-reasoning-effort-override-loaded-p session)
       (condition-case err
           (codex-ide-plan-set-reasoning-effort-override
-           (codex-ide--config-read session)
+           (codex-ide-protocol-payloads-plan-reasoning-effort
+            (codex-ide--config-read session))
            session)
         (error
          (codex-ide-log-message
@@ -266,6 +267,23 @@ Read and cache the effective app-server config on the first Plan turn."
           (error-message-string err))
          (codex-ide-plan-set-reasoning-effort-override nil session))))
     (codex-ide-plan-reasoning-effort-override session)))
+
+(defun codex-ide--collaboration-mode-param (session model reasoning-effort)
+  "Build SESSION's `turn/start' collaboration mode from MODEL and REASONING-EFFORT.
+Return nil until a mode has been explicitly selected for SESSION."
+  (when (codex-ide-plan-mode-selected-p session)
+    (unless (and (stringp model) (not (string-empty-p model)))
+      (error "Cannot submit Codex collaboration mode without a model"))
+    (unless (or (null reasoning-effort)
+                (and (stringp reasoning-effort)
+                     (not (string-empty-p reasoning-effort))))
+      (error "Invalid Codex collaboration mode reasoning effort: %S"
+             reasoning-effort))
+    `((mode . ,(symbol-name (codex-ide-plan-mode session)))
+      (settings
+       (model . ,model)
+       (reasoning_effort . ,(or reasoning-effort :json-null))
+       (developer_instructions . :json-null)))))
 
 (defun codex-ide--turn-start-params (session thread-id payload)
   "Build `turn/start` params for SESSION THREAD-ID using PAYLOAD."
@@ -284,7 +302,7 @@ Read and cache the effective app-server config on the first Plan turn."
               (codex-ide-plan-preset-reasoning-effort preset)
               (codex-ide-config-effective-reasoning-effort session)))
          (collaboration-mode
-          (codex-ide-plan-collaboration-mode
+          (codex-ide--collaboration-mode-param
            session model reasoning-effort)))
     `((threadId . ,thread-id)
       ,@(when-let* ((approval-policy
@@ -341,7 +359,8 @@ describes.  Return non-nil when an item reported a new model name."
        (codex-ide--remember-reasoning-effort session params)
        (codex-ide--remember-model-name session params)
        (when (eq event 'thread-settings-updated)
-         (codex-ide-plan-sync-from-server session params))
+         (codex-ide-plan-sync-from-server
+          session (codex-ide-protocol-payloads-collaboration-mode params)))
        nil)
       ('turn-started
        (codex-ide--remember-reasoning-effort session params)
