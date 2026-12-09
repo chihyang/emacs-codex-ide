@@ -24,6 +24,12 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
   `codex-ide-threads.el`.
 - Step 6 done: `AGENTS.md` states the seam's rules under "UI and
   backend"; this plan records the result.
+- Then: every incoming message is received in
+  `codex-ide-protocol-receive.el`, and the payloads the UI read in
+  Codex's shape are converted into plists in the protocol layer: event
+  fields, request params and answers, token usage and rate limits,
+  skills, plugins, and collaboration modes
+  (`codex-ide-protocol-payloads.el`).
 
 The branch is complete.  See "Result" below.
 
@@ -105,22 +111,31 @@ commit audited by Codex):
   (`codex-ide-protocol-receive.el`), which hands the UI session events
   and request kinds through functions the UI registers; the UI never
   sees a JSON-RPC message.
+- Session events carry converted fields, never raw params; request
+  params are read into plists and answers are codex-ide's own values
+  (`accept-for-session`, `(:action accept)`, ...), turned into Codex's
+  by `codex-ide-protocol-requests.el`.
+- Every other payload the UI reads (token usage, rate limits, skills,
+  plugins, collaboration modes) is converted into a documented plist
+  by `codex-ide-protocol-payloads.el`; protocol functions return the
+  converted values.
 - `AGENTS.md` states these as rules.
 
-Size: about +405 production lines, most of them documentation of the
-models and the API; the transcript shrank by about 390 lines.
+Size: about +650 production lines, about +405 of them by step 6, most
+of them documentation of the models and the API; the transcript shrank
+by about 390 lines.  The payload conversions added the rest, mostly
+the 290-line payloads module, while the views lost their own
+flatteners.
 
 Still Codex-shaped in the UI, for a second backend to settle:
 
-- The transcript reads raw notification params for reasoning and plan
-  deltas, errors, and elicitation details.
-- Token usage and rate limits stay in Codex's shape: the header,
-  transcript, and usage code read their fields directly.
-- Request params and answer values (decision strings such as
-  `"acceptForSession"`, elicitation actions, question answers) are
-  Codex's; they may be adopted as a model like items.
+- Outgoing user input is built in Codex's `UserInput` shape (`text`,
+  `localImage`, and `skill` items in `codex-ide-context.el` and
+  `codex-ide-mention.el`); the same shape comes back in `userMessage`
+  items, so it may be adopted as a model like items.
 - `codex-ide-session.el` remembers reported model and effort after
-  thread start and resume itself.
+  thread start and resume itself, passing the resume result to the
+  bookkeeping and the collaboration mode converter.
 - Codex-only features (plugins, skills, the approvals reviewer, plan
   mode presets) have no capability flags.
 - How a second backend dispatches: inside each protocol function, or a
