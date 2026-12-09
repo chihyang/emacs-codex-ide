@@ -2,7 +2,9 @@
 
 ## Status
 
-Started 2026-12-08 on branch `refactor/backend-seam`.  Step 0 next.
+Started 2026-12-08 on branch `refactor/backend-seam`.  Step 0 is done:
+`tests/codex-ide-golden-tests.el` and its snapshots in
+`tests/fixtures/golden/`.  Step 1 next.
 
 ## Goal
 
@@ -104,8 +106,13 @@ Each step is one or more commits; each commit obeys the rule above.
    - the session log of that thread, a fork family's graph, and an
      entry's detail page.
 
-   The input is synthetic, written from the app-server schema, never
-   copied from real sessions.  Snapshots are generated once from the
+   Messages are delivered as JSON lines through
+   `codex-ide--process-message-1`, the process filter's own entry point,
+   so they arrive exactly as the app server's would and the routing in
+   `codex-ide-session.el` is covered too.  The clock, time zone, and
+   timers are fixed, and the temporary project's path is replaced by a
+   placeholder.  The input is synthetic, written from the app-server
+   schema, never copied from real sessions.  Snapshots are generated once from the
    code at the branch point and committed; the test compares against
    them.  Regenerating them is a deliberate, reviewed act that this
    branch never needs.
@@ -150,4 +157,15 @@ Each step is one or more commits; each commit obeys the rule above.
 
 ## Found along the way
 
-(Bugs and oddities noticed while refactoring, to fix on `main`.)
+Bugs and oddities noticed while refactoring, to fix on `main`, never on
+this branch (the snapshots record them as they are):
+
+- A plan streamed in more than one `item/plan/delta` renders a new
+  `* Plan:` header for each delta.
+- A file change's kind prints as a raw alist, `((type . update)) path`,
+  in the transcript's item details, since the schema sends it as an
+  object; the session log's entry page reads it correctly ("edited").
+- `codex-ide-mcp-bridge-get-current-context-describes-selected-window`
+  failed once in a full run, finding `/tmp/` as the project root of a
+  fresh temporary directory, and never again in many runs with or
+  without the golden tests; it depends on the machine's `/tmp`.
