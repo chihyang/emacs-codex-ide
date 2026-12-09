@@ -25,11 +25,9 @@
 
 (defun codex-ide-session-status--token-lines (usage)
   "Return detailed token status lines from USAGE."
-  (let* ((last (or (alist-get 'last usage) (alist-get 'total usage)))
-         (total (alist-get 'total usage))
-         (window (alist-get 'modelContextWindow usage))
-         (context-tokens (alist-get 'totalTokens last))
-         (total-tokens (alist-get 'totalTokens total)))
+  (let* ((window (plist-get usage :context-window))
+         (context-tokens (plist-get usage :context-tokens))
+         (total-tokens (plist-get usage :total-tokens)))
     (list
      (format "Context: %s"
              (if (and (numberp context-tokens) (numberp window))

@@ -88,14 +88,13 @@ return a propertized string or nil.")
 
 (defun codex-ide--format-token-usage-context-summary (token-usage)
   "Return the context portion of the header summary for TOKEN-USAGE."
-  (when-let* ((total (alist-get 'total token-usage))
-              (last (or (alist-get 'last token-usage) total))
-              (window (alist-get 'modelContextWindow token-usage))
-              (used (alist-get 'totalTokens last)))
+  (when-let* ((total-used (plist-get token-usage :total-tokens))
+              (window (plist-get token-usage :context-window))
+              (used (plist-get token-usage :context-tokens)))
     (format "Context: %s/%s%s"
             (codex-ide--format-compact-number used)
             (codex-ide--format-compact-number window)
-            (if-let* ((total-used (alist-get 'totalTokens total)))
+            (if total-used
                 (format " (%s total)"
                         (codex-ide--format-compact-number total-used))
               ""))))
@@ -135,7 +134,7 @@ return a propertized string or nil.")
 
 (defun codex-ide--format-rate-limit-window-label (window)
   "Return a compact label for rate limit WINDOW."
-  (when-let* ((minutes (alist-get 'windowDurationMins window)))
+  (when-let* ((minutes (plist-get window :window-minutes)))
     (cond
      ((= minutes 10080) "wk")
      ((and (> minutes 0) (= (mod minutes 1440) 0))
@@ -147,7 +146,7 @@ return a propertized string or nil.")
 
 (defun codex-ide--format-rate-limit-reset (window)
   "Return a compact reset label for rate limit WINDOW."
-  (when-let* ((resets-at (alist-get 'resetsAt window)))
+  (when-let* ((resets-at (plist-get window :resets-at)))
     (let* ((reset-time (seconds-to-time resets-at))
            (reset-date (format-time-string "%Y-%m-%d" reset-time))
            (today (format-time-string "%Y-%m-%d" (current-time))))
@@ -162,7 +161,7 @@ return a propertized string or nil.")
   "Return a compact header summary for one rate limit WINDOW.
 When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
   (when-let* ((label (codex-ide--format-rate-limit-window-label window))
-              (percent (alist-get 'usedPercent window)))
+              (percent (plist-get window :used-percent)))
     (let ((percent-format (if raw-header "%s%%%%" "%s%%")))
       (if-let* ((reset (codex-ide--format-rate-limit-reset window)))
           (format "%s→%s" (format percent-format percent) reset)
@@ -171,8 +170,8 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
 (defun codex-ide--format-rate-limit-summary (rate-limits &optional raw-header)
   "Return a compact header summary for RATE-LIMITS.
 When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
-  (let* ((primary (alist-get 'primary rate-limits))
-         (secondary (alist-get 'secondary rate-limits))
+  (let* ((primary (plist-get rate-limits :primary))
+         (secondary (plist-get rate-limits :secondary))
          (windows (delq nil
                         (list (and primary
                                    (codex-ide--format-rate-limit-window-summary
@@ -185,10 +184,10 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
     (when windows
       (format "Quota: %s%s%s"
               (string-join windows " ")
-              (if-let* ((plan-type (alist-get 'planType rate-limits)))
+              (if-let* ((plan-type (plist-get rate-limits :plan-type)))
                   (format " (%s)" plan-type)
                 "")
-              (if-let* ((reached (alist-get 'rateLimitReachedType rate-limits)))
+              (if-let* ((reached (plist-get rate-limits :reached-type)))
                   (format " limit:%s" reached)
                 "")))))
 

@@ -2392,11 +2392,11 @@
       (codex-ide--session-metadata-put
        session
        :usage-transcript-previous-token-usage
-       '((total . ((totalTokens . 1000)))))
+       (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 1000))))))
       (codex-ide--session-metadata-put
        session
        :token-usage
-       '((total . ((totalTokens . 15700)))))
+       (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 15700))))))
       (codex-ide-usage-note-updated session 'context)
       (codex-ide--insert-input-prompt session "submitted prompt")
       (codex-ide--begin-turn-display session)
@@ -5639,20 +5639,20 @@
 				      (codex-ide--session-metadata-put session :model-name "gpt-5.4")
 				      (codex-ide--session-metadata-put
 				       session :rate-limits
-				       '((primary . ((usedPercent . 15)
+				       (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 15)
 						     (windowDurationMins . 300)))
 					 (secondary . ((usedPercent . 3)
 						       (windowDurationMins . 10080)))
-					 (planType . "prolite")))
+					 (planType . "prolite"))))
 				      (codex-ide--session-metadata-put
 				       session :token-usage
-				       '((total . ((totalTokens . 305500)))
+				       (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 305500)))
 					 (modelContextWindow . 258400)
 					 (last . ((totalTokens . 43112)
 						  (inputTokens . 42800)
 						  (cachedInputTokens . 26100)
 						  (outputTokens . 244)
-						  (reasoningOutputTokens . 68)))))
+						  (reasoningOutputTokens . 68))))))
 				      (with-current-buffer (find-file-noselect file-path)
 					(setq-local default-directory (file-name-as-directory project-dir))
 					(rename-buffer "focused-source-buffer" t)
@@ -5677,14 +5677,14 @@
 				    (let ((session (codex-ide--create-process-session)))
 				      (codex-ide--session-metadata-put
 				       session :rate-limits
-				       `((primary . ((usedPercent . 20)
+				       (codex-ide-protocol-payloads-rate-limits `((primary . ((usedPercent . 20)
 						     (windowDurationMins . 300)
 						     (resetsAt . ,today-reset)))
 					 (secondary . ((usedPercent . 3)
 						       (windowDurationMins . 10080)
 						       (resetsAt . ,future-reset)))
 					 (planType . "prolite")
-					 (rateLimitReachedType . "primary")))
+					 (rateLimitReachedType . "primary"))))
 				      (cl-letf (((symbol-function 'current-time)
 						 (lambda () today)))
 					(with-current-buffer (codex-ide-session-buffer session)
@@ -5738,15 +5738,15 @@
 						 (codex-ide--session-metadata-get
 						  session
 						  :token-usage)
-						 '((total . ((totalTokens . 1000)))
+						 (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 1000)))
 						   (last . ((totalTokens . 100)))
-						   (modelContextWindow . 10000))))
+						   (modelContextWindow . 10000)))))
 					(should (equal
 						 (codex-ide--session-metadata-get
 						  session
 						  :rate-limits)
-						 '((primary . ((usedPercent . 1)
-							       (windowDurationMins . 300))))))))))))
+						 (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1)
+							       (windowDurationMins . 300)))))))))))))
 
   (ert-deftest codex-ide-header-line-shows-model-name ()
     (let ((project-dir (codex-ide-test--make-temp-project)))

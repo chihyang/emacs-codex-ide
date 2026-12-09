@@ -21,13 +21,13 @@
 				      (codex-ide-config-set-session-value 'model "test-model" session)
 				      (codex-ide--session-metadata-put
 				       session :token-usage
-				       '((last . ((totalTokens . 250)))
+				       (codex-ide-protocol-payloads-token-usage '((last . ((totalTokens . 250)))
 					 (total . ((totalTokens . 1000)))
-					 (modelContextWindow . 1000)))
+					 (modelContextWindow . 1000))))
 				      (codex-ide--session-metadata-put
 				       session :rate-limits
-				       '((primary . ((usedPercent . 20)
-						     (windowDurationMins . 300)))))
+				       (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 20)
+						     (windowDurationMins . 300))))))
 				      (cl-letf (((symbol-function 'codex-ide-transcript-append-status-block)
 						 (lambda (target heading details)
 						   (setq captured (list target heading details)))))

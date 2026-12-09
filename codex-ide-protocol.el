@@ -60,6 +60,7 @@
 (require 'codex-ide-errors)
 (require 'codex-ide-mcp-bridge)
 (require 'codex-ide-mcp-elicitation)
+(require 'codex-ide-protocol-payloads)
 (require 'codex-ide-websocket)
 
 (declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
@@ -451,9 +452,16 @@ The thread's settings are read in BUFFER, SESSION's buffer by default."
 
 (defun codex-ide--read-rate-limits (session callback)
   "Read SESSION's account rate limits, then call CALLBACK.
-CALLBACK receives the response and an error, as for
+CALLBACK receives the rate limits, converted as in
+codex-ide-protocol-payloads.el, and an error, as for
 `codex-ide--request-async'."
-  (codex-ide--request-async session "account/rateLimits/read" nil callback))
+  (codex-ide--request-async
+   session "account/rateLimits/read" nil
+   (lambda (result error)
+     (funcall callback
+              (codex-ide-protocol-payloads-rate-limits
+               (alist-get 'rateLimits result))
+              error))))
 
 (defun codex-ide--list-skills (&optional session force-reload)
   "List available skills using SESSION.

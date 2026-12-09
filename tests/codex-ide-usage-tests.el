@@ -53,34 +53,34 @@
                 (codex-ide--session-metadata-put
                  session
                  :usage-transcript-previous-rate-limits
-                 `((primary . ((usedPercent . 0)
+                 (codex-ide-protocol-payloads-rate-limits `((primary . ((usedPercent . 0)
                                 (windowDurationMins . 300)
-                                (resetsAt . ,reset-one)))))
+                                (resetsAt . ,reset-one))))))
                 (codex-ide--session-metadata-put
                  session
                  :usage-transcript-previous-token-usage
-                 '((total . ((totalTokens . 100)))))
+                 (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 100))))))
                 (codex-ide--session-metadata-put
                  session
                  :rate-limits
-                 `((primary . ((usedPercent . 1)
+                 (codex-ide-protocol-payloads-rate-limits `((primary . ((usedPercent . 1)
                                 (windowDurationMins . 300)
                                 (resetsAt . ,reset-one)))
-                   (planType . "prolite")))
+                   (planType . "prolite"))))
                 (codex-ide-usage-note-updated session 'quota)
                 (codex-ide--session-metadata-put
                  session
                  :rate-limits
-                 `((primary . ((usedPercent . 2)
+                 (codex-ide-protocol-payloads-rate-limits `((primary . ((usedPercent . 2)
                                 (windowDurationMins . 300)
                                 (resetsAt . ,reset-two)))
-                   (planType . "prolite")))
+                   (planType . "prolite"))))
                 (codex-ide--session-metadata-put
                  session
                  :token-usage
-                 '((total . ((totalTokens . 500)))
+                 (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 500)))
                    (last . ((totalTokens . 500)))
-                   (modelContextWindow . 1000)))
+                   (modelContextWindow . 1000))))
                 (codex-ide-usage-note-updated session 'context)
                 (codex-ide-usage-append-transcript-notification session)
                 (should
@@ -109,27 +109,27 @@
               (codex-ide--session-metadata-put
                session
                :rate-limits
-               '((primary . ((usedPercent . 2)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 2)
+                              (windowDurationMins . 300))))))
               (codex-ide--session-metadata-put
                session
                :token-usage
-               '((total . ((totalTokens . 500)))
-                 (modelContextWindow . 1000)))
+               (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 500)))
+                 (modelContextWindow . 1000))))
               (codex-ide-usage-append-transcript-notification session)
               (should-not appended)
               (should (equal
                        (codex-ide--session-metadata-get
                         session
                         :usage-transcript-previous-rate-limits)
-                       '((primary . ((usedPercent . 2)
-                                      (windowDurationMins . 300))))))
+                       (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 2)
+                                      (windowDurationMins . 300)))))))
               (should (equal
                        (codex-ide--session-metadata-get
                         session
                         :usage-transcript-previous-token-usage)
-                       '((total . ((totalTokens . 500)))
-                         (modelContextWindow . 1000)))))
+                       (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 500)))
+                         (modelContextWindow . 1000))))))
           (when (buffer-live-p buffer)
             (kill-buffer buffer)))))))
 
@@ -180,8 +180,8 @@
               (codex-ide--session-metadata-put
                session
                :usage-transcript-previous-rate-limits
-               '((primary . ((usedPercent . 1.0)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1.0)
+                              (windowDurationMins . 300))))))
               (codex-ide--session-metadata-put
                session
                :usage-transcript-pending-kinds
@@ -189,8 +189,8 @@
               (codex-ide--session-metadata-put
                session
                :rate-limits
-               '((primary . ((usedPercent . 1.01)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1.01)
+                              (windowDurationMins . 300))))))
               (codex-ide-usage-append-transcript-notification session)
               (should
                (equal appended
@@ -214,8 +214,8 @@
               (codex-ide--session-metadata-put
                session
                :usage-transcript-previous-rate-limits
-               '((primary . ((usedPercent . 1.0)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1.0)
+                              (windowDurationMins . 300))))))
               (codex-ide--session-metadata-put
                session
                :usage-transcript-pending-kinds
@@ -223,8 +223,8 @@
               (codex-ide--session-metadata-put
                session
                :rate-limits
-               '((primary . ((usedPercent . 1.009)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1.009)
+                              (windowDurationMins . 300))))))
               (codex-ide-usage-append-transcript-notification session)
               (should-not appended))
           (when (buffer-live-p buffer)
@@ -245,8 +245,8 @@
               (codex-ide--session-metadata-put
                session
                :usage-transcript-previous-rate-limits
-               '((primary . ((usedPercent . 1.0)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 1.0)
+                              (windowDurationMins . 300))))))
               (codex-ide--session-metadata-put
                session
                :usage-transcript-pending-kinds
@@ -254,8 +254,8 @@
               (codex-ide--session-metadata-put
                session
                :rate-limits
-               '((primary . ((usedPercent . 2.25)
-                              (windowDurationMins . 300)))))
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 2.25)
+                              (windowDurationMins . 300))))))
               (codex-ide-usage-append-transcript-notification session)
               (should
                (equal appended
@@ -279,14 +279,14 @@
               (codex-ide--session-metadata-put
                session
                :usage-transcript-previous-rate-limits
-               '((primary . ((usedPercent . 8)
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 8)
                               (windowDurationMins . 300)))
                  (secondary . ((usedPercent . 2)
-                               (windowDurationMins . 10080)))))
+                               (windowDurationMins . 10080))))))
               (codex-ide--session-metadata-put
                session
                :usage-transcript-previous-token-usage
-               '((total . ((totalTokens . 1000)))))
+               (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 1000))))))
               (codex-ide--session-metadata-put
                session
                :usage-transcript-pending-kinds
@@ -294,16 +294,16 @@
               (codex-ide--session-metadata-put
                session
                :rate-limits
-               '((primary . ((usedPercent . 9)
+               (codex-ide-protocol-payloads-rate-limits '((primary . ((usedPercent . 9)
                               (windowDurationMins . 300)))
                  (secondary . ((usedPercent . 2)
-                               (windowDurationMins . 10080)))))
+                               (windowDurationMins . 10080))))))
               (codex-ide--session-metadata-put
                session
                :token-usage
-               '((total . ((totalTokens . 23100)))
+               (codex-ide-protocol-payloads-token-usage '((total . ((totalTokens . 23100)))
                  (last . ((totalTokens . 22100)))
-                 (modelContextWindow . 258400)))
+                 (modelContextWindow . 258400))))
               (codex-ide-usage-append-transcript-notification session)
               (should
                (equal appended
@@ -355,9 +355,11 @@
               (should (null requested-params))
               (should (equal
                        (codex-ide--session-metadata-get session :rate-limits)
-                       '((primary . ((usedPercent . 7)
-                                     (windowDurationMins . 300)))
-                         (planType . "prolite"))))
+                       '(:primary (:used-percent 7 :window-minutes 300
+                                                 :resets-at nil)
+                                  :secondary nil
+                                  :plan-type "prolite"
+                                  :reached-type nil)))
               (should updated)
               (should scheduled)
               (should (eq noted 'quota)))

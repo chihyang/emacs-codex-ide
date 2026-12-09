@@ -14,8 +14,9 @@
 ;;   thread-name-updated        (none)
 ;;   thread-settings-updated    (none)
 ;;   thread-status-changed      :status, normalized, or nil when unknown
-;;   token-usage-updated        :token-usage
-;;   rate-limits-updated        :rate-limits
+;;   token-usage-updated        :token-usage, converted (see
+;;                              codex-ide-protocol-payloads.el)
+;;   rate-limits-updated        :rate-limits, converted
 ;;   skills-changed             (none)
 ;;   turn-started               :turn-id
 ;;   item-started               :item
@@ -43,6 +44,7 @@
 (require 'codex-ide-core)
 (require 'codex-ide-errors)
 (require 'codex-ide-mcp-elicitation)
+(require 'codex-ide-protocol-payloads)
 
 (defconst codex-ide-protocol-events--methods
   '(("thread/started" . thread-started)
@@ -87,9 +89,11 @@
             (or (alist-get 'status params)
                 (alist-get 'status (alist-get 'thread params))))))
     ('token-usage-updated
-     (list :token-usage (alist-get 'tokenUsage params)))
+     (list :token-usage (codex-ide-protocol-payloads-token-usage
+                         (alist-get 'tokenUsage params))))
     ('rate-limits-updated
-     (list :rate-limits (alist-get 'rateLimits params)))
+     (list :rate-limits (codex-ide-protocol-payloads-rate-limits
+                         (alist-get 'rateLimits params))))
     ('turn-started
      (list :turn-id (or (alist-get 'id (alist-get 'turn params))
                         (alist-get 'turnId params))))

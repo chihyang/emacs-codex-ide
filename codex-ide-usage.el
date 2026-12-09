@@ -29,10 +29,6 @@ Messages are shown at turn completion and initial snapshots are suppressed."
   :type 'boolean
   :group 'codex-ide)
 
-(defun codex-ide-usage--rate-limits-from-read-response (response)
-  "Return the displayable rate-limit snapshot from RESPONSE."
-  (alist-get 'rateLimits response))
-
 (defun codex-ide-usage--signed-compact-number (value)
   "Format numeric VALUE with a sign and compact suffix."
   (format "%s%s"
@@ -60,8 +56,8 @@ Messages are shown at turn completion and initial snapshots are suppressed."
 (defun codex-ide-usage--rate-limit-windows (rate-limits)
   "Return displayable rate-limit windows from RATE-LIMITS."
   (delq nil
-        (list (alist-get 'primary rate-limits)
-              (alist-get 'secondary rate-limits))))
+        (list (plist-get rate-limits :primary)
+              (plist-get rate-limits :secondary))))
 
 (defun codex-ide-usage--quota-delta-parts (previous current)
   "Return displayable quota delta strings between PREVIOUS and CURRENT snapshots."
@@ -71,8 +67,8 @@ Messages are shown at turn completion and initial snapshots are suppressed."
     (while (and previous-windows current-windows)
       (let* ((previous-window (pop previous-windows))
              (current-window (pop current-windows))
-             (previous-percent (alist-get 'usedPercent previous-window))
-             (current-percent (alist-get 'usedPercent current-window))
+             (previous-percent (plist-get previous-window :used-percent))
+             (current-percent (plist-get current-window :used-percent))
              (label (codex-ide-usage--rate-limit-window-label current-window)))
         (when (and (numberp previous-percent)
                    (numberp current-percent)
@@ -87,8 +83,7 @@ Messages are shown at turn completion and initial snapshots are suppressed."
 
 (defun codex-ide-usage--token-usage-total-tokens (token-usage)
   "Return TOKEN-USAGE's total token count."
-  (when-let* ((total (alist-get 'total token-usage)))
-    (alist-get 'totalTokens total)))
+  (plist-get token-usage :total-tokens))
 
 (defun codex-ide-usage--token-delta-part (previous current)
   "Return a non-zero token usage delta string between PREVIOUS and CURRENT."
@@ -218,14 +213,13 @@ KIND is either `quota' or `context'.  When KIND is nil, include both."
     (codex-ide-log-message session "Refreshing account rate limits")
     (codex-ide--read-rate-limits
      session
-     (lambda (result error)
+     (lambda (rate-limits error)
        (if error
            (codex-ide-log-message
             session
             "Account rate limits refresh failed: %S"
             error)
-         (if-let* ((rate-limits
-                    (codex-ide-usage--rate-limits-from-read-response result)))
+         (if rate-limits
              (progn
                (codex-ide--session-metadata-put
                 session
@@ -234,8 +228,8 @@ KIND is either `quota' or `context'.  When KIND is nil, include both."
                (codex-ide-log-message
                 session
                 "Account rate limits refreshed: used=%s%% plan=%s"
-                (alist-get 'usedPercent (alist-get 'primary rate-limits))
-                (or (alist-get 'planType rate-limits) "unknown"))
+                (plist-get (plist-get rate-limits :primary) :used-percent)
+                (or (plist-get rate-limits :plan-type) "unknown"))
                (codex-ide--update-header-line session)
                (codex-ide--schedule-live-usage-refresh session)
                (codex-ide-usage-note-updated session 'quota))

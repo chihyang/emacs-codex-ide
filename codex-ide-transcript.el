@@ -6607,8 +6607,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	   (codex-ide-log-message
 	    session
 	    "Token usage updated: total=%s window=%s"
-	    (alist-get 'totalTokens (alist-get 'total token-usage))
-	    (alist-get 'modelContextWindow token-usage))
+	    (plist-get token-usage :total-tokens)
+	    (plist-get token-usage :context-window))
 	   (codex-ide--update-header-line session)
 	   (codex-ide--schedule-live-usage-refresh session)
            (codex-ide-usage-note-updated session 'context)))
@@ -6618,8 +6618,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	   (codex-ide-log-message
 	    session
 	    "Rate limits updated: used=%s%% plan=%s"
-	    (alist-get 'usedPercent (alist-get 'primary rate-limits))
-	    (or (alist-get 'planType rate-limits) "unknown"))
+	    (plist-get (plist-get rate-limits :primary) :used-percent)
+	    (or (plist-get rate-limits :plan-type) "unknown"))
 	   (codex-ide--update-header-line session)
 	   (codex-ide--schedule-live-usage-refresh session)
            (codex-ide-usage-note-updated session 'quota)))
