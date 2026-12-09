@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs-version: ['28.2', '29.4', '30.2', '31.1']
+        experimental: [false]
+        include:
+          - emacs-version: snapshot
+            experimental: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs-version }}
+
+      - name: Install dependencies
+        run: |
+          load_path=$(emacs -Q --batch -l bin/ci-install-deps.el "$RUNNER_TEMP/elpa")
+          echo "EMACSLOADPATH=$load_path" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        run: ./bin/run-tests.sh

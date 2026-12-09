@@ -1,5 +1,6 @@
 # Codex IDE for Emacs
 
+[![Tests](https://github.com/chihyang/emacs-codex-ide/actions/workflows/test.yml/badge.svg)](https://github.com/chihyang/emacs-codex-ide/actions/workflows/test.yml)
 [![GNU Emacs 28.1+](https://img.shields.io/badge/GNU%20Emacs-28.1%2B-blue.svg)](https://www.gnu.org/software/emacs/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
