@@ -72,9 +72,10 @@ Its value maps a request id to (KIND . PARAMS).")
   "Keep SESSION's request ID of KIND with PARAMS until it is answered.
 Return what a prompt for it shows, as `codex-ide-protocol-requests-read'
 does."
-  (puthash id (cons kind params)
-           (codex-ide-protocol-requests--pending session))
-  (codex-ide-protocol-requests-read kind params))
+  ;; Read first: a request that cannot be read is not kept.
+  (prog1 (codex-ide-protocol-requests-read kind params)
+    (puthash id (cons kind params)
+             (codex-ide-protocol-requests--pending session))))
 
 (defun codex-ide-protocol-requests--take (session id)
   "Forget SESSION's request ID and return its (KIND . PARAMS), or nil."

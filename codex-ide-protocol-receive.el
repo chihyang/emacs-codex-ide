@@ -16,13 +16,16 @@
 ;;   reported a new one, DATA being the item's event data, or Codex
 ;;   answered a request for it, DATA being (:model MODEL)),
 ;;   `unparsed-output' (:text, a line that is not JSON), and
-;;   `unsupported-request' (:method).
+;;   `unsupported-request' (:name, the request's name).  DATA never has
+;;   the notification's method or params; diagnostics that need them are
+;;   logged here.
 ;; - `codex-ide-protocol-receive-request-function', called with SESSION,
 ;;   KIND, ID, and REQUEST, what its prompt shows.  ID identifies the
 ;;   request when answering it with codex-ide-protocol-requests.el.
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'codex-ide-core)
 (require 'codex-ide-log)
 (require 'codex-ide-protocol)
@@ -107,12 +110,31 @@ to `codex-ide-protocol-receive-event-function' when it concerns SESSION."
          method
          (plist-get data :thread-id)
          (codex-ide-session-thread-id session))
-      (when (codex-ide-protocol-turn-config-record session (car event) data)
+      (let ((ui-data (codex-ide-protocol-receive--ui-data data)))
+        (when (codex-ide-protocol-turn-config-record session (car event) data)
+          (funcall codex-ide-protocol-receive-event-function
+                   session 'model-changed ui-data))
+        (codex-ide-protocol-turn-config-check session (car event) data)
+        (codex-ide-protocol-receive--log-event session (car event) data)
         (funcall codex-ide-protocol-receive-event-function
-                 session 'model-changed data))
-      (codex-ide-protocol-turn-config-check session (car event) data)
-      (funcall codex-ide-protocol-receive-event-function
-               session (car event) data))))
+                 session (car event) ui-data)))))
+
+(defun codex-ide-protocol-receive--ui-data (data)
+  "Return event DATA without the notification's method and raw params."
+  (let ((ui-data (copy-sequence data)))
+    (cl-remf ui-data :method)
+    (cl-remf ui-data :params)
+    ui-data))
+
+(defun codex-ide-protocol-receive--log-event (session event data)
+  "Log what SESSION's EVENT with DATA tells only in Codex's own terms."
+  (pcase event
+    ('error
+     (codex-ide-log-message
+      session "Error notification: %S" (plist-get data :params)))
+    ((or 'thread-deleted 'thread-name-updated)
+     (codex-ide-log-message
+      session "%s: %s" (plist-get data :method) (plist-get data :thread-id)))))
 
 (defun codex-ide--handle-server-request (&optional session message)
   "Handle a server-initiated request MESSAGE for SESSION."
@@ -122,12 +144,23 @@ to `codex-ide-protocol-receive-event-function' when it concerns SESSION."
         (params (alist-get 'params message)))
     (codex-ide-log-message session "Received server request %s (id=%s)" method id)
     (if-let* ((kind (codex-ide-protocol-requests-kind method)))
-        (funcall codex-ide-protocol-receive-request-function
-                 session kind id
-                 (codex-ide-protocol-requests-receive session kind id params))
+        (when-let* ((request
+                     (condition-case err
+                         (codex-ide-protocol-requests-receive
+                          session kind id params)
+                       (error
+                        ;; A request that cannot be read is still answered.
+                        (codex-ide-log-message
+                         session "Could not read server request %s: %s"
+                         method (error-message-string err))
+                        (codex-ide-protocol-requests-fail
+                         session id kind (error-message-string err))
+                        nil))))
+          (funcall codex-ide-protocol-receive-request-function
+                   session kind id request))
       (codex-ide-log-message session "Unsupported server request %s" method)
       (funcall codex-ide-protocol-receive-event-function
-               session 'unsupported-request (list :method method))
+               session 'unsupported-request (list :name method))
       (codex-ide-protocol-requests-reject session id method))))
 
 (provide 'codex-ide-protocol-receive)

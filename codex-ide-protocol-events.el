@@ -33,11 +33,13 @@
 ;;                              read inside a `completion' wrapper
 ;;
 ;; EVENT is nil for a notification the client does not handle.  Every DATA
-;; also has `:method', the notification's method, for diagnostics only;
-;; `:thread-id', the thread the notification names, if any; `:any-thread',
-;; non-nil when the event concerns threads other than the session's own; and
-;; `:params', the raw notification params, for logs only: handlers read the
-;; fields above.  Items are in codex-ide's item model (codex-ide-items.el).
+;; also has `:thread-id', the thread the notification names, if any, and
+;; `:any-thread', non-nil when the event concerns threads other than the
+;; session's own.  Items are in codex-ide's item model (codex-ide-items.el).
+;;
+;; For the backend, DATA also has `:method', the notification's method, and
+;; `:params', its raw params.  codex-ide-protocol-receive.el uses them for
+;; bookkeeping and logs and removes them before the UI gets DATA.
 
 ;;; Code:
 

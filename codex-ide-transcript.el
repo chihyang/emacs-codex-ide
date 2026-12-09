@@ -6529,7 +6529,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	 (codex-ide--append-to-buffer
 	  buffer
 	  (format "\n[Codex requested unsupported method %s]\n"
-		  (plist-get data :method))
+		  (plist-get data :name))
 	  'warning))
 	('model-changed
 	 (codex-ide--update-header-line session))
@@ -6550,7 +6550,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	 (codex-ide--update-header-line session))
 	((or 'thread-deleted 'thread-name-updated)
 	 (let ((thread-id (plist-get data :thread-id)))
-	   (codex-ide-log-message session "%s: %s" (plist-get data :method) thread-id)
 	   (codex-ide--run-session-event
 	    (if (eq event 'thread-deleted)
 	        'thread-deleted
@@ -6771,8 +6770,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		 (codex-ide--classify-session-error
                   detail
                   (alist-get 'http-status info))))
-           (codex-ide-log-message
-            session "Error notification: %S" (plist-get data :params))
            (if (alist-get 'will-retry info)
                (codex-ide--handle-retryable-notification-error session info)
              (progn
