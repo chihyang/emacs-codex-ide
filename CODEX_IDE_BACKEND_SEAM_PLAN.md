@@ -13,7 +13,9 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
   kinds and sends every answer (results, cancels, failures, rejections);
   the transcript dispatches on kinds and no longer sends JSON-RPC
   responses itself.
-- Step 3 next.
+- Step 3 done: `codex-ide-items.el` documents the item model and holds
+  the item kind classifier, shared with the session graph.
+- Step 4 next.
 
 ## Working notes
 
@@ -113,15 +115,17 @@ Measured per top-level definition, excluding tests (33,200 lines):
 - **Requests:** approvals, elicitations, and questions arrive as neutral
   request objects and are answered through backend functions, never by
   building JSON-RPC responses in the UI.
-- **Items:** the UI reads items only through accessors in one module:
-  their kind as a symbol (`command`, `file-change`, `message`,
-  `reasoning`, `tool-call`, `web-search`, `subagent`, ...) and their
-  fields (command, cwd, output, exit code, changes, arguments, result,
-  ...).  For now the accessors read Codex's item alists, so no data is
-  copied or reshaped; a second backend can later supply items the same
-  accessors understand.
+- **Items:** codex-ide adopts Codex's item schema (`ThreadItem`) as its
+  own item model, documented in `codex-ide-items.el`: alists read with
+  `alist-get`, with no accessor layer.  The model belongs to codex-ide:
+  every backend translates into it, Codex included once its schema
+  drifts, and views never parse a backend's own shapes.  (Decided
+  2026-12-08 over a neutral model behind accessors, which would have
+  meant hundreds of edits and a get/set layer for little gain while
+  Claude's tools map onto this schema well; to revisit if a second
+  backend strains it.)
 - **Threads:** likewise, thread metadata (title, cwd, updated time,
-  status, fork source, parent, git info) through accessors.
+  status, fork source, parent, git info) as a documented model.
 - **Calls:** a backend facade with the operations the UI needs (start,
   resume, fork, read, list threads and turns, send a turn, interrupt,
   archive, rename, delete, compact, list models).  At first each one
@@ -173,21 +177,47 @@ Each step is one or more commits; each commit obeys the rule above.
 2. **Server requests.**  The same for approvals, elicitations, and
    user-input questions: parse into a neutral request, render that, and
    answer through backend functions that build the JSON-RPC response.
-3. **Item accessors.**  A new `codex-ide-items.el` with item kinds and
-   field accessors over Codex items.  The transcript, thread history,
-   session log, graph model, and diff data move to them one item kind at
-   a time.  Item state and overlays keep their current values unless a
-   change is provably invisible.
+3. **Item model.**  A new `codex-ide-items.el` documents the item model
+   and holds the kind classifier, moved from the session graph model,
+   which keeps `codex-ide-graph-item-type` as an alias.
 4. **Backend bookkeeping out of the UI.**  Remembering the model and
    reasoning effort, checking reported turn config, and syncing plan
    mode move to the Codex side, run before an event is dispatched, only
    where the order of visible effects is provably unchanged.
-5. **Thread accessors and the backend facade.**  Thread metadata
-   accessors for the agents list, agent detail, header, and usage; a
-   `codex-ide-backend.el` facade that the UI calls instead of protocol
-   helpers.
+5. **Thread model and the backend facade.**  The thread metadata the
+   agents list, agent detail, header, and usage read, documented as a
+   model like items; a `codex-ide-backend.el` facade that the UI calls
+   instead of protocol helpers.
 6. **Docs.**  `AGENTS.md` module structure and dependency rules; this
    plan's status.
+
+## Size
+
+Guidance, not a limit: a refactor should not grow the code much.  The
+whole branch should stay around 1% of production code (about 330
+lines), with steps after the new modules close to neutral; commit
+messages state a step's net production lines.  Tests are not counted.
+
+## Claude's tools in the item model
+
+A starting point for a Claude Code backend, from memory of Claude Code's
+streaming JSON mode; verify against its current documentation first.
+
+| Claude | Item | Fit |
+| --- | --- | --- |
+| `text`, `thinking` blocks | `agentMessage`, `reasoning` | direct |
+| `Bash` | `commandExecution` | direct; exit code from the result |
+| `Read`, `Grep`, `Glob` | `commandExecution` with `commandActions` | good |
+| `Edit`, `Write`, `MultiEdit` | `fileChange`, diffs built from the edits | good |
+| `WebSearch`, `WebFetch` | `webSearch` (search, openPage) | direct |
+| `mcp__server__tool` | `mcpToolCall` | direct |
+| `Task` | `collabAgentToolCall` | partial |
+| `TodoWrite` | `plan` | partial |
+| anything else | `dynamicToolCall` | generic |
+
+Claude's permission prompts map to the request kinds of step 2; its
+session listing, which has no protocol equivalent of `thread/list`, is
+the open question for step 5's facade.
 
 ## Not in this branch
 

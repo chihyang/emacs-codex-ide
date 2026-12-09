@@ -505,7 +505,7 @@ It has two turns.  Together they hold one item of every ThreadItem type."
 
 (ert-deftest codex-ide-session-graph-model-classifies-every-schema-item-type ()
   ;; A failure here means the app-server protocol has an item type the model
-  ;; does not know yet: add it to `codex-ide-graph-item-types'.
+  ;; does not know yet: add it to `codex-ide-item-kinds'.
   (dolist (entry (alist-get 'items (codex-ide-session-graph-model-test--schema)))
     (let ((type (symbol-name (car entry))))
       (should (cons type

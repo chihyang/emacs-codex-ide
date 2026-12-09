@@ -34,6 +34,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-core)
+(require 'codex-ide-items)
 
 (cl-defstruct (codex-ide-graph
                (:constructor codex-ide-graph--make)
@@ -103,30 +104,6 @@
   type
   properties)
 
-(defconst codex-ide-graph-item-types
-  '(("userMessage" . user-message)
-    ("agentMessage" . assistant-message)
-    ("assistantMessage" . assistant-message)
-    ("reasoning" . reasoning)
-    ("plan" . plan)
-    ("commandExecution" . command)
-    ("mcpToolCall" . mcp-tool-call)
-    ("dynamicToolCall" . dynamic-tool-call)
-    ("collabToolCall" . collab-tool-call)
-    ("collabAgentToolCall" . agent-tool-call)
-    ("webSearch" . web-search)
-    ("fileChange" . file-change)
-    ("imageView" . image-view)
-    ("contextCompaction" . compaction)
-    ("enteredReviewMode" . review-mode)
-    ("exitedReviewMode" . review-mode)
-    ("hookPrompt" . hook-prompt)
-    ("functionCallOutput" . function-call-output)
-    ("subAgentActivity" . subagent-activity)
-    ("sleep" . sleep)
-    ("imageGeneration" . image-generation))
-  "Alist mapping raw Codex item types to graph node types.")
-
 (defconst codex-ide-graph-statuses
   '(("inProgress" . running)
     ("in_progress" . running)
@@ -147,26 +124,10 @@
   "Return the node id for ITEM-ID in THREAD-ID."
   (format "%s/%s" thread-id item-id))
 
-(defun codex-ide-graph--string (value)
-  "Return VALUE as a string, or nil when VALUE is empty."
-  (cond
-   ((and (stringp value) (not (string-empty-p value))) value)
-   ((and value (symbolp value)) (symbol-name value))
-   (t nil)))
+(defalias 'codex-ide-graph--string #'codex-ide-item--string)
 
-(defun codex-ide-graph-item-type (item)
-  "Return the graph node type symbol for raw ITEM.
-Unknown item types map to `other'."
-  (let ((raw-type (codex-ide-graph--string (alist-get 'type item)))
-        (role (codex-ide-graph--string (alist-get 'role item))))
-    (or (cdr (assoc raw-type codex-ide-graph-item-types))
-        (and (member raw-type '("user" nil))
-             (equal (or role raw-type) "user")
-             'user-message)
-        (and (member raw-type '("assistant" nil))
-             (equal (or role raw-type) "assistant")
-             'assistant-message)
-        'other)))
+(defalias 'codex-ide-graph-item-type #'codex-ide-item-kind
+  "Return the graph node type symbol for raw ITEM: its item kind.")
 
 (defun codex-ide-graph-status (value)
   "Return the graph status symbol for raw status VALUE, or nil."
