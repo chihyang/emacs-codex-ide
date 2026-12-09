@@ -48,6 +48,7 @@
 (require 'codex-ide-header)
 (require 'codex-ide-protocol)
 (require 'codex-ide-protocol-events)
+(require 'codex-ide-protocol-requests)
 (require 'codex-ide-plan)
 (require 'codex-ide-diff-data)
 (require 'codex-ide-diff-view)
@@ -5570,19 +5571,6 @@ Signal an error when THREAD-READ lacks replayable transcript items."
    ((symbolp value) (symbol-name value))
    (t (format "%S" value))))
 
-(defun codex-ide--approval-result (kind value params)
-  "Build the JSON-RPC result for approval KIND with VALUE and PARAMS."
-  (pcase kind
-    ('elicitation value)
-    ('user-input value)
-    ('permissions
-     (if (eq value 'decline)
-         '((permissions . []))
-       `((permissions . ,(or (alist-get 'permissions params) '()))
-         (scope . ,(symbol-name value)))))
-    (_
-     `((decision . ,value)))))
-
 (defun codex-ide--approval-resolution-status (kind value)
   "Return normalized approval lifecycle status for KIND resolved as VALUE."
   (pcase kind
@@ -5663,7 +5651,7 @@ Signal an error when THREAD-READ lacks replayable transcript items."
       (if (not active-p)
           (message "Codex approval already resolved")
         (let* ((kind (plist-get approval :kind))
-               (result (codex-ide--approval-result
+               (result (codex-ide-protocol-requests-result
                         kind
                         value
                         (plist-get approval :params)))
@@ -5681,7 +5669,7 @@ Signal an error when THREAD-READ lacks replayable transcript items."
            :decision value
            :result result
            :clear-view t)
-          (codex-ide--jsonrpc-send-response session id result)
+          (codex-ide-protocol-requests-answer session id result)
           (codex-ide--render-next-queued-approval session)
           (codex-ide--set-session-status
            session
@@ -6395,17 +6383,8 @@ still records LABEL."
      "%s approval render failed: %s"
      (capitalize (symbol-name kind))
      (error-message-string err))
-    (pcase kind
-      ('permissions
-       (codex-ide--jsonrpc-send-response session id '((permissions . []))))
-      ('elicitation
-       (codex-ide--jsonrpc-send-error session id -32603
-                                      (error-message-string err)))
-      ('user-input
-       (codex-ide--jsonrpc-send-error session id -32603
-                                      (error-message-string err)))
-      (_
-       (codex-ide--jsonrpc-send-response session id '((decision . "cancel")))))
+    (codex-ide-protocol-requests-fail
+     session id kind (error-message-string err))
     (codex-ide-approvals-data-resolve
      session
      id
@@ -6433,13 +6412,14 @@ still records LABEL."
      (codex-ide--enqueue-interactive-request session id 'command params))
    (lambda ()
      (codex-ide-log-message session "Command approval prompt quit; canceling turn")
-     (codex-ide--jsonrpc-send-response session id '((decision . "cancel"))))
+     (codex-ide-protocol-requests-cancel session id 'command))
    (lambda (err)
      (codex-ide-log-message
       session
       "Command approval failed: %s"
       (error-message-string err))
-     (codex-ide--jsonrpc-send-response session id '((decision . "cancel"))))))
+     (codex-ide-protocol-requests-fail
+      session id 'command (error-message-string err)))))
 
 (defun codex-ide--handle-file-change-approval (&optional session id params)
   "Handle a file-change approval request for SESSION."
@@ -6450,13 +6430,14 @@ still records LABEL."
      (codex-ide--enqueue-interactive-request session id 'file-change params))
    (lambda ()
      (codex-ide-log-message session "File-change approval prompt quit; canceling turn")
-     (codex-ide--jsonrpc-send-response session id '((decision . "cancel"))))
+     (codex-ide-protocol-requests-cancel session id 'file-change))
    (lambda (err)
      (codex-ide-log-message
       session
       "File-change approval failed: %s"
       (error-message-string err))
-     (codex-ide--jsonrpc-send-response session id '((decision . "cancel"))))))
+     (codex-ide-protocol-requests-fail
+      session id 'file-change (error-message-string err)))))
 
 (defun codex-ide--handle-permissions-approval (&optional session id params)
   "Handle a permissions approval request for SESSION."
@@ -6467,13 +6448,14 @@ still records LABEL."
      (codex-ide--enqueue-interactive-request session id 'permissions params))
    (lambda ()
      (codex-ide-log-message session "Permissions approval prompt quit; declining")
-     (codex-ide--jsonrpc-send-response session id '((permissions . []))))
+     (codex-ide-protocol-requests-cancel session id 'permissions))
    (lambda (err)
      (codex-ide-log-message
       session
       "Permissions approval failed: %s"
       (error-message-string err))
-     (codex-ide--jsonrpc-send-response session id '((permissions . []))))))
+     (codex-ide-protocol-requests-fail
+      session id 'permissions (error-message-string err)))))
 
 (defun codex-ide--handle-elicitation-request (&optional session id params)
   "Handle an MCP elicitation request for SESSION."
@@ -6488,18 +6470,18 @@ still records LABEL."
             session
             "Elicitation request resolved as %s"
             (alist-get 'action result))
-           (codex-ide--jsonrpc-send-response session id result))
+           (codex-ide-protocol-requests-answer session id result))
        (codex-ide--enqueue-interactive-request session id 'elicitation params)))
    (lambda ()
      (codex-ide-log-message session "Elicitation request quit; canceling")
-     (codex-ide--jsonrpc-send-response session id '((action . "cancel"))))
+     (codex-ide-protocol-requests-cancel session id 'elicitation))
    (lambda (err)
      (codex-ide-log-message
       session
       "Elicitation request failed: %s"
       (error-message-string err))
-     (codex-ide--jsonrpc-send-error session id -32603
-                                    (error-message-string err)))))
+     (codex-ide-protocol-requests-fail
+      session id 'elicitation (error-message-string err)))))
 
 (defun codex-ide--handle-request-user-input (&optional session id params)
   "Handle a native request_user_input request for SESSION."
@@ -6510,12 +6492,12 @@ still records LABEL."
      (codex-ide--enqueue-interactive-request session id 'user-input params))
    (lambda ()
      (codex-ide-log-message session "User-input request quit")
-     (codex-ide--jsonrpc-send-error session id -32800 "Request canceled"))
+     (codex-ide-protocol-requests-cancel session id 'user-input))
    (lambda (err)
      (codex-ide-log-message session "User-input request failed: %s"
                             (error-message-string err))
-     (codex-ide--jsonrpc-send-error session id -32603
-                                    (error-message-string err)))))
+     (codex-ide-protocol-requests-fail
+      session id 'user-input (error-message-string err)))))
 
 (defun codex-ide--handle-server-request (&optional session message)
   "Handle a server-initiated request MESSAGE for SESSION."
@@ -6524,17 +6506,16 @@ still records LABEL."
         (method (alist-get 'method message))
         (params (alist-get 'params message)))
     (codex-ide-log-message session "Received server request %s (id=%s)" method id)
-    (pcase method
-      ((or "elicitation/create"
-           "mcpServer/elicitation/request")
+    (pcase (codex-ide-protocol-requests-kind method)
+      ('elicitation
        (codex-ide--handle-elicitation-request session id params))
-      ("item/tool/requestUserInput"
+      ('user-input
        (codex-ide--handle-request-user-input session id params))
-      ("item/commandExecution/requestApproval"
+      ('command
        (codex-ide--handle-command-approval session id params))
-      ("item/fileChange/requestApproval"
+      ('file-change
        (codex-ide--handle-file-change-approval session id params))
-      ("item/permissions/requestApproval"
+      ('permissions
        (codex-ide--handle-permissions-approval session id params))
       (_
        (codex-ide-log-message session "Unsupported server request %s" method)
@@ -6542,8 +6523,7 @@ still records LABEL."
         (codex-ide-session-buffer session)
         (format "\n[Codex requested unsupported method %s]\n" method)
         'warning)
-       (codex-ide--jsonrpc-send-error session id -32601
-                                      (format "Unsupported method: %s" method))))))
+       (codex-ide-protocol-requests-reject session id method)))))
 
 (defun codex-ide--append-notification-additional-details (session details)
   "Append notification DETAILS to SESSION."

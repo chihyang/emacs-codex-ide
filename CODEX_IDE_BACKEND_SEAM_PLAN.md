@@ -9,7 +9,11 @@ Started 2026-12-08 on branch `refactor/backend-seam`.
 - Step 1 done: `codex-ide-protocol-events.el` translates notifications
   into session events; `codex-ide--handle-session-event` in the
   transcript handles them.
-- Step 2 next.
+- Step 2 done: `codex-ide-protocol-requests.el` maps request methods to
+  kinds and sends every answer (results, cancels, failures, rejections);
+  the transcript dispatches on kinds and no longer sends JSON-RPC
+  responses itself.
+- Step 3 next.
 
 ## Working notes
 
@@ -38,6 +42,11 @@ For whoever picks up or audits the next commit.
   config reports, plan mode, reasoning and plan deltas, errors, and
   elicitation details, and dispatch on Codex item types; see steps 3
   and 4.
+- **Step 2 left for later steps:** request params, and the values
+  answers carry (decision strings such as `"acceptForSession"`,
+  elicitation actions, question answers), are still Codex's; reading
+  request fields belongs with the item accessors of step 3, since
+  approvals refer to items.
 
 ## Goal
 

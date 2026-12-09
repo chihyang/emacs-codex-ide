@@ -28,6 +28,7 @@ Following summarizes the intended module structure:
 - `codex-ide-context.el`: prompt context extraction and payload composition. This owns Emacs/session context formatting and prompt payload assembly.
 - `codex-ide-protocol.el`: JSON-RPC transport helpers plus thread/config/model request helpers. This owns app-server request/response formatting and protocol-level bookkeeping, not transcript mutations.
 - `codex-ide-protocol-events.el`: translates Codex app-server notifications into backend-neutral session events (a symbol and a plist), purely. The transcript handles events in `codex-ide--handle-session-event`, never Codex method names.
+- `codex-ide-protocol-requests.el`: Codex's server requests (approvals, elicitations, questions): maps their methods to request kinds and sends every answer. The transcript never builds JSON-RPC responses itself.
 - `codex-ide-threads.el`: thread selection and thread list candidate formatting helpers.
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
 - `codex-ide-session.el`: session/process lifecycle. This owns CLI startup, process filters/sentinels, session creation/teardown, and primary interactive session commands.
