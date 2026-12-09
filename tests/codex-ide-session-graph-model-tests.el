@@ -93,7 +93,7 @@ It has two turns.  Together they hold one item of every ThreadItem type."
     (maphash
      (lambda (id edge)
        (setq edge-count (1+ edge-count))
-       (should (equal id (codex-ide-graph-edge-id
+       (should (equal id (codex-ide-graph-make-edge-id
                           (codex-ide-graph-edge-from edge)
                           (codex-ide-graph-edge-to edge))))
        (should (member (codex-ide-graph-edge-to edge)

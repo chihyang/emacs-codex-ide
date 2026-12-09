@@ -181,13 +181,13 @@ When ALIST has no KEY entry, VALUE is added at the end."
   "Return PROPERTY of NODE."
   (plist-get (codex-ide-graph-node-properties node) property))
 
-(defun codex-ide-graph-edge-id (from to)
+(defun codex-ide-graph-make-edge-id (from to)
   "Return the edge id for the edge from node FROM to node TO."
   (format "%s -> %s" from to))
 
 (defun codex-ide-graph-edge-between (graph from to)
   "Return the edge from node FROM to node TO in GRAPH, or nil."
-  (codex-ide-graph-edge graph (codex-ide-graph-edge-id from to)))
+  (codex-ide-graph-edge graph (codex-ide-graph-make-edge-id from to)))
 
 (defun codex-ide-graph-thread-node-ids (graph thread-id)
   "Return the ordered node ids owned by THREAD-ID in GRAPH."
@@ -252,7 +252,7 @@ outgoing neighbors, so the main continuation precedes forks and spawns."
                        (error "Unknown session graph node: %s" from)))
         (to-node (or (codex-ide-graph-node graph to)
                      (error "Unknown session graph node: %s" to)))
-        (id (codex-ide-graph-edge-id from to)))
+        (id (codex-ide-graph-make-edge-id from to)))
     (when (equal from to)
       (error "Cannot connect session graph node to itself: %s" from))
     (or (codex-ide-graph-edge graph id)
@@ -273,7 +273,7 @@ outgoing neighbors, so the main continuation precedes forks and spawns."
 (defun codex-ide-graph-disconnect (graph from to)
   "Remove the edge from node FROM to node TO in GRAPH.
 Return the removed edge, or nil when there was none."
-  (when-let* ((id (codex-ide-graph-edge-id from to))
+  (when-let* ((id (codex-ide-graph-make-edge-id from to))
               (edge (codex-ide-graph-edge graph id)))
     (remhash id (codex-ide-graph-edges graph))
     (when-let* ((from-node (codex-ide-graph-node graph from)))
