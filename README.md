@@ -216,8 +216,8 @@ Marketplace, Version, and Description.  Like `package-menu-mode`, mark keys
 always move to the next line and only mark rows the operation applies to.
 `/ i`, `/ e`, `/ a`, `/ n`, `/ M`, `/ v`, and `/ d` filter by the same
 columns (Marketplace is on `/ M`, since `/ m` shows the marked rows in every
-list), and `/ /` shows every plugin again.  Filters stack, show in the mode
-line, and reuse the loaded catalog.
+list), and `/ /` shows every plugin again.  A new filter replaces the
+current one; it shows in the mode line and reuses the loaded catalog.
 Opening the browser loads the full catalog from Codex's local catalog cache
 via `plugin/list` and shows it once complete; no paging is needed.  `g` keeps
 the current rows visible while it reloads from that cache, with progress in
@@ -278,9 +278,12 @@ lose their marks; failed rows retain their original marker and appear in the
 operation error buffer with a recovery tip.
 As in the package menu, `/` filters the list: `/ d` to a directory (sessions
 recorded through a symbolic link to it included), `/ t`, `/ s`, `/ r`, and
-`/ u` by a regexp over Title, Status, Running In, or Updated, and `/ m` to
-the marked rows.  Filters stack, the mode line shows them, and `/ /` clears
-them.  Filtering reuses the fetched sessions, and marks on rows a filter
+`/ u` by Title, Status, Running In, or Updated, and `/ m` to the marked
+rows.  `/ d`, `/ s`, and `/ r` complete from the fetched values: choosing
+one matches it exactly, and anything else typed is a regexp; `/ t` and
+`/ u` read a regexp.  As in the package menu, a new filter replaces the
+current one, including the directory `M-x codex-ide-sessions` starts with;
+the mode line shows it, and `/ /` clears it.  Filtering reuses the fetched sessions, and marks on rows a filter
 hides come back with the rows.  With no session at point in a list
 filtered to a directory, `c` starts a session there.
 The detail view uses clickable parent and subagent names; `^` moves to the

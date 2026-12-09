@@ -171,6 +171,13 @@
               (should-error (codex-ide-agents-filter-by-directory)
                             :type 'user-error))
             (should (equal (shown) '("thread-a" "thread-b" "thread-l")))
+            ;; Update times age, so they are only matched by a regexp.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) (error "Should not complete")))
+                      ((symbol-function 'read-regexp)
+                       (lambda (&rest _) "no such time")))
+              (codex-ide-agents-filter-by-updated))
+            (should (equal (shown) nil))
             ;; Only marked rows.
             (codex-ide-session-list-clear-filters)
             (codex-ide-session-list-filter-marked)

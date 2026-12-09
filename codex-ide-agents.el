@@ -1244,9 +1244,11 @@ matched against the full displayed directory."
   (codex-ide-agents--filter-by-column "Running In" t))
 
 (defun codex-ide-agents-filter-by-updated ()
-  "Show sessions with a selected update time or one matching a regexp."
+  "Show only sessions whose displayed update time matches a regexp.
+Update times are not offered for completion: they are relative, such as
+\"2 hours\", so an exact choice would stop matching once they age."
   (interactive)
-  (codex-ide-agents--filter-by-column "Updated" t))
+  (codex-ide-agents--filter-by-column "Updated"))
 
 ;;; Command menu
 
