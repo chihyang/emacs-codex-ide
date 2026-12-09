@@ -64,38 +64,14 @@ entry reserves the remaining `@' provider shape without enabling it.")
            codex-ide--session)
       (codex-ide--get-default-session-for-current-buffer)))
 
-(defun codex-ide-mention--as-list (value)
-  "Return VALUE as a list."
-  (cond
-   ((vectorp value) (append value nil))
-   ((listp value) value)
-   (t nil)))
-
 (defun codex-ide-mention--skill-enabled-p (skill)
   "Return non-nil when SKILL should be offered in completion."
-  (not (memq (alist-get 'enabled skill) '(nil :json-false))))
+  (plist-get skill :enabled))
 
-(defun codex-ide-mention--normalize-skills-response (result)
-  "Return normalized skill cache data from app-server RESULT."
-  (let (skills errors)
-    (dolist (entry (codex-ide-mention--as-list
-                    (alist-get 'data result)))
-      (setq errors
-            (append (codex-ide-mention--as-list
-                     (alist-get 'errors entry))
-                    errors))
-      (dolist (skill (codex-ide-mention--as-list
-                      (alist-get 'skills entry)))
-        (when (and (stringp (alist-get 'name skill))
-                   (not (string-empty-p (alist-get 'name skill))))
-          (push skill skills))))
-    (list :skills (nreverse skills)
-          :errors (nreverse errors))))
-
-(defun codex-ide-mention--store-skill-cache (session result)
-  "Store app-server skills RESULT in SESSION metadata."
-  (let* ((normalized (codex-ide-mention--normalize-skills-response result))
-         (skills (plist-get normalized :skills))
+(defun codex-ide-mention--store-skill-cache (session normalized)
+  "Store the skills listing NORMALIZED in SESSION metadata.
+NORMALIZED is as `codex-ide-protocol-payloads-skills' returns it."
+  (let* ((skills (plist-get normalized :skills))
          (errors (plist-get normalized :errors)))
     (codex-ide--session-metadata-put
      session
@@ -161,8 +137,7 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
                  (codex-ide-log-message
                   session
                   "Skill completion cache refresh failed: %s"
-                  (or (alist-get 'message error)
-                      (format "%S" error))))
+                  (codex-ide--request-error-message error)))
              (codex-ide-mention--store-skill-cache session result))))))))
 
 (defun codex-ide-mention-invalidate-skill-cache (&optional session)
@@ -216,18 +191,15 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
 
 (defun codex-ide-mention--skill-description (skill)
   "Return a completion annotation description for SKILL."
-  (let ((interface (alist-get 'interface skill)))
-    (or (and (listp interface)
-             (alist-get 'shortDescription interface))
-        (alist-get 'shortDescription skill)
-        (alist-get 'description skill))))
+  (or (plist-get skill :short-description)
+      (plist-get skill :description)))
 
 (defun codex-ide-mention--skill-names (&optional session)
   "Return skill names available for `$' mention completion."
   (delete-dups
    (delq nil
          (mapcar (lambda (skill)
-                   (alist-get 'name skill))
+                   (plist-get skill :name))
                  (copy-sequence
                   (codex-ide-mention--available-skills session))))))
 
@@ -236,7 +208,7 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
   (cl-find name
            (codex-ide-mention--available-skills session)
            :key (lambda (skill)
-                  (alist-get 'name skill))
+                  (plist-get skill :name))
            :test #'string=))
 
 (defun codex-ide-mention-read-skill (&optional session)
@@ -286,7 +258,7 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
 
 (defun codex-ide-mention--skill-path (skill)
   "Return SKILL's path, or nil."
-  (let ((path (alist-get 'path skill)))
+  (let ((path (plist-get skill :path)))
     (and (stringp path)
          (not (string-empty-p path))
          path)))
@@ -353,19 +325,17 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
 
 (defun codex-ide-mention--skill-input-item (skill)
   "Return a structured app-server input item for SKILL."
-  (when-let* ((name (alist-get 'name skill))
+  (when-let* ((name (plist-get skill :name))
               (path (codex-ide-mention--skill-path skill)))
     `((type . "skill")
       (name . ,name)
       (path . ,path))))
 
 (defun codex-ide-mention--mention-skill (mention)
-  "Return a minimal skill alist for a path-specific MENTION."
+  "Return a minimal skill for a path-specific MENTION."
   (when-let* ((name (plist-get mention :name))
               (path (plist-get mention :path)))
-    `((name . ,name)
-      (path . ,path)
-      (enabled . t))))
+    (list :name name :path path :enabled t)))
 
 (defun codex-ide-mention--path-root (&optional session)
   "Return the directory path mentions in SESSION are relative to.
@@ -1033,7 +1003,7 @@ links whose labels happen to start with `$'."
                                 skill-path)))
                (unless (gethash normalized seen-paths)
                  (puthash normalized t seen-paths)
-                 (when-let* ((skill-name (alist-get 'name resolved-skill)))
+                 (when-let* ((skill-name (plist-get resolved-skill :name)))
                    (puthash skill-name t seen-names))
                  (push resolved-skill resolved))))))
         ('linked
@@ -1052,7 +1022,7 @@ links whose labels happen to start with `$'."
         (when (and (gethash normalized linked-paths)
                    (not (gethash normalized seen-paths)))
           (puthash normalized t seen-paths)
-          (puthash (alist-get 'name skill) t seen-names)
+          (puthash (plist-get skill :name) t seen-names)
           (push skill resolved))))
     (dolist (mention (nreverse linked-mentions))
       (when-let* ((mention-path (plist-get mention :path))
@@ -1061,11 +1031,11 @@ links whose labels happen to start with `$'."
                   (skill (codex-ide-mention--mention-skill mention)))
         (unless (gethash normalized seen-paths)
           (puthash normalized t seen-paths)
-          (when-let* ((skill-name (alist-get 'name skill)))
+          (when-let* ((skill-name (plist-get skill :name)))
             (puthash skill-name t seen-names))
           (push skill resolved))))
     (dolist (skill skills)
-      (let ((name (alist-get 'name skill))
+      (let ((name (plist-get skill :name))
             (path (codex-ide-mention--skill-path skill)))
         (when (and name
                    path

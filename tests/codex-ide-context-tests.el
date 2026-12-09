@@ -31,11 +31,13 @@
 
 (defun codex-ide-context-test--skill (name description)
   "Return a test skill named NAME with DESCRIPTION."
-  `((name . ,name)
-    (description . ,description)
-    (enabled . t)
-    (path . ,(format "/tmp/%s/SKILL.md" name))
-    (scope . "user")))
+  (codex-ide-protocol-payloads-skill
+   `((name . ,name)
+     (description . ,description)
+     (enabled . t)
+     (path . ,(format "/tmp/%s/SKILL.md" name))
+     (scope . "user"))
+   nil))
 
 (ert-deftest codex-ide-context-ignores-stale-remote-buffer-without-connecting ()
   (let ((remote-buffer (generate-new-buffer " *codex stale remote*"))

@@ -131,29 +131,19 @@
   "Mode for inspecting a Codex skill or discovery error."
   (codex-ide-disable-line-numbers))
 
-(defun codex-ide-skills--as-list (value)
-  "Return VALUE as a list."
-  (cond
-   ((vectorp value) (append value nil))
-   ((proper-list-p value) value)
-   (t nil)))
-
 (defun codex-ide-skills--enabled-p (skill)
   "Return non-nil when SKILL is enabled."
-  (not (memq (alist-get 'enabled skill) '(nil :json-false))))
+  (plist-get skill :enabled))
 
 (defun codex-ide-skills--description (skill)
   "Return SKILL's preferred short description."
-  (let ((interface (alist-get 'interface skill)))
-    (or (and (listp interface)
-             (alist-get 'shortDescription interface))
-        (alist-get 'shortDescription skill)
-        (alist-get 'description skill)
-        "")))
+  (or (plist-get skill :short-description)
+      (plist-get skill :description)
+      ""))
 
 (defun codex-ide-skills--path (skill)
   "Return SKILL's path as a string, or nil."
-  (let ((path (alist-get 'path skill)))
+  (let ((path (plist-get skill :path)))
     (and (stringp path) (not (string-empty-p path)) path)))
 
 (defun codex-ide-skills--path-within-p (path directory)
@@ -171,9 +161,9 @@
 
 (defun codex-ide-skills--scope (skill)
   "Return a user-facing scope for SKILL."
-  (let* ((raw (alist-get 'scope skill))
+  (let* ((raw (plist-get skill :scope))
          (path (codex-ide-skills--path skill))
-         (cwd (alist-get 'codex-ide-cwd skill))
+         (cwd (plist-get skill :cwd))
          (raw-name (and raw (downcase (format "%s" raw)))))
     (cond
      ((equal raw-name "repo") "Project")
@@ -192,7 +182,7 @@
 
 (defun codex-ide-skills--location (item)
   "Return ITEM's abbreviated path or location."
-  (let ((path (alist-get 'path item)))
+  (let ((path (plist-get item :path)))
     (if (and (stringp path)
              (not (string-match-p "\\`[[:alpha:]][[:alnum:]+.-]*://" path)))
         (abbreviate-file-name path)
@@ -204,36 +194,19 @@
               ((not (string-match-p
                      "\\`[[:alpha:]][[:alnum:]+.-]*://" path)))
               (expanded (expand-file-name
-                         path (or (alist-get 'codex-ide-cwd item)
+                         path (or (plist-get item :cwd)
                                   default-directory)))
               ((file-readable-p expanded)))
     expanded))
 
-(defun codex-ide-skills--copy-with-cwd (item cwd)
-  "Return a copy of ITEM annotated with its discovery CWD."
-  (append (copy-tree item) `((codex-ide-cwd . ,cwd))))
-
-(defun codex-ide-skills--normalize-response (response)
-  "Return all valid skills and discovery errors from RESPONSE."
-  (let (skills errors)
-    (dolist (entry (codex-ide-skills--as-list (alist-get 'data response)))
-      (let ((cwd (alist-get 'cwd entry)))
-        (dolist (skill (codex-ide-skills--as-list (alist-get 'skills entry)))
-          (when (and (stringp (alist-get 'name skill))
-                     (not (string-empty-p (alist-get 'name skill))))
-            (push (codex-ide-skills--copy-with-cwd skill cwd) skills)))
-        (dolist (error (codex-ide-skills--as-list (alist-get 'errors entry)))
-          (push (codex-ide-skills--copy-with-cwd error cwd) errors))))
-    (list :skills (nreverse skills) :errors (nreverse errors))))
-
 (defun codex-ide-skills--row-id (kind item index)
   "Return a stable row id for KIND ITEM at INDEX."
   (list kind
-        (or (alist-get 'path item)
-            (alist-get 'name item)
-            (alist-get 'message item)
+        (or (plist-get item :path)
+            (plist-get item :name)
+            (plist-get item :message)
             index)
-        (alist-get 'codex-ide-cwd item)
+        (plist-get item :cwd)
         index))
 
 (defun codex-ide-skills--skill-entry (skill index)
@@ -248,7 +221,7 @@
            (codex-ide-session-list-cell
             availability 'codex-ide-session-list-status-face)
            (codex-ide-session-list-cell
-            (alist-get 'name skill)
+            (plist-get skill :name)
             'codex-ide-session-list-primary-face)
            (codex-ide-session-list-cell
             (codex-ide-skills--scope skill)
@@ -273,7 +246,7 @@
            (codex-ide-session-list-cell
             "Unknown" 'codex-ide-session-list-secondary-face)
            (codex-ide-session-list-cell
-            (or (alist-get 'message error) (format "%S" error))
+            (or (plist-get error :message) (format "%S" (plist-get error :raw)))
             'codex-ide-session-list-secondary-face)
            (codex-ide-session-list-cell
             (codex-ide-skills--location error)
@@ -293,9 +266,8 @@
 (defun codex-ide-skills--entries ()
   "Return skills entries for the current browser."
   (let* ((session (codex-ide-skills--request-session))
-         (response (codex-ide--list-skills
-                    session codex-ide-skills--force-reload))
-         (normalized (codex-ide-skills--normalize-response response))
+         (normalized (codex-ide--list-skills
+                      session codex-ide-skills--force-reload))
          (skills (plist-get normalized :skills))
          (errors (plist-get normalized :errors))
          entries)
@@ -329,21 +301,20 @@
             (format "%s" value)
             "\n")))
 
-(defun codex-ide-skills--insert-dependencies (dependencies)
-  "Insert human-readable skill DEPENDENCIES."
-  (when-let* ((tools (codex-ide-skills--as-list
-                      (alist-get 'tools dependencies))))
+(defun codex-ide-skills--insert-dependencies (tools)
+  "Insert human-readable skill dependency TOOLS."
+  (when tools
     (insert "\n" (propertize "Tool dependencies\n" 'face 'bold))
     (dolist (tool tools)
-      (insert "- " (format "%s" (or (alist-get 'value tool) "Unknown")))
-      (when-let* ((type (alist-get 'type tool)))
+      (insert "- " (format "%s" (or (plist-get tool :value) "Unknown")))
+      (when-let* ((type (plist-get tool :type)))
         (insert " (" (format "%s" type) ")"))
       (insert "\n")
-      (dolist (field '((description . "Description")
-                       (transport . "Transport")
-                       (command . "Command")
-                       (url . "URL")))
-        (when-let* ((value (alist-get (car field) tool)))
+      (dolist (field '((:description . "Description")
+                       (:transport . "Transport")
+                       (:command . "Command")
+                       (:url . "URL")))
+        (when-let* ((value (plist-get tool (car field))))
           (insert "  " (cdr field) ": " (format "%s" value) "\n"))))))
 
 (defun codex-ide-skills--insert-source (item)
@@ -374,43 +345,40 @@
               (and (eq kind 'skill)
                    (codex-ide-skills--local-source-path item)))
         (if (eq kind 'skill)
-            (let ((interface (alist-get 'interface item)))
-              (insert (propertize (or (and (listp interface)
-                                           (alist-get 'displayName interface))
-                                      (alist-get 'name item)
+            (progn
+              (insert (propertize (or (plist-get item :display-name)
+                                      (plist-get item :name)
                                       "Skill")
                                   'face '(:height 1.25 :weight bold))
                       "\n\n")
               (codex-ide-skills--insert-field
                "Availability" (if (codex-ide-skills--enabled-p item)
                                    "Available" "Disabled"))
-              (codex-ide-skills--insert-field "Name" (alist-get 'name item))
+              (codex-ide-skills--insert-field "Name" (plist-get item :name))
               (codex-ide-skills--insert-field
                "Scope" (codex-ide-skills--scope item))
               (codex-ide-skills--insert-field
-               "Plugin" (alist-get 'pluginId item))
+               "Plugin" (plist-get item :plugin-id))
               (codex-ide-skills--insert-field
                "Short description" (codex-ide-skills--description item))
               (codex-ide-skills--insert-field
-               "Description" (alist-get 'description item))
-              (when (listp interface)
-                (codex-ide-skills--insert-field
-                 "Default prompt" (alist-get 'defaultPrompt interface)))
-              (codex-ide-skills--insert-field "Path" (alist-get 'path item))
+               "Description" (plist-get item :description))
               (codex-ide-skills--insert-field
-               "Discovery cwd" (alist-get 'codex-ide-cwd item))
-              (when-let* ((dependencies (alist-get 'dependencies item)))
-                (codex-ide-skills--insert-dependencies dependencies))
+               "Default prompt" (plist-get item :default-prompt))
+              (codex-ide-skills--insert-field "Path" (plist-get item :path))
+              (codex-ide-skills--insert-field
+               "Discovery cwd" (plist-get item :cwd))
+              (codex-ide-skills--insert-dependencies (plist-get item :tools))
               (codex-ide-skills--insert-source item))
           (insert (propertize "Skill discovery error"
                               'face '(:height 1.25 :weight bold))
                   "\n\n")
-          (codex-ide-skills--insert-field "Message" (alist-get 'message item))
-          (codex-ide-skills--insert-field "Path" (alist-get 'path item))
+          (codex-ide-skills--insert-field "Message" (plist-get item :message))
+          (codex-ide-skills--insert-field "Path" (plist-get item :path))
           (codex-ide-skills--insert-field
-           "Discovery cwd" (alist-get 'codex-ide-cwd item))
+           "Discovery cwd" (plist-get item :cwd))
           (insert "\n" (propertize "Raw data\n" 'face 'bold)
-                  (pp-to-string item)))
+                  (pp-to-string (plist-get item :raw))))
         (goto-char (point-min))))
     (pop-to-buffer buffer)))
 
@@ -502,7 +470,7 @@ skill, skip the row silently, as `package-menu-mode' does."
 (defun codex-ide-skills--column-value (skill column)
   "Return SKILL's full displayed value for COLUMN."
   (pcase column
-    ('name (or (alist-get 'name skill) ""))
+    ('name (or (plist-get skill :name) ""))
     ('availability
      (if (codex-ide-skills--enabled-p skill) "Available" "Disabled"))
     ('scope (codex-ide-skills--scope skill))
@@ -654,7 +622,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
         (let* ((kind (nth 0 action))
                (id (nth 1 action))
                (skill (nth 2 action))
-               (name (or (alist-get 'name skill) "Unnamed skill"))
+               (name (or (plist-get skill :name) "Unnamed skill"))
                (path (codex-ide-skills--path skill)))
           (condition-case err
               (progn

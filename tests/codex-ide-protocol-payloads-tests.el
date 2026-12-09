@@ -35,6 +35,33 @@
                             :reached-type "primary")))
   (should-not (codex-ide-protocol-payloads-rate-limits nil)))
 
+(ert-deftest codex-ide-protocol-payloads-skills ()
+  (let* ((listing (codex-ide-protocol-payloads-skills
+                   '((data . [((cwd . "/p/")
+                               (skills
+                                . [((name . "a") (enabled . :json-false)
+                                    (path . "/p/a/SKILL.md")
+                                    (interface . ((shortDescription . "Short")
+                                                  (displayName . "A")))
+                                    (dependencies
+                                     . ((tools . [((value . "cal")
+                                                   (type . "mcp"))]))))
+                                   ((name . "") (path . "/p/unnamed"))])
+                               (errors . [((message . "Bad")
+                                           (path . "/p/bad"))]))]))))
+         (skill (car (plist-get listing :skills)))
+         (error (car (plist-get listing :errors))))
+    ;; Unnamed skills are left out.
+    (should (= (length (plist-get listing :skills)) 1))
+    (should (equal (plist-get skill :name) "a"))
+    (should-not (plist-get skill :enabled))
+    (should (equal (plist-get skill :short-description) "Short"))
+    (should (equal (plist-get skill :display-name) "A"))
+    (should (equal (plist-get skill :cwd) "/p/"))
+    (should (equal (plist-get (car (plist-get skill :tools)) :value) "cal"))
+    (should (equal (plist-get error :message) "Bad"))
+    (should (equal (alist-get 'codex-ide-cwd (plist-get error :raw)) "/p/"))))
+
 (provide 'codex-ide-protocol-payloads-tests)
 
 ;;; codex-ide-protocol-payloads-tests.el ends here

@@ -11,7 +11,13 @@
 (require 'codex-ide-skills)
 
 (defun codex-ide-skills-test--skill (name path enabled &optional scope)
-  "Return a test skill NAME at PATH with ENABLED and optional SCOPE."
+  "Return a test skill NAME at PATH with ENABLED and SCOPE, as converted."
+  (codex-ide-protocol-payloads-skill
+   (codex-ide-skills-test--raw-skill name path enabled scope)
+   nil))
+
+(defun codex-ide-skills-test--raw-skill (name path enabled &optional scope)
+  "Return Codex's skill NAME at PATH with ENABLED and optional SCOPE."
   `((name . ,name)
     (path . ,path)
     (enabled . ,(if enabled t :json-false))
@@ -21,13 +27,14 @@
 (defun codex-ide-skills-test--list-response (_session force)
   "Return one disabled skill and assert FORCE is nil."
   (should-not force)
-  '((data . [((cwd . "/tmp/")
+  (codex-ide-protocol-payloads-skills
+   '((data . [((cwd . "/tmp/")
               (skills
                . [((name . "disabled-skill")
                    (path . "/tmp/.agents/skills/disabled/SKILL.md")
                    (enabled . :json-false)
                    (description . "Disabled description"))])
-              (errors . []))])))
+              (errors . []))]))))
 
 (defmacro codex-ide-skills-test--with-list (skills &rest body)
   "Create a rendered skills list containing SKILLS, then run BODY."
@@ -52,18 +59,17 @@
 (ert-deftest codex-ide-skills-normalizes-enabled-disabled-and-errors ()
   (let* ((response
           `((data . [((cwd . "/tmp/project")
-                      (skills . [,(codex-ide-skills-test--skill
+                      (skills . [,(codex-ide-skills-test--raw-skill
                                    "enabled" "/tmp/project/enabled/SKILL.md" t)
-                                 ,(codex-ide-skills-test--skill
+                                 ,(codex-ide-skills-test--raw-skill
                                    "disabled" "/tmp/disabled/SKILL.md" nil)])
                       (errors . [((message . "Broken skill")
                                   (path . "/tmp/broken/SKILL.md"))]))])))
-         (normalized (codex-ide-skills--normalize-response response)))
-    (should (equal (mapcar (lambda (skill) (alist-get 'name skill))
+         (normalized (codex-ide-protocol-payloads-skills response)))
+    (should (equal (mapcar (lambda (skill) (plist-get skill :name))
                            (plist-get normalized :skills))
                    '("enabled" "disabled")))
-    (should (equal (alist-get 'codex-ide-cwd
-                              (car (plist-get normalized :skills)))
+    (should (equal (plist-get (car (plist-get normalized :skills)) :cwd)
                    "/tmp/project"))
     (should (= (length (plist-get normalized :errors)) 1))))
 
@@ -80,13 +86,13 @@
                 "admin" "/opt/admin/SKILL.md" t "admin"))
         (explicit (codex-ide-skills-test--skill
                    "explicit" "/opt/skill/SKILL.md" t "user")))
-    (setf (alist-get 'codex-ide-cwd project) "/tmp/project/")
+    (setq project (plist-put project :cwd "/tmp/project/"))
     (should (equal (codex-ide-skills--scope project) "Project"))
     (should (equal (codex-ide-skills--scope plugin) "Plugin"))
     (should (equal (codex-ide-skills--scope system) "System"))
     (should (equal (codex-ide-skills--scope repo) "Project"))
     (should (equal (codex-ide-skills--scope admin) "Admin"))
-    (setf (alist-get 'pluginId explicit) "example-plugin")
+    (setq explicit (plist-put explicit :plugin-id "example-plugin"))
     (should (equal (codex-ide-skills--scope explicit) "User"))))
 
 (ert-deftest codex-ide-skills-mode-exposes-package-style-bindings ()
@@ -156,7 +162,8 @@
 (ert-deftest codex-ide-skills-detail-renders-metadata-dependencies-and-source ()
   (let* ((directory (make-temp-file "codex-ide-skill-" t))
          (source (expand-file-name "SKILL.md" directory))
-         (skill `((name . "test-skill")
+         (skill (codex-ide-protocol-payloads-skill
+                 `((name . "test-skill")
                   (path . ,source)
                   (enabled . t)
                   (scope . "user")
@@ -169,7 +176,8 @@
                    . ((tools . [((type . "mcp")
                                  (value . "calendar")
                                  (description . "Calendar access")
-                                 (transport . "stdio"))]))))))
+                                 (transport . "stdio"))]))))
+                 nil)))
     (unwind-protect
         (progn
           (write-region "# Test instructions\n\nDo the work.\n" nil source nil 'silent)
@@ -207,10 +215,12 @@
     (let* ((description
             "A complete description retained when its column is narrow")
            (location "/a/complete/location/retained/for/column/resizing/SKILL.md")
-           (skill `((name . "resizable-skill")
-                    (path . ,location)
-                    (enabled . t)
-                    (description . ,description)))
+           (skill (codex-ide-protocol-payloads-skill
+                   `((name . "resizable-skill")
+                     (path . ,location)
+                     (enabled . t)
+                     (description . ,description))
+                   nil))
            (columns (cadr (codex-ide-skills--skill-entry skill 0))))
       (should (equal (substring-no-properties (aref columns 3)) description))
       (should (equal (substring-no-properties (aref columns 4)) location)))))
@@ -267,7 +277,7 @@
 					(codex-ide-skills-enable))
 				      (should (= (length captured) 1))
 				      (should (eq (caar captured) 'enable))
-				      (should (equal (alist-get 'name (nth 2 (car captured))) "alpha")))))
+				      (should (equal (plist-get (nth 2 (car captured)) :name) "alpha")))))
 
 (ert-deftest codex-ide-skills-execute-marks-sends-config-writes ()
   (let ((enabled (codex-ide-skills-test--skill

@@ -14,6 +14,15 @@
 
 (defun codex-ide-mention-test--skill
     (name description &optional enabled short-description)
+  "Return a test skill named NAME with DESCRIPTION, as listings convert it.
+ENABLED and SHORT-DESCRIPTION are as in `codex-ide-mention-test--raw-skill'."
+  (codex-ide-protocol-payloads-skill
+   (codex-ide-mention-test--raw-skill
+    name description enabled short-description)
+   nil))
+
+(defun codex-ide-mention-test--raw-skill
+    (name description &optional enabled short-description)
   "Return a test skill named NAME with DESCRIPTION.
 When ENABLED is nil, the skill is disabled.  SHORT-DESCRIPTION, when non-nil,
 is used as the app-server interface short description."
@@ -477,17 +486,17 @@ is used as the app-server interface short description."
           `((data . (((cwd . "/tmp/project")
                       (errors . (((message . "bad skill")
                                   (path . "/tmp/bad/SKILL.md"))))
-                      (skills . (,(codex-ide-mention-test--skill
+                      (skills . (,(codex-ide-mention-test--raw-skill
                                    "imagegen"
                                    "Generate images."
                                    t)
-                                 ,(codex-ide-mention-test--skill
+                                 ,(codex-ide-mention-test--raw-skill
                                    "disabled"
                                    "Disabled skill."
                                    nil))))))))
-         (normalized (codex-ide-mention--normalize-skills-response result)))
+         (normalized (codex-ide-protocol-payloads-skills result)))
     (should (equal (mapcar (lambda (skill)
-                             (alist-get 'name skill))
+                             (plist-get skill :name))
                            (plist-get normalized :skills))
                    '("imagegen" "disabled")))
     (should (= (length (plist-get normalized :errors)) 1))))
@@ -656,9 +665,9 @@ is used as the app-server interface short description."
             "Other skill."
             t)))
     (codex-ide--session-metadata-put session :skills-list-state 'ready)
-    (let* ((path (alist-get
-                  'path
-                  (codex-ide-mention--skill-lookup "other" session)))
+    (let* ((path (plist-get
+                  (codex-ide-mention--skill-lookup "other" session)
+                  :path))
            (items (append (codex-ide-mention-input-items
                            (format "Use [$not-the-name](%s)" path)
                            session)
@@ -839,11 +848,13 @@ is used as the app-server interface short description."
     (codex-ide--session-metadata-put
      session
      :skills-list
-     '(((name . "imagegen")
-        (description . "Generate images.")
-        (enabled . t)
-        (path . "/virtual/imagegen")
-        (scope . "user"))))
+     (list (codex-ide-protocol-payloads-skill
+            '((name . "imagegen")
+              (description . "Generate images.")
+              (enabled . t)
+              (path . "/virtual/imagegen")
+              (scope . "user"))
+            nil)))
     (codex-ide--session-metadata-put session :skills-list-state 'ready)
     (let* ((decoded (codex-ide-mention-decode-history
                      "[$imagegen](/virtual/imagegen) now"
@@ -869,12 +880,13 @@ is used as the app-server interface short description."
                (lambda (_session force-reload callback)
                  (setq force-reload-seen force-reload)
                  (funcall callback
+                          (codex-ide-protocol-payloads-skills
                           `((data . (((cwd . "/tmp/project")
                                       (errors . nil)
-                                      (skills . (,(codex-ide-mention-test--skill
+                                      (skills . (,(codex-ide-mention-test--raw-skill
                                                    "imagegen"
                                                    "Generate images."
-                                                   t)))))))
+                                                   t))))))))
                           nil))))
       (codex-ide-mention-refresh-skill-cache session t))
     (should force-reload-seen)

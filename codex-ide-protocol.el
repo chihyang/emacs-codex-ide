@@ -401,6 +401,11 @@ fails for such a thread, return its metadata, which has no turns."
    "thread/compact/start"
    `((threadId . ,thread-id))))
 
+(defun codex-ide--request-error-message (error)
+  "Return the message of a failed request's ERROR, or ERROR printed."
+  (or (and (listp error) (alist-get 'message error))
+      (format "%S" error)))
+
 (defun codex-ide--initialize-app-server (session)
   "Send the `initialize' handshake for SESSION."
   (codex-ide--request-sync
@@ -469,10 +474,11 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
-  (codex-ide--request-sync
-   session
-   "skills/list"
-   (codex-ide--skills-list-params session force-reload)))
+  (codex-ide-protocol-payloads-skills
+   (codex-ide--request-sync
+    session
+    "skills/list"
+    (codex-ide--skills-list-params session force-reload))))
 
 (defun codex-ide--set-skill-enabled (session path enabled)
   "Set the skill at PATH to ENABLED through SESSION."
@@ -648,7 +654,8 @@ a cheap way to learn installed and enabled state without the full catalog."
 (defun codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk.
-CALLBACK is called with RESULT and ERROR."
+CALLBACK is called with the skills, converted as in
+codex-ide-protocol-payloads.el, and an error."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -656,7 +663,8 @@ CALLBACK is called with RESULT and ERROR."
    session
    "skills/list"
    (codex-ide--skills-list-params session force-reload)
-   callback))
+   (lambda (result error)
+     (funcall callback (codex-ide-protocol-payloads-skills result) error))))
 
 (defun codex-ide--extract-thread-id (result)
   "Extract the thread id from RESULT."
