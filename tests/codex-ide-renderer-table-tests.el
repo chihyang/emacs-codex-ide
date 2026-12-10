@@ -102,8 +102,7 @@
       (insert "| [`foo.el`](/tmp/some/really/long/path/foo.el#L3C2) | ok |\n")
       (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (let ((rendered (buffer-string)))
-        (should (string-prefix-p "|" rendered))
-        (should (string-match-p "^| foo\\.el | ok" rendered))
+        (should (string-match-p "^. foo\\.el . ok" rendered))
         (should-not (string-match-p (regexp-quote "[`foo.el`]") rendered))))
     (goto-char (point-min))
     (search-forward "foo.el")
@@ -151,8 +150,9 @@
       (insert "| --- | --- |\n")
       (insert "| [`foo.el`](/tmp/foo.el#L3C2) | This is a long table cell that should wrap after rerendering. |\n")
       (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
-      (should (string-prefix-p "| File" (buffer-string)))
-      (codex-ide-renderer-table-rerender (point-min) (point-max) 38)
+      (let ((lines (count-lines (point-min) (point-max))))
+        (codex-ide-renderer-table-rerender (point-min) (point-max) 38)
+        (should (> (count-lines (point-min) (point-max)) lines)))
       (should (string-prefix-p
                (if (codex-ide-renderer-table--unicode-box-safe-p)
                    "┌"
@@ -286,13 +286,19 @@
 (ert-deftest codex-ide-renderer-table-renders-indented-pipe-tables ()
   (with-temp-buffer
     (insert "Indented table inside a list item:\n\n    | Remote | Branch | Purpose |\n    | --- | --- | --- |\n    | upstream | main | PR base |\n    | fork | topic-branch | PR head |\n")
-    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
-    (should (string-match-p "^    | Remote   | Branch       | Purpose |$"
-                            (buffer-string)))
-    (should (string-match-p "^    |----------|--------------|---------|$"
-                            (buffer-string)))
-    (should (string-match-p "^    | upstream | main         | PR base |$"
-                            (buffer-string)))
+    ;; Without Unicode box characters the box is drawn in ASCII.
+    (cl-letf (((symbol-function 'codex-ide-renderer-table--unicode-box-safe-p)
+               #'ignore))
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t))
+    (should (string-match-p
+             (concat "^    \\+----------\\+--------------\\+---------\\+\n"
+                     "    | Remote   | Branch       | Purpose |\n"
+                     "    \\+----------\\+--------------\\+---------\\+\n"
+                     ;; Rows that fit on one line have no lines between.
+                     "    | upstream | main         | PR base |\n"
+                     "    | fork     | topic-branch | PR head |\n"
+                     "    \\+----------\\+--------------\\+---------\\+\n")
+             (buffer-string)))
     (should-not (string-match-p "^    |   | Remote" (buffer-string)))))
 
 (ert-deftest codex-ide-renderer-table-makes-web-links-buttons ()
@@ -319,6 +325,36 @@
     (search-forward "Lisp")
     (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
                    "https://en.wikipedia.org/wiki/Lisp_(language)"))))
+
+(ert-deftest codex-ide-renderer-table-tables-share-one-look ()
+  ;; A table that fits and one that wraps are the same box; only a table
+  ;; with a row on several lines has lines between its rows.
+  (cl-letf (((symbol-function 'codex-ide-renderer-table--unicode-box-safe-p)
+             #'ignore))
+    (with-temp-buffer
+      (let ((codex-ide-renderer-table-max-width 22)
+            (codex-ide-renderer-table-max-cell-width nil)
+            (codex-ide-renderer-table-min-cell-width 4))
+        (insert "| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\n")
+        (insert "| A | B |\n| --- | --- |\n| one | a cell that wraps |\n| three | four |\n")
+        (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+        (let ((tables (split-string (buffer-string) "\n\n" t))
+              (borders (lambda (table)
+                         (cl-count-if (lambda (line) (string-prefix-p "+" line))
+                                      (split-string table "\n" t)))))
+          (should (= (length tables) 2))
+          (dolist (table tables)
+            (should (string-prefix-p "+" table))
+            (should (string-match-p "^\\+[-+]+\\+\\'" (string-trim-right table))))
+          ;; Borders: top, under the header, bottom; plus one between
+          ;; the two body rows of the wrapping table.
+          (should (= (funcall borders (nth 0 tables)) 3))
+          (should (= (funcall borders (nth 1 tables)) 4)))))))
+
+(ert-deftest codex-ide-renderer-table-line-break-keeps-text-that-fits ()
+  (should (= (codex-ide-renderer-table--line-break "PR base" 7) 7))
+  (should (= (codex-ide-renderer-table--line-break "PR base x" 7) 7))
+  (should (= (codex-ide-renderer-table--line-break "PR base" 6) 2)))
 
 (provide 'codex-ide-renderer-table-tests)
 

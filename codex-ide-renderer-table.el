@@ -345,36 +345,6 @@ layout window, after line numbers and the margin."
       (_
        (concat cell (make-string padding ?\s))))))
 
-(defun codex-ide-renderer-table--format-row (cells widths alignments)
-  "Return a propertized table row from CELLS using WIDTHS and ALIGNMENTS."
-  (concat
-   "| "
-   (mapconcat
-    (lambda (triple)
-      (pcase-let ((`(,cell ,width ,alignment) triple))
-        (codex-ide-renderer-table--pad-cell cell width alignment)))
-    (cl-mapcar #'list cells widths alignments)
-    " | ")
-   " |\n"))
-
-(defun codex-ide-renderer-table--separator-string (widths alignments)
-  "Return a separator line for WIDTHS and ALIGNMENTS."
-  (concat
-   "|"
-   (mapconcat
-    (lambda (pair)
-      (pcase-let ((`(,width ,alignment) pair))
-        (let* ((visible-width (max 3 (+ width 2)))
-               (inner-width (max 1 (- visible-width 2)))
-               (dashes (make-string inner-width ?-)))
-          (pcase alignment
-            ('center (format ":%s:" dashes))
-            ('right (format "-%s:" dashes))
-            (_ (make-string visible-width ?-))))))
-    (cl-mapcar #'list widths alignments)
-    "|")
-   "|\n"))
-
 (defun codex-ide-renderer-table--box-border
     (widths left intersection right &optional horizontal)
   "Return a box border for WIDTHS.
@@ -476,7 +446,8 @@ WIDTHS is modified."
     pos))
 
 (defun codex-ide-renderer-table--line-break (text width)
-  "Return a word-break index for TEXT within WIDTH columns."
+  "Return a word-break index for TEXT within WIDTH columns.
+TEXT is not broken when it all fits."
   (let ((pos 0)
         (display-width 0)
         (last-space nil)
@@ -490,6 +461,11 @@ WIDTHS is modified."
             (setq last-space (1- pos))
           (setq last-fit pos))))
     (cond
+     ;; All of TEXT fits, or a word ends right at WIDTH.
+     ((or (= pos (length text))
+          (and (> pos 0)
+               (codex-ide-renderer-table--whitespace-char-p (aref text pos))))
+      pos)
      ((and last-space (> last-space 0))
       last-space)
      ((> last-fit 0)
@@ -628,78 +604,42 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                  widths
                  (codex-ide-renderer-table--effective-max-width
                   indent)))
-               (box-table-p
-                (or (seq-some
-                     (lambda (row)
-                       (seq-some (lambda (cell)
-                                   (string-match-p "\n" cell))
-                                 row))
-                     rendered-rows)
-                    (not (equal constrained-widths widths))))
 	       (unicode-box-p
                 (codex-ide-renderer-table--unicode-box-safe-p))
 	       (horizontal (if unicode-box-p ?─ ?-))
 	       (vertical (if unicode-box-p ?│ ?|))
+               (border
+                (lambda (left middle right)
+                  (codex-ide-renderer-table--box-border
+                   constrained-widths
+                   (if unicode-box-p left "+")
+                   (if unicode-box-p middle "+")
+                   (if unicode-box-p right "+")
+                   horizontal)))
+               (row-text
+                (lambda (row)
+                  (codex-ide-renderer-table--format-box-row
+                   row constrained-widths normalized-alignments vertical)))
+               ;; Every table is the same box.  Lines between body rows
+               ;; are drawn only when a row takes several lines, where
+               ;; they tell rows apart.
+               (header (funcall row-text (car rendered-rows)))
+               (body (mapcar row-text (cdr rendered-rows)))
+               (row-lines-p
+                (seq-some (lambda (text)
+                            (> (cl-count ?\n text) 1))
+                          (cons header body)))
 	       (table-text
-                (if box-table-p
-                    (concat
-                     (codex-ide-renderer-table--box-border
-                      constrained-widths
-                      (if unicode-box-p "┌" "+")
-                      (if unicode-box-p "┬" "+")
-                      (if unicode-box-p "┐" "+")
-                      horizontal)
-                     (codex-ide-renderer-table--format-box-row
-                      (car rendered-rows)
-                      constrained-widths
-                      normalized-alignments
-                      vertical)
-                     (codex-ide-renderer-table--box-border
-                      constrained-widths
-                      (if unicode-box-p "├" "+")
-                      (if unicode-box-p "┼" "+")
-                      (if unicode-box-p "┤" "+")
-                      horizontal)
-                     (mapconcat
-                      #'identity
-                      (cl-loop for row in (cdr rendered-rows)
-                               for last = (eq row (car (last rendered-rows)))
-                               collect
-                               (concat
-                                (codex-ide-renderer-table--format-box-row
-                                 row
-                                 constrained-widths
-                                 normalized-alignments
-                                 vertical)
-                                (codex-ide-renderer-table--box-border
-                                 constrained-widths
-                                 (if unicode-box-p
-                                     (if last "└" "├")
-                                   "+")
-                                 (if unicode-box-p
-                                     (if last "┴" "┼")
-                                   "+")
-                                 (if unicode-box-p
-                                     (if last "┘" "┤")
-                                   "+")
-                                 horizontal)))
-                      ""))
-                  (concat
-                   (codex-ide-renderer-table--format-row
-                    (car rendered-rows)
-                    widths
-                    normalized-alignments)
-                   (codex-ide-renderer-table--separator-string
-                    widths
-                    normalized-alignments)
-                   (mapconcat
-                    (lambda (row)
-                      (codex-ide-renderer-table--format-row
-                       row
-                       widths
-                       normalized-alignments))
-                    (cdr rendered-rows)
-                    ""))))
+                (concat
+                 (funcall border "┌" "┬" "┐")
+                 header
+                 (funcall border "├" "┼" "┤")
+                 (mapconcat #'identity
+                            body
+                            (if row-lines-p
+                                (funcall border "├" "┼" "┤")
+                              ""))
+                 (funcall border "└" "┴" "┘")))
                (table-text (codex-ide-renderer-table--prefix-lines table-text indent)))
           (add-face-text-property
            0 (length table-text) 'fixed-pitch 'append table-text)

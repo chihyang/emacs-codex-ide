@@ -192,6 +192,12 @@ uses `codex-ide-test-with-fake-processes'."
       (insert contents))
     path))
 
+(defun codex-ide-test-table-row-regexp (row)
+  "Return a regexp matching rendered table ROW, written with ASCII bars.
+Tables are drawn with `│' or `|' depending on the language environment,
+so each `|' in ROW matches either."
+  (replace-regexp-in-string "|" "[|│]" (regexp-quote row) t t))
+
 (provide 'codex-ide-test-fixtures)
 
 ;;; codex-ide-test-fixtures.el ends here

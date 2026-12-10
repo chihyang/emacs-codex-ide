@@ -244,6 +244,7 @@ an Emacs session, so whether these appear depends on earlier tests.")
 
 (defmacro codex-ide-golden--with-sandbox (&rest body)
   "Run BODY with a fixed clock and time zone, immediate timers, and stubs.
+Tables are drawn in ASCII whatever the language environment.
 Bind `messages' to the list of echo-area messages, newest first."
   (declare (indent 0) (debug t))
   `(let ((messages nil)
@@ -256,6 +257,10 @@ Bind `messages' to the list of echo-area messages, newest first."
                  (lambda (&optional time)
                    (funcall orig-float-time (or time now))))
                 ((symbol-function 'current-time) (lambda () now))
+                ;; Whether tables are drawn with box characters depends on
+                ;; the language environment; snapshots are drawn in ASCII.
+                ((symbol-function 'codex-ide-renderer-table--unicode-box-safe-p)
+                 #'ignore)
                 ((symbol-function 'time-since)
                  (lambda (time) (time-subtract now time)))
                 ((symbol-function 'format-time-string)
