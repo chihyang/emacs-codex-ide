@@ -185,13 +185,56 @@
           (delete-other-windows)
           (set-window-buffer (selected-window) buffer)
           (let ((codex-ide-renderer-table-window-margin 4))
-            (cl-letf (((symbol-function 'window-body-width)
-                       (lambda (_window &optional _pixelwise) 80)))
+            (cl-letf (((symbol-function 'window-max-chars-per-line)
+                       (lambda (&rest _) 80))
+                      ((symbol-function 'window-font-width)
+                       (lambda (&rest _) 10)))
               (should (equal
                        (codex-ide-renderer-table-max-width-for-buffer
                         buffer)
                        76)))))
       (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-window-width-counts-table-font-columns ()
+  ;; A table font wider than the default one fits fewer columns.
+  (let ((buffer (get-buffer-create " *codex-ide-renderer-table-font*")))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (set-window-buffer (selected-window) buffer)
+          (let ((codex-ide-renderer-table-window-margin 0))
+            (cl-letf (((symbol-function 'window-max-chars-per-line)
+                       (lambda (&rest _) 119))
+                      ((symbol-function 'window-font-width)
+                       (lambda (_window &optional face)
+                         (if (eq face 'fixed-pitch) 17 15))))
+              (should (equal
+                       (codex-ide-renderer-table-max-width-for-buffer
+                        buffer)
+                       105)))))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-shrinks-below-minimum-to-fit ()
+  (let ((codex-ide-renderer-table-max-cell-width nil)
+        (codex-ide-renderer-table-min-cell-width 8))
+    (let ((widths (codex-ide-renderer-table--constrain-widths
+                   (make-list 6 20) 50)))
+      (should (<= (codex-ide-renderer-table--display-width widths) 50))
+      (should (cl-every (lambda (width) (>= width 2)) widths)))))
+
+(ert-deftest codex-ide-renderer-table-wrapped-lines-fit-max-width ()
+  (with-temp-buffer
+    (let ((codex-ide-renderer-table-max-width nil)
+          (codex-ide-renderer-table-max-cell-width nil)
+          (codex-ide-renderer-table-min-cell-width 8)
+          (codex-ide-renderer-table-max-width-override 40))
+      (insert "| A | B | C | D | E |\n")
+      (insert "| --- | --- | --- | --- | --- |\n")
+      (insert "| alpha beta gamma | delta epsilon | zeta eta theta "
+              "| iota kappa | lambda mu nu xi |\n")
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (dolist (line (split-string (buffer-string) "\n" t))
+        (should (<= (string-width line) 40))))))
 
 (ert-deftest codex-ide-renderer-table-layout-window-uses-smallest-unselected-window ()
   (let ((buffer (get-buffer-create " *codex-ide-renderer-table-smallest*"))

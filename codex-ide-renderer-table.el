@@ -92,11 +92,24 @@ window size change."
              (lambda (left right)
                (< (window-body-width left) (window-body-width right)))))))))
 
+(defun codex-ide-renderer-table--column-scale (window)
+  "Return the width of a table column in WINDOW, in default columns.
+Tables are drawn in the `fixed-pitch' face, whose font can be wider or
+narrower than the default one."
+  (let ((default-width (window-font-width window))
+        (table-width (window-font-width window 'fixed-pitch)))
+    (if (and (> default-width 0) (> table-width 0))
+        (/ (float table-width) default-width)
+      1.0)))
+
 (defun codex-ide-renderer-table-max-width-for-buffer (buffer)
-  "Return the effective markdown table max width for BUFFER."
+  "Return the effective markdown table max width for BUFFER.
+The width counts table columns that fit in the text area of BUFFER's
+layout window, after line numbers and the margin."
   (when-let* ((window (codex-ide-renderer-table-layout-window buffer)))
     (max 1
-         (- (window-body-width window)
+         (- (floor (window-max-chars-per-line window)
+                   (codex-ide-renderer-table--column-scale window))
             (max 0 codex-ide-renderer-table-window-margin)))))
 
 (defun codex-ide-renderer-table--capture-window-positions (buffer)
@@ -391,25 +404,36 @@ HORIZONTAL defaults to the Unicode box-drawing horizontal character."
      1))
 
 (defun codex-ide-renderer-table--shrink-widths (widths max-width)
-  "Return WIDTHS reduced to fit MAX-WIDTH where possible."
-  (let* ((minimum (max 1 codex-ide-renderer-table-min-cell-width))
-         (widths (copy-sequence widths)))
-    (while (and (> (codex-ide-renderer-table--display-width widths)
-                   max-width)
-                (seq-some (lambda (width) (> width minimum)) widths))
-      (let ((widest-index nil)
-            (widest-width 0)
-            (index 0))
-        (dolist (width widths)
-          (when (and (> width minimum)
-                     (> width widest-width))
-            (setq widest-index index
-                  widest-width width))
-          (setq index (1+ index)))
-        (when widest-index
-          (setf (nth widest-index widths)
-                (1- (nth widest-index widths))))))
+  "Return WIDTHS reduced to fit MAX-WIDTH where possible.
+Columns shrink, widest first, to `codex-ide-renderer-table-min-cell-width';
+when the table is still too wide, they shrink below it, down to two
+columns each, which still fits one wide character."
+  (let ((widths (copy-sequence widths)))
+    (dolist (minimum (list (max 2 codex-ide-renderer-table-min-cell-width) 2))
+      (setq widths
+            (codex-ide-renderer-table--shrink-widths-to
+             widths max-width minimum)))
     widths))
+
+(defun codex-ide-renderer-table--shrink-widths-to (widths max-width minimum)
+  "Return WIDTHS reduced to fit MAX-WIDTH, no column below MINIMUM.
+WIDTHS is modified."
+  (while (and (> (codex-ide-renderer-table--display-width widths)
+                 max-width)
+              (seq-some (lambda (width) (> width minimum)) widths))
+    (let ((widest-index nil)
+          (widest-width 0)
+          (index 0))
+      (dolist (width widths)
+        (when (and (> width minimum)
+                   (> width widest-width))
+          (setq widest-index index
+                widest-width width))
+        (setq index (1+ index)))
+      (when widest-index
+        (setf (nth widest-index widths)
+              (1- (nth widest-index widths))))))
+  widths)
 
 (defun codex-ide-renderer-table--constrain-widths
     (widths &optional table-max)
