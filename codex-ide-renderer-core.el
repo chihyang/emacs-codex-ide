@@ -10,8 +10,8 @@
 ;; Undo and read-only handling for rendered regions, the link and action
 ;; button keymaps and button navigation, links (parsing markdown link
 ;; targets into file or web links, making them buttons, and following
-;; them, and `codex-ide-renderer-toggle-url-hiding', which shows or hides
-;; their targets), and small markdown text helpers shared by the table and
+;; them, and `codex-ide-renderer-toggle-url-hiding', which shows their
+;; targets in full or as one character), and small markdown text helpers shared by the table and
 ;; markdown passes.
 ;;
 ;; It depends on no other codex-ide file.
@@ -21,6 +21,7 @@
 (require 'browse-url)
 (require 'button)
 (require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 (require 'url-util)
 
@@ -57,117 +58,96 @@
     display
     face
     follow-link
+    codex-ide-link-target
     help-echo
-    invisible
     keymap
     mouse-face)
   "Properties that should not stick to text inserted after file links.")
 
 ;;; URL hiding
 
-(defconst codex-ide-renderer-url-invisibility 'codex-ide-renderer-url
-  "The `invisible' value of a rendered link's markup and target.
-A link keeps its markdown source, `[label](target)'; everything but the
-label carries this value, so `codex-ide-renderer-hide-urls' shows or
-hides it through the buffer's invisibility spec.")
-
 (defcustom codex-ide-renderer-hide-urls t
-  "Whether links in rendered replies show only their labels.
+  "Whether links in rendered replies show their targets as one character.
 A link keeps its markdown source, `[label](target)', in the buffer.
-When non-nil, only the label shows, and following it opens the target;
-when nil, the whole source shows, and the target is a link too.
-Copying always copies the source.  `codex-ide-renderer-toggle-url-hiding'
-changes it in one buffer, like `markdown-toggle-url-hiding'."
+When non-nil, the target shows as `codex-ide-renderer-url-character',
+as with `markdown-hide-urls', so a link reads `[label](∞)'; when nil,
+the whole target shows.  Either way, following the link opens its
+target and copying it gives its source.
+`codex-ide-renderer-toggle-url-hiding' changes this in one buffer, like
+`markdown-toggle-url-hiding'."
   :type 'boolean
   :group 'codex-ide)
 
+(defcustom codex-ide-renderer-url-character "∞"
+  "The text a hidden link target shows as, if the frame can display it.
+Otherwise hidden targets show as \"...\"."
+  :type 'string
+  :group 'codex-ide)
+
 (defun codex-ide-renderer-toggle-url-hiding (&optional arg)
-  "Toggle whether links in this buffer hide their targets.
-With a prefix ARG, hide them when ARG is positive, else show them.  Sets
-`codex-ide-renderer-hide-urls' for this buffer only."
+  "Toggle whether links in this buffer show their targets in full.
+With a prefix ARG, hide targets when ARG is positive, else show them.
+Sets `codex-ide-renderer-hide-urls' for this buffer only."
   (interactive (list (or current-prefix-arg 'toggle)))
   (setq-local codex-ide-renderer-hide-urls
               (if (eq arg 'toggle)
                   (not codex-ide-renderer-hide-urls)
                 (> (prefix-numeric-value arg) 0)))
-  (codex-ide-renderer--apply-url-hiding)
+  ;; Hidden targets are a conditional display spec, so redisplay is all
+  ;; it takes.
   (force-window-update (current-buffer))
   (when (called-interactively-p 'interactive)
     (message "Link targets %s"
              (if codex-ide-renderer-hide-urls "hidden" "shown"))))
 
-(defun codex-ide-renderer--apply-url-hiding ()
-  "Make the invisibility spec match `codex-ide-renderer-hide-urls'."
-  (if codex-ide-renderer-hide-urls
-      (unless (or (eq buffer-invisibility-spec t)
-                  (memq codex-ide-renderer-url-invisibility
-                        buffer-invisibility-spec))
-        (add-to-invisibility-spec codex-ide-renderer-url-invisibility))
-    (remove-from-invisibility-spec codex-ide-renderer-url-invisibility)))
+(defun codex-ide-renderer--hidden-url-display ()
+  "Return the display spec that shows a target as one character when hidden."
+  (let ((character codex-ide-renderer-url-character))
+    `(when codex-ide-renderer-hide-urls
+       . ,(if (and (stringp character)
+                   (not (string-empty-p character))
+                   (seq-every-p #'char-displayable-p character))
+              character
+            "..."))))
 
-(defun codex-ide-renderer--map-invisible (start end function)
-  "Replace each `invisible' value from START to END by FUNCTION's result."
-  (let ((pos start))
-    (while (< pos end)
-      (let* ((next (next-single-property-change pos 'invisible nil end))
-             (value (get-text-property pos 'invisible))
-             (updated (funcall function value)))
-        (unless (equal value updated)
-          (put-text-property pos next 'invisible updated))
-        (setq pos next)))))
-
-(defun codex-ide-renderer--hide-as-url (start end)
-  "Make the text from START to END hidden by URL hiding.
-Keep any other reason it is invisible."
-  (codex-ide-renderer--map-invisible
-   start end
-   (lambda (value)
-     (cond
-      ((null value) codex-ide-renderer-url-invisibility)
-      ((eq value codex-ide-renderer-url-invisibility) value)
-      ((and (listp value) (memq codex-ide-renderer-url-invisibility value))
-       value)
-      ((listp value) (cons codex-ide-renderer-url-invisibility value))
-      (t (list codex-ide-renderer-url-invisibility value))))))
-
-(defun codex-ide-renderer--unhide-url (start end)
-  "Undo `codex-ide-renderer--hide-as-url' from START to END."
-  (codex-ide-renderer--map-invisible
-   start end
-   (lambda (value)
-     (cond
-      ((eq value codex-ide-renderer-url-invisibility) nil)
-      ((and (listp value) (memq codex-ide-renderer-url-invisibility value))
-       (let ((rest (remq codex-ide-renderer-url-invisibility value)))
-         (if (cdr rest) rest (car rest))))
-      (t value)))))
+(defun codex-ide-renderer-link-source-string (string)
+  "Remove hidden-target displays from STRING, and return STRING.
+Fit for `filter-buffer-substring-function', so a copied link pastes as
+its source anywhere, never as `[label](∞)'."
+  (let ((pos 0)
+        (length (length string)))
+    (while (< pos length)
+      (let ((next (next-single-property-change
+                   pos 'codex-ide-link-target string length)))
+        (when (get-text-property pos 'codex-ide-link-target string)
+          (remove-text-properties pos next '(display nil) string))
+        (setq pos next)))
+    string))
 
 (defun codex-ide-renderer-render-link-source (start end label target)
   "Render the markdown link from START to END, keeping its source.
-LABEL and TARGET are cons cells of their start and end.  The label
-shows as the link; the brackets, parentheses, any backticks around the
-label, and the target are hidden while `codex-ide-renderer-hide-urls'.
+LABEL and TARGET are cons cells of their start and end.  The whole link
+follows the target; its brackets and parentheses are dimmed, and while
+`codex-ide-renderer-hide-urls' the target shows as one character.
 Return non-nil when the target is followable, otherwise change nothing."
   (let* ((target-text (buffer-substring-no-properties (car target) (cdr target)))
          (link (codex-ide-renderer-link-properties target-text)))
     (when link
-      (let* ((code (string-match-p
-                    "\\``[^`\n]+`\\'"
-                    (buffer-substring-no-properties (car label) (cdr label))))
-             (label-start (if code (1+ (car label)) (car label)))
-             (label-end (if code (1- (cdr label)) (cdr label))))
-        (codex-ide-renderer-make-link-button
-         start end target-text link
-         'codex-ide-markdown t
-         'rear-nonsticky codex-ide-renderer--file-link-nonsticky-properties)
-        (dolist (markup (list (cons start label-start)
-                              (cons label-end (car target))
-                              (cons (cdr target) end)))
-          (put-text-property (car markup) (cdr markup) 'face 'shadow))
-        (codex-ide-renderer--hide-as-url start label-start)
-        (codex-ide-renderer--hide-as-url label-end end)
-        (codex-ide-renderer--apply-url-hiding)
-        t))))
+      (codex-ide-renderer-make-link-button
+       start end target-text link
+       'codex-ide-markdown t
+       'rear-nonsticky codex-ide-renderer--file-link-nonsticky-properties)
+      (dolist (markup (list (cons start (car label))
+                            (cons (cdr label) (car target))
+                            (cons (cdr target) end)))
+        (put-text-property (car markup) (cdr markup) 'face 'shadow))
+      (add-text-properties
+       (car target) (cdr target)
+       (list 'display (codex-ide-renderer--hidden-url-display)
+             'codex-ide-link-target t))
+      (add-function :filter-return (local 'filter-buffer-substring-function)
+                    #'codex-ide-renderer-link-source-string)
+      t)))
 
 (define-key codex-ide-renderer-link-keymap
             (kbd "M-<return>")

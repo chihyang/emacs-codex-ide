@@ -515,24 +515,41 @@ BODY may refer to the lexical variable `session'."
     (should (= 1 (length (overlays-in (point-min) (point-max)))))
     (should (equal (buffer-string) "See $x$ here.\n"))))
 
-(defun codex-ide-renderer-markdown-test--visible ()
-  "Return the current buffer's text without its invisible characters."
-  (let ((chars nil))
-    (dotimes (index (buffer-size))
-      (let ((pos (+ (point-min) index)))
-        (unless (invisible-p pos)
-          (push (char-after pos) chars))))
-    (apply #'string (nreverse chars))))
+(defun codex-ide-renderer-markdown-test--shown ()
+  "Return the current buffer's text as displayed.
+A conditional display spec, as hidden link targets use, replaces its
+text when its condition holds."
+  (let ((pos (point-min))
+        (parts nil))
+    (while (< pos (point-max))
+      (let ((next (next-single-property-change pos 'display nil (point-max)))
+            (display (get-text-property pos 'display)))
+        (push (if (and (eq (car-safe display) 'when)
+                       (eval (cadr display) t))
+                  (cddr display)
+                (buffer-substring-no-properties pos next))
+              parts)
+        (setq pos next)))
+    (apply #'concat (nreverse parts))))
+
+(defun codex-ide-renderer-markdown-test--hidden (text)
+  "Return TEXT with each infinity sign as hidden targets show here.
+A terminal that cannot display it gets a fallback instead."
+  (string-replace "∞" (cddr (codex-ide-renderer--hidden-url-display)) text))
+
+(defun codex-ide-renderer-markdown-test--copy (from to)
+  "Copy the current buffer's text FROM to TO as a kill would."
+  (filter-buffer-substring from to))
 
 (ert-deftest codex-ide-renderer-markdown-renders-web-links-as-buttons ()
   (with-temp-buffer
     (insert "See [the docs](https://example.com/docs) and [notes](README.md).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    ;; The source stays; only the label shows.
+    ;; The source stays; the target shows as one character.
     (should (equal (buffer-string)
                    "See [the docs](https://example.com/docs) and [notes](README.md).\n"))
-    (should (equal (codex-ide-renderer-markdown-test--visible)
-                   "See the docs and [notes](README.md).\n"))
+    (should (equal (codex-ide-renderer-markdown-test--shown)
+                   (codex-ide-renderer-markdown-test--hidden "See [the docs](∞) and [notes](README.md).\n")))
     (goto-char (point-min))
     (search-forward "the docs")
     (let ((button (button-at (match-beginning 0))))
@@ -541,16 +558,16 @@ BODY may refer to the lexical variable `session'."
                      "https://example.com/docs")))
     ;; Re-rendering leaves the link as it was.
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--visible)
-                   "See the docs and [notes](README.md).\n"))))
+    (should (equal (codex-ide-renderer-markdown-test--shown)
+                   (codex-ide-renderer-markdown-test--hidden "See [the docs](∞) and [notes](README.md).\n")))))
 
 (ert-deftest codex-ide-renderer-markdown-link-targets-keep-balanced-parens ()
   (with-temp-buffer
     (insert "See [Lisp](https://en.wikipedia.org/wiki/Lisp_(language)) "
             "(or [docs](https://example.com)).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--visible)
-                   "See Lisp (or docs).\n"))
+    (should (equal (codex-ide-renderer-markdown-test--shown)
+                   (codex-ide-renderer-markdown-test--hidden "See [Lisp](∞) (or [docs](∞)).\n")))
     (goto-char (point-min))
     (search-forward "Lisp")
     (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
@@ -563,12 +580,11 @@ BODY may refer to the lexical variable `session'."
   (with-temp-buffer
     (insert "Read [`guide.el`](https://example.com/a_b_c) now.\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--visible)
-                   "Read guide.el now.\n"))
+    (should (equal (codex-ide-renderer-markdown-test--shown)
+                   (codex-ide-renderer-markdown-test--hidden "Read [`guide.el`](∞) now.\n")))
     (codex-ide-renderer-toggle-url-hiding 'toggle)
-    ;; The whole source shows, untouched by emphasis, and the target is
-    ;; a link too.
-    (should (equal (codex-ide-renderer-markdown-test--visible)
+    ;; The whole target shows, untouched by emphasis, and follows too.
+    (should (equal (codex-ide-renderer-markdown-test--shown)
                    "Read [`guide.el`](https://example.com/a_b_c) now.\n"))
     (goto-char (point-min))
     (search-forward "example.com")
@@ -576,25 +592,36 @@ BODY may refer to the lexical variable `session'."
                    "https://example.com/a_b_c"))
     ;; From Lisp, a positive argument hides, as in markdown-mode.
     (codex-ide-renderer-toggle-url-hiding 1)
-    (should (equal (codex-ide-renderer-markdown-test--visible)
-                   "Read guide.el now.\n"))))
+    (should (equal (codex-ide-renderer-markdown-test--shown)
+                   (codex-ide-renderer-markdown-test--hidden "Read [`guide.el`](∞) now.\n")))))
 
 (ert-deftest codex-ide-renderer-markdown-links-copy-as-source ()
   (with-temp-buffer
-    (insert "See [docs](https://example.com) and [the file](/tmp/foo.el#L3).\n")
+    (insert "See [codex-ide-session.el](/tmp/codex-ide-session.el) and "
+            "[issue](https://example.com/issues/1).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (substring-no-properties
-                    (filter-buffer-substring (point-min) (point-max)))
-                   "See [docs](https://example.com) and [the file](/tmp/foo.el#L3).\n"))))
+    ;; Hidden targets copy in full, and the copy does not keep showing
+    ;; them as one character.
+    (dolist (hide '(1 -1))
+      (codex-ide-renderer-toggle-url-hiding hide)
+      (let ((copy (codex-ide-renderer-markdown-test--copy (point-min) (point-max))))
+        (should (equal (substring-no-properties copy)
+                       (concat "See [codex-ide-session.el](/tmp/codex-ide-session.el)"
+                               " and [issue](https://example.com/issues/1).\n")))
+        (should-not (text-property-not-all 0 (length copy) 'display nil copy))))))
+
+(ert-deftest codex-ide-renderer-markdown-hidden-target-falls-back ()
+  (cl-letf (((symbol-function 'char-displayable-p) #'ignore))
+    (should (equal (cddr (codex-ide-renderer--hidden-url-display)) "..."))))
 
 (ert-deftest codex-ide-renderer-markdown-clearing-unhides-links ()
   (with-temp-buffer
     (insert "See [docs](https://example.com).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
     (codex-ide-renderer-markdown--clear-properties (point-min) (point-max))
-    (should-not (text-property-not-all (point-min) (point-max) 'invisible nil))
+    (should-not (text-property-not-all (point-min) (point-max) 'display nil))
     (should-not (button-at (+ (point-min) 5)))
-    (should (equal (codex-ide-renderer-markdown-test--visible)
+    (should (equal (codex-ide-renderer-markdown-test--shown)
                    "See [docs](https://example.com).\n"))))
 
 (ert-deftest codex-ide-renderer-markdown-incomplete-link-inside-parens ()

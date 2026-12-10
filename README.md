@@ -151,13 +151,14 @@ Key bindings:
 - `M-p` and `M-n` cycle prompt history while point is in the active prompt.
 - `TAB` and `S-TAB` move between clickable buttons and file links.
 
-Links in replies, to files or web pages, show as their labels and open
-with `RET` or a click.  Their markdown source stays in the buffer, so
-copying a link copies `[label](target)`.  `M-x
-codex-ide-renderer-toggle-url-hiding` shows or hides their targets in
-the current buffer, like `markdown-toggle-url-hiding`; set
-`codex-ide-renderer-hide-urls` to nil to show them everywhere.  Links inside tables
-show their labels only.
+Links in replies, to files or web pages, open with `RET` or a click.  As
+with `markdown-hide-urls`, a link shows its target as one character,
+`[label](∞)`, while its markdown source stays in the buffer, so copying
+a link copies `[label](target)`.  `M-x codex-ide-renderer-toggle-url-hiding`
+shows or hides targets in the current buffer, like
+`markdown-toggle-url-hiding`; set `codex-ide-renderer-hide-urls` to nil
+to show them everywhere, and `codex-ide-renderer-url-character` to change
+the character.  Links inside tables show their labels only.
 
 #### Mentioning buffers and files: `@`
 

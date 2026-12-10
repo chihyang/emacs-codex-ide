@@ -134,7 +134,6 @@ immediately."
             (codex-ide-renderer-math-clear pos next)
             (goto-char next))
            ((get-text-property pos 'codex-ide-markdown)
-            (codex-ide-renderer--unhide-url pos next)
             (remove-text-properties
              pos next
              '(font-lock-face nil
@@ -151,6 +150,7 @@ immediately."
 			      codex-ide-line nil
 			      codex-ide-column nil
 			      codex-ide-url nil
+			      codex-ide-link-target nil
 			      codex-ide-table-link nil
 			      codex-ide-markdown-link-original nil
 			      codex-ide-markdown-table-original nil
