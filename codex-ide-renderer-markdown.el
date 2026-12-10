@@ -134,6 +134,7 @@ immediately."
             (codex-ide-renderer-math-clear pos next)
             (goto-char next))
            ((get-text-property pos 'codex-ide-markdown)
+            (codex-ide-renderer--unhide-url pos next)
             (remove-text-properties
              pos next
              '(font-lock-face nil
@@ -566,23 +567,10 @@ intentionally ignored."
                t)
          (unless (or (get-text-property (match-beginning 1) 'codex-ide-markdown)
                      (get-text-property (1- (match-end 1)) 'codex-ide-markdown))
-           (let* ((match-start (match-beginning 1))
-                  (match-end (match-end 1))
-                  (original (match-string-no-properties 1))
-                  (label (match-string-no-properties 2))
-                  (display-label (codex-ide-renderer--normalize-markdown-link-label label))
-                  (target (match-string-no-properties 3))
-                  (link (codex-ide-renderer-link-properties target)))
-             (when link
-               (delete-region match-start match-end)
-               (goto-char match-start)
-               (insert display-label)
-               (codex-ide-renderer-make-link-button
-                match-start (point) target link
-                'codex-ide-markdown t
-                'codex-ide-markdown-link-original original
-                'rear-nonsticky
-                codex-ide-renderer--file-link-nonsticky-properties)))))
+           (codex-ide-renderer-render-link-source
+            (match-beginning 1) (match-end 1)
+            (cons (match-beginning 2) (match-end 2))
+            (cons (match-beginning 3) (match-end 3)))))
        (goto-char start)
        (while (re-search-forward
                codex-ide-renderer-markdown--inline-code-pattern

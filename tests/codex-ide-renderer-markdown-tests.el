@@ -515,11 +515,23 @@ BODY may refer to the lexical variable `session'."
     (should (= 1 (length (overlays-in (point-min) (point-max)))))
     (should (equal (buffer-string) "See $x$ here.\n"))))
 
+(defun codex-ide-renderer-markdown-test--visible ()
+  "Return the current buffer's text without its invisible characters."
+  (let ((chars nil))
+    (dotimes (index (buffer-size))
+      (let ((pos (+ (point-min) index)))
+        (unless (invisible-p pos)
+          (push (char-after pos) chars))))
+    (apply #'string (nreverse chars))))
+
 (ert-deftest codex-ide-renderer-markdown-renders-web-links-as-buttons ()
   (with-temp-buffer
     (insert "See [the docs](https://example.com/docs) and [notes](README.md).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    ;; The source stays; only the label shows.
     (should (equal (buffer-string)
+                   "See [the docs](https://example.com/docs) and [notes](README.md).\n"))
+    (should (equal (codex-ide-renderer-markdown-test--visible)
                    "See the docs and [notes](README.md).\n"))
     (goto-char (point-min))
     (search-forward "the docs")
@@ -527,9 +539,9 @@ BODY may refer to the lexical variable `session'."
       (should button)
       (should (equal (button-get button 'codex-ide-url)
                      "https://example.com/docs")))
-    ;; Re-rendering puts the source back first, so the link survives.
+    ;; Re-rendering leaves the link as it was.
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (buffer-string)
+    (should (equal (codex-ide-renderer-markdown-test--visible)
                    "See the docs and [notes](README.md).\n"))))
 
 (ert-deftest codex-ide-renderer-markdown-link-targets-keep-balanced-parens ()
@@ -537,7 +549,8 @@ BODY may refer to the lexical variable `session'."
     (insert "See [Lisp](https://en.wikipedia.org/wiki/Lisp_(language)) "
             "(or [docs](https://example.com)).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (buffer-string) "See Lisp (or docs).\n"))
+    (should (equal (codex-ide-renderer-markdown-test--visible)
+                   "See Lisp (or docs).\n"))
     (goto-char (point-min))
     (search-forward "Lisp")
     (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
@@ -545,6 +558,44 @@ BODY may refer to the lexical variable `session'."
     (search-forward "docs")
     (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
                    "https://example.com"))))
+
+(ert-deftest codex-ide-renderer-markdown-toggle-url-hiding-shows-targets ()
+  (with-temp-buffer
+    (insert "Read [`guide.el`](https://example.com/a_b_c) now.\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (should (equal (codex-ide-renderer-markdown-test--visible)
+                   "Read guide.el now.\n"))
+    (codex-ide-renderer-toggle-url-hiding 'toggle)
+    ;; The whole source shows, untouched by emphasis, and the target is
+    ;; a link too.
+    (should (equal (codex-ide-renderer-markdown-test--visible)
+                   "Read [`guide.el`](https://example.com/a_b_c) now.\n"))
+    (goto-char (point-min))
+    (search-forward "example.com")
+    (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
+                   "https://example.com/a_b_c"))
+    ;; From Lisp, a positive argument hides, as in markdown-mode.
+    (codex-ide-renderer-toggle-url-hiding 1)
+    (should (equal (codex-ide-renderer-markdown-test--visible)
+                   "Read guide.el now.\n"))))
+
+(ert-deftest codex-ide-renderer-markdown-links-copy-as-source ()
+  (with-temp-buffer
+    (insert "See [docs](https://example.com) and [the file](/tmp/foo.el#L3).\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (should (equal (substring-no-properties
+                    (filter-buffer-substring (point-min) (point-max)))
+                   "See [docs](https://example.com) and [the file](/tmp/foo.el#L3).\n"))))
+
+(ert-deftest codex-ide-renderer-markdown-clearing-unhides-links ()
+  (with-temp-buffer
+    (insert "See [docs](https://example.com).\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (codex-ide-renderer-markdown--clear-properties (point-min) (point-max))
+    (should-not (text-property-not-all (point-min) (point-max) 'invisible nil))
+    (should-not (button-at (+ (point-min) 5)))
+    (should (equal (codex-ide-renderer-markdown-test--visible)
+                   "See [docs](https://example.com).\n"))))
 
 (ert-deftest codex-ide-renderer-markdown-incomplete-link-inside-parens ()
   (should (= (codex-ide-renderer-markdown--incomplete-link-start
