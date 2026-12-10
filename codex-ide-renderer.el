@@ -23,6 +23,7 @@
 ;;   `codex-ide-renderer-code'      code block fontification
 ;;   `codex-ide-renderer-table'     markdown tables
 ;;   `codex-ide-renderer-math'      finding math formulas
+;;   `codex-ide-renderer-math-images'  drawing them, when LaTeX is available
 ;;   `codex-ide-renderer-markdown'  the markdown pipeline and streaming
 ;;
 ;; None of them depends on anything outside these modules.  In practice
@@ -51,6 +52,7 @@
 (require 'codex-ide-renderer-code)
 (require 'codex-ide-renderer-table)
 (require 'codex-ide-renderer-markdown)
+(require 'codex-ide-renderer-math-images)
 
 (defcustom codex-ide-renderer-command-output-fold-on-start t
   "When non-nil, command output blocks start folded while output streams."
@@ -320,7 +322,9 @@ theme switches or file reloads in a live Emacs session."
 (defun codex-ide-renderer--run-scheduled-theme-refresh ()
   "Run a deferred theme-sensitive face refresh."
   (setq codex-ide-renderer--theme-refresh-timer nil)
-  (codex-ide-renderer-refresh-theme-faces))
+  (codex-ide-renderer-refresh-theme-faces)
+  (when codex-ide-renderer-math-images-mode
+    (codex-ide-renderer-math-images-refresh)))
 
 (defun codex-ide-renderer-schedule-theme-refresh ()
   "Schedule a coalesced refresh of theme-sensitive renderer faces.
