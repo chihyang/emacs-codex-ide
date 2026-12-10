@@ -40,7 +40,9 @@
 ;; return these plists with the formula's :start and :end added.
 ;; `codex-ide-renderer-math-functions' runs for each formula as it is
 ;; marked, so a drawing step can plug in; `codex-ide-renderer-math-clear'
-;; undoes both the marks and the drawing.
+;; undoes both the marks and the drawing, and
+;; `codex-ide-renderer-math-source-string' strips the drawing from copied
+;; text, so drawn formulas copy as their LaTeX.
 ;;
 ;; This file depends on no other codex-ide file.
 
@@ -228,6 +230,26 @@ delimiter.  Streaming uses this to hold an unfinished formula back."
                (t
                 (goto-char (cdr close))))))))
       result)))
+
+(defun codex-ide-renderer-math-source-string (string)
+  "Turn the formulas in STRING into plain LaTeX, and return STRING.
+Remove their drawing and their marks, so wherever STRING is inserted
+its formulas show their source and are not drawn again.  Fit for
+`filter-buffer-substring-function', so copying drawn formulas yields
+their source."
+  (let ((pos 0)
+        (len (length string))
+        (drawing (apply #'append
+                        '(codex-ide-markdown-math nil codex-ide-markdown nil)
+                        (mapcar (lambda (property) (list property nil))
+                                codex-ide-renderer-math-drawing-properties))))
+    (while (< pos len)
+      (let ((next (next-single-property-change
+                   pos 'codex-ide-markdown-math string len)))
+        (when (get-text-property pos 'codex-ide-markdown-math string)
+          (remove-text-properties pos next drawing string))
+        (setq pos next)))
+    string))
 
 (defun codex-ide-renderer-math-clear (start end)
   "Remove the math marks and drawing between START and END.

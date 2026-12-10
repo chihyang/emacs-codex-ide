@@ -124,6 +124,17 @@
                                          'codex-ide-markdown-math nil))
       (should (equal (overlays-in (point-min) (point-max)) (list other))))))
 
+(ert-deftest codex-ide-renderer-math-source-string-turns-formulas-into-latex ()
+  (let ((string (concat (propertize "a " 'display "A")
+                        (propertize "$x$" 'codex-ide-markdown-math '(:latex "x")
+                                    'display "IMG" 'help-echo "$x$"))))
+    (setq string (codex-ide-renderer-math-source-string string))
+    (should (equal (substring-no-properties string) "a $x$"))
+    (should (equal (get-text-property 0 'display string) "A"))
+    (should-not (get-text-property 2 'display string))
+    (should-not (get-text-property 2 'help-echo string))
+    (should-not (get-text-property 2 'codex-ide-markdown-math string))))
+
 (provide 'codex-ide-renderer-math-tests)
 
 ;;; codex-ide-renderer-math-tests.el ends here
