@@ -17,7 +17,10 @@
 ;; the mode off shows every formula's LaTeX again.  Drawn formulas follow
 ;; theme changes (through the renderer's theme refresh), font changes,
 ;; text scaling, and frames created later.  A formula LaTeX rejects keeps
-;; its source, and hovering over it shows why.
+;; its source, and hovering over it shows why.  When a reply has math that
+;; a graphical frame could show, a message says once per session what to
+;; install, or, with everything installed but the mode off, how to turn
+;; it on (`codex-ide-renderer-math-images-hint').
 ;;
 ;; Drawing follows the math hook's contract: only `display' and
 ;; `help-echo' on a formula's text, which `codex-ide-renderer-math-clear'
@@ -32,9 +35,26 @@
 (require 'cl-lib)
 (require 'color)
 (require 'seq)
+(require 'subr-x)
 (require 'codex-ide-renderer-math)
 
 (declare-function latex-to-svg-backend "ext:latex-to-svg-backend")
+(defvar latex-to-svg-backend-version)
+
+(defconst codex-ide-renderer-math-images-backend-minimum "0.16.1"
+  "The oldest `latex-to-svg-backend' release drawing works with.
+Drawing needs `:x-height' (0.14.0) and a one-argument callback (0.15.0),
+but releases before 0.16.1 lack `latex-to-svg-backend-version', the
+backend's documented way to check what it has.  Releases without it are
+treated as missing.")
+
+(defun codex-ide-renderer-math-images--backend-p ()
+  "Return non-nil when a recent enough `latex-to-svg-backend' loads."
+  (and (require 'latex-to-svg-backend nil t)
+       (boundp 'latex-to-svg-backend-version)
+       (stringp latex-to-svg-backend-version)
+       (version<= codex-ide-renderer-math-images-backend-minimum
+                  latex-to-svg-backend-version)))
 
 (defvar codex-ide-renderer-math-images-mode)
 
@@ -44,6 +64,61 @@
   :group 'codex-ide)
 
 ;; Where and how formulas are drawn
+
+(defcustom codex-ide-renderer-math-images-hint t
+  "Whether to say once how to get formulas drawn, when they are not.
+When a reply contains math that is not drawn although a graphical frame
+could show it, a message names what to install (the
+`latex-to-svg-backend' package, `latex', or `dvisvgm') or, when all is
+installed, how to turn on `codex-ide-renderer-math-images-mode'.  It
+appears once per Emacs session; nil turns it off."
+  :type 'boolean
+  :group 'codex-ide)
+
+(defvar codex-ide-renderer-math-images--hinted nil
+  "Non-nil once the hint about missing tools has been shown.")
+
+(defun codex-ide-renderer-math-images--missing ()
+  "Return what must be installed to draw formulas, as strings.
+Nil when nothing is missing, or when the backend will name a missing
+program itself because it is installed."
+  (unless (codex-ide-renderer-math-images--backend-p)
+    (cons (if (require 'latex-to-svg-backend nil t)
+              (format "latex-to-svg-backend %s or newer (MELPA)"
+                      codex-ide-renderer-math-images-backend-minimum)
+            "the latex-to-svg-backend package (MELPA)")
+          (seq-remove #'executable-find '("latex" "dvisvgm")))))
+
+(defun codex-ide-renderer-math-images--hint-text (frame)
+  "Return the hint for formulas not drawn on FRAME, or nil for none.
+Name what to install; with everything installed and the mode off, say
+how to turn it on.  Nil when nothing would help, or when the mode is on
+and the backend will name a missing program itself."
+  (let ((missing (codex-ide-renderer-math-images--missing))
+        (off (not codex-ide-renderer-math-images-mode)))
+    (cond
+     (missing
+      (format "Codex replies contain math; to see it typeset, install %s%s"
+              (string-join missing ", ")
+              (if off
+                  ", then turn on `codex-ide-renderer-math-images-mode'"
+                "")))
+     ((and off (codex-ide-renderer-math-images-available-p frame))
+      "Codex replies contain math, which can be typeset by running LaTeX \
+on it; `M-x codex-ide-renderer-math-images-mode' turns that on"))))
+
+(defun codex-ide-renderer-math-images--maybe-hint (frame)
+  "Say once how to get formulas drawn, if FRAME could show them."
+  (when (and codex-ide-renderer-math-images-hint
+             (not codex-ide-renderer-math-images--hinted)
+             frame
+             (image-type-available-p 'svg)
+             (version<= "29.1" emacs-version))
+    (when-let* ((text (codex-ide-renderer-math-images--hint-text frame)))
+      (setq codex-ide-renderer-math-images--hinted t)
+      (message "%s.  See \"Math formulas\" in codex-ide's README; \
+`codex-ide-renderer-math-images-hint' silences this"
+               text))))
 
 (defun codex-ide-renderer-math-images--frame (&optional buffer)
   "Return the frame on which BUFFER's formulas are measured, or nil.
@@ -61,7 +136,7 @@ then any frame that can.  Nil means no frame can show images."
   "Return non-nil when formulas can be drawn as images on FRAME."
   (and frame
        (image-type-available-p 'svg)
-       (require 'latex-to-svg-backend nil t)
+       (codex-ide-renderer-math-images--backend-p)
        t))
 
 (defun codex-ide-renderer-math-images--color (frame)
@@ -166,6 +241,9 @@ even if an earlier drawing of it succeeded."
   "Draw formula INFO, from START to END, as an image.
 Runs from `codex-ide-renderer-math-functions'."
   (let ((frame (codex-ide-renderer-math-images--frame)))
+    (unless (and codex-ide-renderer-math-images-mode
+                 (codex-ide-renderer-math-images-available-p frame))
+      (codex-ide-renderer-math-images--maybe-hint frame))
     (when (and codex-ide-renderer-math-images-mode
                (codex-ide-renderer-math-images-available-p frame))
       (let* ((buffer (current-buffer))

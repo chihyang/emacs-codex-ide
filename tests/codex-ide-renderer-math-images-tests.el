@@ -12,6 +12,8 @@
 (require 'ert)
 (require 'codex-ide-test-fixtures)
 (require 'codex-ide)
+
+(defvar latex-to-svg-backend-version)
 (require 'codex-ide-renderer-math-images)
 
 (defvar codex-ide-renderer-math-images-test--requests nil
@@ -110,7 +112,8 @@
     (with-temp-buffer
       (insert "See $a$ here.\n")
       (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
-      (unwind-protect
+      (let ((was codex-ide-renderer-math-images-mode))
+       (unwind-protect
           (progn
             (codex-ide-renderer-math-images-mode -1)
             (should-not (cdr (car (codex-ide-renderer-math-images-test--displays))))
@@ -118,7 +121,7 @@
                                                'help-echo nil))
             (codex-ide-renderer-math-images-mode 1)
             (should (cdr (car (codex-ide-renderer-math-images-test--displays)))))
-        (codex-ide-renderer-math-images-mode 1)))))
+        (codex-ide-renderer-math-images-mode (if was 1 -1)))))))
 
 (ert-deftest codex-ide-renderer-math-images-rerender-redraws-once ()
   (codex-ide-renderer-math-images-test--with-backend
@@ -256,6 +259,94 @@
       (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
       (should (equal (substitute-command-keys (get-text-property 5 'help-echo))
                      "\\[f'(x) = \\{a\\}\\]")))))
+
+(cl-defmacro codex-ide-renderer-math-images-test--with-hint
+    ((&key frame missing (hint t) mode available) &rest body)
+  "Render math with the given state, then run BODY.
+FRAME is the frame found, MISSING what is not installed, HINT the hint
+option, MODE the mode, and AVAILABLE whether drawing is possible.  BODY
+may refer to `messages', those shown."
+  (declare (indent 1) (debug t))
+  `(let ((codex-ide-renderer-math-images-mode ,mode)
+         (codex-ide-renderer-math-images-hint ,hint)
+         (codex-ide-renderer-math-images--hinted nil)
+         (messages nil))
+     (cl-letf (((symbol-function 'codex-ide-renderer-math-images--frame)
+                (lambda (&rest _) ,frame))
+               ((symbol-function 'codex-ide-renderer-math-images-available-p)
+                (lambda (_frame) ,available))
+               ((symbol-function 'codex-ide-renderer-math-images--missing)
+                (lambda () ,missing))
+               ((symbol-function 'latex-to-svg-backend)
+                (lambda (&rest _) (error "Drew a formula")))
+               ((symbol-function 'image-type-available-p) (lambda (_type) t))
+               ((symbol-function 'message)
+                (lambda (format &rest args)
+                  (push (apply #'format format args) messages))))
+       (with-temp-buffer
+         (insert "See $a$ and $b$.\n")
+         (codex-ide-renderer-markdown-render-region (point-min) (point-max) t))
+       (unless (version<= "29.1" emacs-version)
+         (setq messages nil))
+       ,@body)))
+
+(ert-deftest codex-ide-renderer-math-images-hints-once-what-is-missing ()
+  (codex-ide-renderer-math-images-test--with-hint
+      (:frame 'gui-frame :mode t
+       :missing '("the latex-to-svg-backend package (MELPA)" "dvisvgm"))
+    (when (version<= "29.1" emacs-version)
+      (should (= 1 (length messages)))
+      (should (string-match-p
+               "install the latex-to-svg-backend package (MELPA), dvisvgm\\."
+               (car messages))))))
+
+(ert-deftest codex-ide-renderer-math-images-hint-says-to-turn-on-when-off ()
+  ;; Something missing: install it, then turn the mode on.
+  (codex-ide-renderer-math-images-test--with-hint
+      (:frame 'gui-frame :missing '("latex"))
+    (when (version<= "29.1" emacs-version)
+      (should (= 1 (length messages)))
+      (should (string-match-p
+               "install latex, then turn on `codex-ide-renderer-math-images-mode'"
+               (car messages)))))
+  ;; All installed: the hint asks for consent, and nothing is drawn.
+  (codex-ide-renderer-math-images-test--with-hint
+      (:frame 'gui-frame :available t)
+    (when (version<= "29.1" emacs-version)
+      (should (= 1 (length messages)))
+      (should (string-match-p "running LaTeX.*M-x codex-ide-renderer-math-images-mode"
+                              (car messages))))))
+
+(ert-deftest codex-ide-renderer-math-images-hint-stays-quiet-when-it-cannot-help ()
+  ;; No graphical frame.
+  (codex-ide-renderer-math-images-test--with-hint (:missing '("latex"))
+    (should-not messages))
+  ;; Mode on, package recent: the backend reports a missing program itself.
+  (codex-ide-renderer-math-images-test--with-hint (:frame 'gui-frame :mode t)
+    (should-not messages))
+  ;; Hint turned off, whether the mode is on or off.
+  (codex-ide-renderer-math-images-test--with-hint
+      (:frame 'gui-frame :missing '("latex") :hint nil)
+    (should-not messages))
+  (codex-ide-renderer-math-images-test--with-hint
+      (:frame 'gui-frame :available t :hint nil)
+    (should-not messages)))
+
+(ert-deftest codex-ide-renderer-math-images-requires-recent-backend ()
+  (cl-letf (((symbol-function 'require) (lambda (&rest _) t))
+            ((symbol-function 'image-type-available-p) (lambda (_type) t)))
+    ;; Releases before 0.16.1 have no version; nil stands for that.
+    (dolist (old '(nil "0.16.0"))
+      (let ((latex-to-svg-backend-version old))
+        (should-not (codex-ide-renderer-math-images-available-p 'gui-frame))
+        (should (string-match-p
+                 (regexp-quote (format "latex-to-svg-backend %s or newer"
+                                       codex-ide-renderer-math-images-backend-minimum))
+                 (car (codex-ide-renderer-math-images--missing))))))
+    (let ((latex-to-svg-backend-version
+           codex-ide-renderer-math-images-backend-minimum))
+      (should (codex-ide-renderer-math-images-available-p 'gui-frame))
+      (should-not (codex-ide-renderer-math-images--missing)))))
 
 (ert-deftest codex-ide-renderer-math-images-backend-accepts-our-keywords ()
   "Every keyword our request passes is one the installed backend declares.
