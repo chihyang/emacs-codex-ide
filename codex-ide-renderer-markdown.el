@@ -121,7 +121,8 @@ immediately."
 			  codex-ide-line nil
 			  codex-ide-column nil
 			  codex-ide-url nil
-			  codex-ide-table-link nil
+			  codex-ide-link-address nil
+			  codex-ide-link-source nil
 			  codex-ide-markdown-link-original nil
 			  codex-ide-markdown-table-original nil
 			  codex-ide-markdown-table-render-width nil
@@ -151,7 +152,8 @@ immediately."
 			      codex-ide-column nil
 			      codex-ide-url nil
 			      codex-ide-link-target nil
-			      codex-ide-table-link nil
+			      codex-ide-link-address nil
+			      codex-ide-link-source nil
 			      codex-ide-markdown-link-original nil
 			      codex-ide-markdown-table-original nil
 			      codex-ide-markdown-table-render-width nil
@@ -542,6 +544,28 @@ intentionally ignored."
           (delete-region span-start content-start)
           (goto-char (+ span-start content-length)))))))
 
+(defun codex-ide-renderer-markdown--copy-as-source (copy beg end delete)
+  "Copy BEG to END with COPY, giving the markdown it was rendered from.
+COPY is the previous `filter-buffer-substring-function', called with
+BEG, END and DELETE.  A table copied whole gives its markdown; anything
+else, a table's parts included, gives its text with links as their
+source (see `codex-ide-renderer-link-source-string')."
+  (if delete
+      (funcall copy beg end delete)
+    (mapconcat
+     (lambda (segment)
+       (or (nth 2 segment)
+           (codex-ide-renderer-link-source-string
+            (funcall copy (nth 0 segment) (nth 1 segment) nil))))
+     (codex-ide-renderer-table-source-segments beg end)
+     "")))
+
+(defun codex-ide-renderer-markdown--setup-copying ()
+  "Make copying from the current buffer give rendered markdown's source.
+See `codex-ide-renderer-markdown--copy-as-source'."
+  (add-function :around (local 'filter-buffer-substring-function)
+                #'codex-ide-renderer-markdown--copy-as-source))
+
 (cl-defun codex-ide-renderer-markdown-render-region (start end &optional allow-trailing-tables)
   "Apply lightweight markdown rendering between START and END."
   (codex-ide-renderer--without-undo-recording
@@ -551,6 +575,7 @@ intentionally ignored."
            (inhibit-read-only t)
            (end-marker (copy-marker end t)))
        (codex-ide-renderer-markdown--clear-properties start (marker-position end-marker))
+       (codex-ide-renderer-markdown--setup-copying)
        (goto-char start)
        (codex-ide-renderer-code-render-fenced-blocks
         start

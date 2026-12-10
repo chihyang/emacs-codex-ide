@@ -515,28 +515,6 @@ BODY may refer to the lexical variable `session'."
     (should (= 1 (length (overlays-in (point-min) (point-max)))))
     (should (equal (buffer-string) "See $x$ here.\n"))))
 
-(defun codex-ide-renderer-markdown-test--shown ()
-  "Return the current buffer's text as displayed.
-A conditional display spec, as hidden link targets use, replaces its
-text when its condition holds."
-  (let ((pos (point-min))
-        (parts nil))
-    (while (< pos (point-max))
-      (let ((next (next-single-property-change pos 'display nil (point-max)))
-            (display (get-text-property pos 'display)))
-        (push (if (and (eq (car-safe display) 'when)
-                       (eval (cadr display) t))
-                  (cddr display)
-                (buffer-substring-no-properties pos next))
-              parts)
-        (setq pos next)))
-    (apply #'concat (nreverse parts))))
-
-(defun codex-ide-renderer-markdown-test--hidden (text)
-  "Return TEXT with each infinity sign as hidden targets show here.
-A terminal that cannot display it gets a fallback instead."
-  (string-replace "∞" (cddr (codex-ide-renderer--hidden-url-display)) text))
-
 (defun codex-ide-renderer-markdown-test--copy (from to)
   "Copy the current buffer's text FROM to TO as a kill would."
   (filter-buffer-substring from to))
@@ -548,8 +526,8 @@ A terminal that cannot display it gets a fallback instead."
     ;; The source stays; the target shows as one character.
     (should (equal (buffer-string)
                    "See [the docs](https://example.com/docs) and [notes](README.md).\n"))
-    (should (equal (codex-ide-renderer-markdown-test--shown)
-                   (codex-ide-renderer-markdown-test--hidden "See [the docs](∞) and [notes](README.md).\n")))
+    (should (equal (codex-ide-test-shown-string)
+                   (codex-ide-test-hidden-urls "See [the docs](∞) and [notes](README.md).\n")))
     (goto-char (point-min))
     (search-forward "the docs")
     (let ((button (button-at (match-beginning 0))))
@@ -558,16 +536,16 @@ A terminal that cannot display it gets a fallback instead."
                      "https://example.com/docs")))
     ;; Re-rendering leaves the link as it was.
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--shown)
-                   (codex-ide-renderer-markdown-test--hidden "See [the docs](∞) and [notes](README.md).\n")))))
+    (should (equal (codex-ide-test-shown-string)
+                   (codex-ide-test-hidden-urls "See [the docs](∞) and [notes](README.md).\n")))))
 
 (ert-deftest codex-ide-renderer-markdown-link-targets-keep-balanced-parens ()
   (with-temp-buffer
     (insert "See [Lisp](https://en.wikipedia.org/wiki/Lisp_(language)) "
             "(or [docs](https://example.com)).\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--shown)
-                   (codex-ide-renderer-markdown-test--hidden "See [Lisp](∞) (or [docs](∞)).\n")))
+    (should (equal (codex-ide-test-shown-string)
+                   (codex-ide-test-hidden-urls "See [Lisp](∞) (or [docs](∞)).\n")))
     (goto-char (point-min))
     (search-forward "Lisp")
     (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
@@ -580,11 +558,11 @@ A terminal that cannot display it gets a fallback instead."
   (with-temp-buffer
     (insert "Read [`guide.el`](https://example.com/a_b_c) now.\n")
     (codex-ide-renderer-markdown-render-region (point-min) (point-max))
-    (should (equal (codex-ide-renderer-markdown-test--shown)
-                   (codex-ide-renderer-markdown-test--hidden "Read [`guide.el`](∞) now.\n")))
+    (should (equal (codex-ide-test-shown-string)
+                   (codex-ide-test-hidden-urls "Read [`guide.el`](∞) now.\n")))
     (codex-ide-renderer-toggle-url-hiding 'toggle)
     ;; The whole target shows, untouched by emphasis, and follows too.
-    (should (equal (codex-ide-renderer-markdown-test--shown)
+    (should (equal (codex-ide-test-shown-string)
                    "Read [`guide.el`](https://example.com/a_b_c) now.\n"))
     (goto-char (point-min))
     (search-forward "example.com")
@@ -592,8 +570,8 @@ A terminal that cannot display it gets a fallback instead."
                    "https://example.com/a_b_c"))
     ;; From Lisp, a positive argument hides, as in markdown-mode.
     (codex-ide-renderer-toggle-url-hiding 1)
-    (should (equal (codex-ide-renderer-markdown-test--shown)
-                   (codex-ide-renderer-markdown-test--hidden "Read [`guide.el`](∞) now.\n")))))
+    (should (equal (codex-ide-test-shown-string)
+                   (codex-ide-test-hidden-urls "Read [`guide.el`](∞) now.\n")))))
 
 (ert-deftest codex-ide-renderer-markdown-links-copy-as-source ()
   (with-temp-buffer
@@ -610,6 +588,46 @@ A terminal that cannot display it gets a fallback instead."
                                " and [issue](https://example.com/issues/1).\n")))
         (should-not (text-property-not-all 0 (length copy) 'display nil copy))))))
 
+(ert-deftest codex-ide-renderer-markdown-tables-copy-as-source ()
+  (let ((source (concat "Intro [a](https://example.com/a).\n\n"
+                        "| Page | Note |\n"
+                        "| --- | --- |\n"
+                        "| [docs](https://example.com/d) | ok |\n"
+                        "\nAfter.\n")))
+    (with-temp-buffer
+      (insert source)
+      (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+      (should-not (string-match-p "example\\.com/d" (buffer-string)))
+      ;; Everything, a table included, copies as the markdown it was.
+      (should (equal (substring-no-properties
+                      (codex-ide-renderer-markdown-test--copy (point-min) (point-max)))
+                     source))
+      (let* ((table-start (text-property-not-all
+                           (point-min) (point-max)
+                           'codex-ide-markdown-table-original nil))
+             (table-end (next-single-property-change
+                         table-start 'codex-ide-markdown-table-original)))
+        ;; A table copied but for its final newline gives the same.
+        (should (equal (substring-no-properties
+                        (codex-ide-renderer-markdown-test--copy
+                         table-start (1- table-end)))
+                       (concat "| Page | Note |\n"
+                               "| --- | --- |\n"
+                               "| [docs](https://example.com/d) | ok |")))
+        (goto-char table-end)
+        (search-backward "ok")
+        ;; Part of a table copies as shown, with whole links as source.
+        (let ((row (codex-ide-renderer-markdown-test--copy
+                    (line-beginning-position) (line-end-position))))
+          (should (string-match-p (regexp-quote "[docs](https://example.com/d)") row))
+          (should (string-match-p "ok" row)))
+        ;; Part of a link's label is only that text.
+        (search-backward "docs")
+        (should (equal (substring-no-properties
+                        (codex-ide-renderer-markdown-test--copy
+                         (point) (+ (point) 2)))
+                       "do"))))))
+
 (ert-deftest codex-ide-renderer-markdown-hidden-target-falls-back ()
   (cl-letf (((symbol-function 'char-displayable-p) #'ignore))
     (should (equal (cddr (codex-ide-renderer--hidden-url-display)) "..."))))
@@ -621,7 +639,7 @@ A terminal that cannot display it gets a fallback instead."
     (codex-ide-renderer-markdown--clear-properties (point-min) (point-max))
     (should-not (text-property-not-all (point-min) (point-max) 'display nil))
     (should-not (button-at (+ (point-min) 5)))
-    (should (equal (codex-ide-renderer-markdown-test--shown)
+    (should (equal (codex-ide-test-shown-string)
                    "See [docs](https://example.com).\n"))))
 
 (ert-deftest codex-ide-renderer-markdown-incomplete-link-inside-parens ()

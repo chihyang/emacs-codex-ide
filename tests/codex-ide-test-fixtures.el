@@ -192,6 +192,28 @@ uses `codex-ide-test-with-fake-processes'."
       (insert contents))
     path))
 
+(defun codex-ide-test-shown-string ()
+  "Return the current buffer's text as displayed.
+A conditional display spec, as hidden link targets use, replaces its
+text when its condition holds."
+  (let ((pos (point-min))
+        (parts nil))
+    (while (< pos (point-max))
+      (let ((next (next-single-property-change pos 'display nil (point-max)))
+            (display (get-text-property pos 'display)))
+        (push (if (and (eq (car-safe display) 'when)
+                       (eval (cadr display) t))
+                  (cddr display)
+                (buffer-substring-no-properties pos next))
+              parts)
+        (setq pos next)))
+    (apply #'concat (nreverse parts))))
+
+(defun codex-ide-test-hidden-urls (text)
+  "Return TEXT with each infinity sign as hidden targets show here.
+A terminal that cannot display it gets a fallback instead."
+  (string-replace "∞" (cddr (codex-ide-renderer--hidden-url-display)) text))
+
 (defun codex-ide-test-table-row-regexp (row)
   "Return a regexp matching rendered table ROW, written with ASCII bars.
 Tables are drawn with `│' or `|' depending on the language environment,

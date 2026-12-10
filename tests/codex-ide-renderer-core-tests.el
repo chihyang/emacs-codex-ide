@@ -129,6 +129,36 @@
         (push-button 9)
         (should (equal browsed "https://example.com/docs"))))))
 
+(ert-deftest codex-ide-renderer-core-w-copies-link-targets-only-on-links ()
+  (should (eq (lookup-key codex-ide-renderer-link-keymap (kbd "w"))
+              #'codex-ide-renderer-copy-link-target))
+  (with-temp-buffer
+    (insert "See ")
+    (insert (codex-ide-renderer-link-label-string "`foo.el`" "/tmp/foo.el#L3C2"))
+    (insert " here.")
+    (let ((kill-ring nil))
+      (goto-char (point-min))
+      (search-forward "foo")
+      ;; The target as the reply wrote it.
+      (codex-ide-renderer-copy-link-target)
+      (should (equal (car kill-ring) "/tmp/foo.el#L3C2"))
+      (goto-char (point-max))
+      (should-error (codex-ide-renderer-copy-link-target) :type 'user-error)
+      ;; Text after a link does not take its keymap.
+      (should-not (get-text-property (- (point-max) 2) 'keymap)))))
+
+(ert-deftest codex-ide-renderer-core-label-links-copy-as-source-when-whole ()
+  (let ((link (codex-ide-renderer-link-label-string
+               "`foo.el`" "/tmp/foo.el#L3C2")))
+    (should (equal (substring-no-properties link) "foo.el"))
+    (should (get-text-property 0 (quote button) link))
+    (should (equal (codex-ide-renderer-link-source-string (concat "a " link " b"))
+                   "a [`foo.el`](/tmp/foo.el#L3C2) b"))
+    (should (equal (substring-no-properties
+                    (codex-ide-renderer-link-source-string (substring link 0 3)))
+                   "foo"))
+    (should-not (codex-ide-renderer-link-label-string "x" "not a target"))))
+
 (provide 'codex-ide-renderer-core-tests)
 
 ;;; codex-ide-renderer-core-tests.el ends here

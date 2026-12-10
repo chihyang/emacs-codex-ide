@@ -813,6 +813,11 @@ adds these bindings:
     (codex-ide-session-mode-nav-backward "previous item")
     (codex-ide-next-prompt-line "next prompt")
     (codex-ide-previous-prompt-line "previous prompt"))
+   ;; Link keys are bound on link text, so they show with point on a link.
+   ("Link"
+    (codex-ide-renderer-open-file-link "open")
+    (codex-ide-renderer-open-file-link-other-window "open in other window")
+    (codex-ide-renderer-copy-link-target "copy target"))
    ("Session"
     (codex-ide-menu "main menu: agents, plugins, skills, ...")
     (codex-ide-session-log "session log")

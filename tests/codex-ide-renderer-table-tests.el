@@ -470,6 +470,26 @@
                                  "TARGET")))))))
       (kill-buffer buffer))))
 
+(ert-deftest codex-ide-renderer-table-links-show-labels-whatever-url-hiding ()
+  ;; Links in cells show their labels only, so showing or hiding link
+  ;; targets leaves tables as they are.
+  (with-temp-buffer
+    (insert "| Page | Note |\n")
+    (insert "| --- | --- |\n")
+    (insert "| [docs](https://example.com/a/very/long/path) | ok |\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+    (let ((rendered (buffer-string)))
+      (should-not (string-match-p "example\\.com" rendered))
+      (dolist (hide '(-1 1))
+        (codex-ide-renderer-toggle-url-hiding hide)
+        (should (equal (buffer-string) rendered))
+        (should (equal (codex-ide-test-shown-string)
+                       (substring-no-properties rendered)))))
+    (goto-char (point-min))
+    (search-forward "docs")
+    (should (equal (get-text-property (match-beginning 0) 'codex-ide-link-address)
+                   "https://example.com/a/very/long/path"))))
+
 (provide 'codex-ide-renderer-table-tests)
 
 ;;; codex-ide-renderer-table-tests.el ends here

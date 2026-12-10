@@ -51,6 +51,8 @@
     category
     codex-ide-column
     codex-ide-line
+    codex-ide-link-address
+    codex-ide-link-source
     codex-ide-markdown-link-original
     codex-ide-markdown
     codex-ide-path
@@ -94,26 +96,33 @@ Sets `codex-ide-renderer-hide-urls' for this buffer only."
                   (not codex-ide-renderer-hide-urls)
                 (> (prefix-numeric-value arg) 0)))
   ;; Hidden targets are a conditional display spec, so redisplay is all
-  ;; it takes.
+  ;; they need.  Links in tables show their labels only, so tables keep
+  ;; their layout.
   (force-window-update (current-buffer))
   (when (called-interactively-p 'interactive)
     (message "Link targets %s"
              (if codex-ide-renderer-hide-urls "hidden" "shown"))))
 
+(defun codex-ide-renderer-hidden-url-string ()
+  "Return the text a hidden link target displays as."
+  (let ((character codex-ide-renderer-url-character))
+    (if (and (stringp character)
+             (not (string-empty-p character))
+             (seq-every-p #'char-displayable-p character))
+        character
+      "...")))
+
 (defun codex-ide-renderer--hidden-url-display ()
   "Return the display spec that shows a target as one character when hidden."
-  (let ((character codex-ide-renderer-url-character))
-    `(when codex-ide-renderer-hide-urls
-       . ,(if (and (stringp character)
-                   (not (string-empty-p character))
-                   (seq-every-p #'char-displayable-p character))
-              character
-            "..."))))
+  `(when codex-ide-renderer-hide-urls
+     . ,(codex-ide-renderer-hidden-url-string)))
 
 (defun codex-ide-renderer-link-source-string (string)
-  "Remove hidden-target displays from STRING, and return STRING.
-Fit for `filter-buffer-substring-function', so a copied link pastes as
-its source anywhere, never as `[label](∞)'."
+  "Return copied STRING with its links as their markdown source.
+A link kept as source loses its hidden-target display, so it never
+pastes as `[label](∞)'; a link shown as its label alone (see
+`codex-ide-renderer-link-label-string') is replaced by its source when
+STRING has the whole label."
   (let ((pos 0)
         (length (length string)))
     (while (< pos length)
@@ -121,8 +130,21 @@ its source anywhere, never as `[label](∞)'."
                    pos 'codex-ide-link-target string length)))
         (when (get-text-property pos 'codex-ide-link-target string)
           (remove-text-properties pos next '(display nil) string))
+        (setq pos next))))
+  (let ((pos 0)
+        (length (length string))
+        (parts nil))
+    (while (< pos length)
+      (let* ((next (next-single-property-change
+                    pos 'codex-ide-link-source string length))
+             (source (get-text-property pos 'codex-ide-link-source string))
+             (text (substring string pos next)))
+        (push (if (and source (equal (substring-no-properties text) (car source)))
+                  (cdr source)
+                text)
+              parts)
         (setq pos next)))
-    string))
+    (apply #'concat (nreverse parts))))
 
 (defun codex-ide-renderer-render-link-source (start end label target)
   "Render the markdown link from START to END, keeping its source.
@@ -145,9 +167,38 @@ Return non-nil when the target is followable, otherwise change nothing."
        (car target) (cdr target)
        (list 'display (codex-ide-renderer--hidden-url-display)
              'codex-ide-link-target t))
-      (add-function :filter-return (local 'filter-buffer-substring-function)
-                    #'codex-ide-renderer-link-source-string)
       t)))
+
+(defun codex-ide-renderer-link-label-string (label target)
+  "Return markdown link LABEL and TARGET as a link showing LABEL only.
+For views that lay out text by its width, such as table cells: the
+link's width never changes, as a target that can be shown would.  The
+target shows in the echo area, `w' copies it, and copying the whole
+label gives the link's source (see `codex-ide-renderer-link-source-string').
+Nil when TARGET is not followable."
+  (when-let* ((link (codex-ide-renderer-link-properties target)))
+    (let ((shown (codex-ide-renderer--normalize-markdown-link-label label)))
+      (with-temp-buffer
+        (insert shown)
+        (codex-ide-renderer-make-link-button
+         (point-min) (point-max) target link
+         'codex-ide-markdown t
+         'codex-ide-link-source (cons shown (format "[%s](%s)" label target))
+         'rear-nonsticky codex-ide-renderer--file-link-nonsticky-properties)
+        (buffer-string)))))
+
+(defun codex-ide-renderer-copy-link-target ()
+  "Copy the target of the link at point, as the reply wrote it."
+  (interactive)
+  (let ((target (get-text-property (point) 'codex-ide-link-address)))
+    (unless target
+      (user-error "No link at point"))
+    (kill-new target)
+    (message "Copied: %s" target)))
+
+(define-key codex-ide-renderer-link-keymap
+            (kbd "w")
+            #'codex-ide-renderer-copy-link-target)
 
 (define-key codex-ide-renderer-link-keymap
             (kbd "M-<return>")
@@ -281,6 +332,7 @@ PROPERTIES are added to the button's text."
          'follow-link t
          'keymap codex-ide-renderer-link-keymap
          'help-echo target
+         'codex-ide-link-address target
          'face 'link
          (append link properties)))
 

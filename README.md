@@ -158,7 +158,10 @@ a link copies `[label](target)`.  `M-x codex-ide-renderer-toggle-url-hiding`
 shows or hides targets in the current buffer, like
 `markdown-toggle-url-hiding`; set `codex-ide-renderer-hide-urls` to nil
 to show them everywhere, and `codex-ide-renderer-url-character` to change
-the character.  Links inside tables show their labels only.
+the character.  Links inside tables show their labels only, as in eww,
+so tables keep their layout; the target shows in the echo area.  `w` on
+any link copies its target, and copying a whole table copies its
+markdown.
 
 #### Mentioning buffers and files: `@`
 

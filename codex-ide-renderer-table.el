@@ -124,6 +124,37 @@ layout window, after line numbers and the margin."
           (next-single-property-change
            pos 'codex-ide-markdown-table-original nil (point-max)))))
 
+(defun codex-ide-renderer-table-source-segments (beg end)
+  "Return BEG to END split at tables, as a list of (START END SOURCE).
+SOURCE is the markdown of a table the segment covers whole, or the whole
+but for its final newline; it is nil for other text and parts of tables."
+  (let ((pos beg)
+        (segments nil))
+    (while (< pos end)
+      (let* ((bounds (codex-ide-renderer-table--bounds-at pos))
+             (next (if bounds
+                       (min end (cdr bounds))
+                     (or (next-single-property-change
+                          pos 'codex-ide-markdown-table-original nil end)
+                         end)))
+             (original (and bounds
+                            (get-text-property
+                             pos 'codex-ide-markdown-table-original)))
+             (whole (and bounds
+                         (= pos (car bounds))
+                         (or (= next (cdr bounds))
+                             (and (= next (1- (cdr bounds)))
+                                  (eq (char-after next) ?\n))))))
+        (push (list pos next
+                    (and whole
+                         (if (and (< next (cdr bounds))
+                                  (string-suffix-p "\n" original))
+                             (substring original 0 -1)
+                           original)))
+              segments)
+        (setq pos next)))
+    (nreverse segments)))
+
 (defun codex-ide-renderer-table--cell-at (pos)
   "Return the cell, (ROW . COLUMN), whose text is at POS, or nil."
   (and (< pos (point-max))
@@ -398,22 +429,15 @@ re-rendering the table replaces its text."
           (push (substring cell pos match-start) parts))
         (cond
          ((match-beginning 2)
-          (let* ((label (codex-ide-renderer--normalize-markdown-link-label
-                         (match-string 2 cell)))
-                 (target (match-string 3 cell)))
+          (let ((label (match-string 2 cell))
+                (target (match-string 3 cell)))
             (push
-             (if (codex-ide-renderer-link-properties target)
+             (or (codex-ide-renderer-link-label-string label target)
                  (propertize
-                  label
+                  (codex-ide-renderer--normalize-markdown-link-label label)
                   'face 'link
                   'mouse-face 'highlight
-                  'help-echo target
-                  'codex-ide-table-link target)
-               (propertize
-                label
-                'face 'link
-                'mouse-face 'highlight
-                'help-echo target))
+                  'help-echo target))
              parts)))
          ((match-beginning 4)
           (push (propertize (match-string 4 cell)
@@ -775,21 +799,6 @@ the row's index, for `codex-ide-renderer-table--format-box-line'."
            0 (length table-text) 'fixed-pitch 'append table-text)
           table-text)))))
 
-(defun codex-ide-renderer-table--buttonize-links (start end)
-  "Make the rendered link spans between START and END buttons.
-A span carries its markdown link target in `codex-ide-table-link'."
-  (let ((pos start))
-    (while (< pos end)
-      (let* ((next (or (next-single-property-change pos 'codex-ide-table-link nil end)
-                       end))
-             (target (get-text-property pos 'codex-ide-table-link))
-             (link (and target (codex-ide-renderer-link-properties target))))
-        (when link
-          (codex-ide-renderer-make-link-button
-           pos next target link
-           'codex-ide-markdown t))
-        (setq pos next)))))
-
 (defun codex-ide-renderer-table--block-at-point (end &optional allow-trailing)
   "Return markdown table data at point as (START END LINES), or nil."
   (let* ((header-start (line-beginning-position))
@@ -861,7 +870,6 @@ A span carries its markdown link target in `codex-ide-table-link'."
                                              codex-ide-renderer-table-max-width)))
                   (when read-only-table
                     (codex-ide-renderer-freeze-region block-start (point)))
-                  (codex-ide-renderer-table--buttonize-links block-start (point))
                   (goto-char (point)))
               (goto-char block-end)))
         (forward-line 1)))
@@ -911,10 +919,7 @@ TABLE-MAX-WIDTH is the effective table width to use for this pass."
                                          codex-ide-markdown-table-render-width
                                          ,table-max-width))
                    (when read-only-table
-                     (codex-ide-renderer-freeze-region pos (point)))
-                   (codex-ide-renderer-table--buttonize-links
-                    pos
-                    (point)))
+                     (codex-ide-renderer-freeze-region pos (point))))
                (goto-char next)))
             (t
              (goto-char next)))))
