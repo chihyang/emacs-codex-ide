@@ -219,6 +219,18 @@ The value is either `standard' or `compact'.")
            (<= start pos)
            (<= pos end)))))
 
+(defun codex-ide-session-mode--flyspell-check-p ()
+  "Return non-nil when flyspell should check the word at point.
+Only the prompt being typed is checked: the transcript is Codex's
+read-only text, and flyspell's marks there would also take clicks from
+its links."
+  (codex-ide--point-in-active-prompt-p))
+
+;; Flyspell reads this when it starts in a session buffer, whichever hook
+;; turned it on.
+(put 'codex-ide-session-mode 'flyspell-mode-predicate
+     #'codex-ide-session-mode--flyspell-check-p)
+
 (defun codex-ide-session-mode--input-end-position (&optional session)
   "Return SESSION's editable input end position, if available."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))

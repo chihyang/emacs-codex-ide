@@ -536,6 +536,24 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(ert-deftest codex-ide-session-mode-flyspell-checks-only-the-prompt ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (insert "Codex wrote teh reply.\n")
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :status "idle")))
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session "my draf")
+      (let ((check (get 'codex-ide-session-mode 'flyspell-mode-predicate)))
+        (should (functionp check))
+        (goto-char (point-min))
+        (search-forward "teh")
+        (should-not (funcall check))
+        (goto-char (point-max))
+        (search-backward "draf")
+        (should (funcall check))))))
+
 (provide 'codex-ide-session-mode-tests)
 
 ;;; codex-ide-session-mode-tests.el ends here
