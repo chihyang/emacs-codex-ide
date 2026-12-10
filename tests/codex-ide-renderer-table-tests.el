@@ -295,6 +295,31 @@
                             (buffer-string)))
     (should-not (string-match-p "^    |   | Remote" (buffer-string)))))
 
+(ert-deftest codex-ide-renderer-table-makes-web-links-buttons ()
+  (with-temp-buffer
+    (insert "| Site | Note |\n")
+    (insert "| --- | --- |\n")
+    (insert "| [Emacs](https://www.gnu.org/software/emacs/) | home |\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+    (goto-char (point-min))
+    (search-forward "Emacs")
+    (let ((button (button-at (match-beginning 0))))
+      (should button)
+      (should (equal (button-get button 'codex-ide-url)
+                     "https://www.gnu.org/software/emacs/")))))
+
+(ert-deftest codex-ide-renderer-table-link-targets-keep-balanced-parens ()
+  (with-temp-buffer
+    (insert "| Page | Note |\n")
+    (insert "| --- | --- |\n")
+    (insert "| [Lisp](https://en.wikipedia.org/wiki/Lisp_(language)) | wiki |\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+    (should-not (string-match-p "language" (buffer-string)))
+    (goto-char (point-min))
+    (search-forward "Lisp")
+    (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
+                   "https://en.wikipedia.org/wiki/Lisp_(language)"))))
+
 (provide 'codex-ide-renderer-table-tests)
 
 ;;; codex-ide-renderer-table-tests.el ends here

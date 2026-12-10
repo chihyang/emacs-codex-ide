@@ -262,7 +262,9 @@ layout window, after line numbers and the margin."
 
 (defconst codex-ide-renderer-table--inline-pattern
   (concat
-   "\\(\\[\\([^]\n]+\\)\\](\\([^)\n]+\\))\\)"
+   "\\(\\[\\([^]\n]+\\)\\](\\("
+   codex-ide-renderer-link-target-regexp
+   "\\))\\)"
    "\\|`\\([^`\n]+\\)`"
    "\\|<[bB][rR][ \t]*/?>"
    "\\|\\(\\*\\*\\([^*\n ]\\(?:[^*\n]*[^*\n ]\\)?\\)\\*\\*\\)"
@@ -283,19 +285,15 @@ layout window, after line numbers and the margin."
          ((match-beginning 2)
           (let* ((label (codex-ide-renderer--normalize-markdown-link-label
                          (match-string 2 cell)))
-                 (target (match-string 3 cell))
-                 (parsed (codex-ide-renderer-parse-file-link-target target)))
+                 (target (match-string 3 cell)))
             (push
-             (if parsed
+             (if (codex-ide-renderer-link-properties target)
                  (propertize
                   label
                   'face 'link
                   'mouse-face 'highlight
                   'help-echo target
-                  'codex-ide-table-link t
-                  'codex-ide-path (nth 0 parsed)
-                  'codex-ide-line (nth 1 parsed)
-                  'codex-ide-column (nth 2 parsed))
+                  'codex-ide-table-link target)
                (propertize
                 label
                 'face 'link
@@ -708,24 +706,18 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
           table-text)))))
 
 (defun codex-ide-renderer-table--buttonize-links (start end)
-  "Convert rendered file-link spans between START and END into buttons."
+  "Make the rendered link spans between START and END buttons.
+A span carries its markdown link target in `codex-ide-table-link'."
   (let ((pos start))
     (while (< pos end)
-      (let ((next (or (next-single-property-change pos 'codex-ide-table-link nil end)
-                      end)))
-        (when (and (get-text-property pos 'codex-ide-table-link)
-                   (get-text-property pos 'codex-ide-path))
-          (make-text-button
-           pos next
-           'action #'codex-ide-renderer-open-file-link
-           'follow-link t
-           'keymap codex-ide-renderer-link-keymap
-           'help-echo (get-text-property pos 'help-echo)
-           'face 'link
-           'codex-ide-markdown t
-           'codex-ide-path (get-text-property pos 'codex-ide-path)
-           'codex-ide-line (get-text-property pos 'codex-ide-line)
-           'codex-ide-column (get-text-property pos 'codex-ide-column)))
+      (let* ((next (or (next-single-property-change pos 'codex-ide-table-link nil end)
+                       end))
+             (target (get-text-property pos 'codex-ide-table-link))
+             (link (and target (codex-ide-renderer-link-properties target))))
+        (when link
+          (codex-ide-renderer-make-link-button
+           pos next target link
+           'codex-ide-markdown t))
         (setq pos next)))))
 
 (defun codex-ide-renderer-table--block-at-point (end &optional allow-trailing)

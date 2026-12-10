@@ -8,14 +8,16 @@
 
 ;; The bottom layer of the renderer: helpers every view module uses.
 ;; Undo and read-only handling for rendered regions, the link and action
-;; button keymaps and button navigation, file links (parsing markdown link
-;; targets and visiting them), and small markdown text helpers shared by
-;; the table and markdown passes.
+;; button keymaps and button navigation, links (parsing markdown link
+;; targets into file or web links, making them buttons, and following
+;; them), and small markdown text helpers shared by the table and markdown
+;; passes.
 ;;
 ;; It depends on no other codex-ide file.
 
 ;;; Code:
 
+(require 'browse-url)
 (require 'button)
 (require 'cl-lib)
 (require 'subr-x)
@@ -31,7 +33,7 @@
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map button-map)
     map)
-  "Keymap used for markdown file links.")
+  "Keymap used for markdown file and web links.")
 
 (defvar codex-ide-renderer-action-button-keymap
   (let ((map (make-sparse-keymap)))
@@ -50,6 +52,7 @@
     codex-ide-markdown-link-original
     codex-ide-markdown
     codex-ide-path
+    codex-ide-url
     display
     face
     follow-link
@@ -153,29 +156,76 @@
       (list (codex-ide-renderer--decode-file-link-target normalized) nil nil))
      (t nil))))
 
-(defun codex-ide-renderer-open-file-link (&optional _button)
-  "Open the file link described by text properties at point."
-  (interactive)
-  (codex-ide-renderer--visit-file-link #'find-file))
+(defconst codex-ide-renderer-link-target-regexp
+  "\\(?:[^()\n]\\|([^()\n]*)\\)+"
+  "Regexp matching a markdown link target, without its parentheses.
+As in CommonMark, the target may hold balanced parentheses (one level
+here), so a link to a page like `Lisp_(language)' is not cut short.")
 
-(defun codex-ide-renderer-open-file-link-other-window (&optional _button)
-  "Open the file link described by text properties at point in another window."
-  (interactive)
-  (codex-ide-renderer--visit-file-link #'find-file-other-window))
+(defun codex-ide-renderer-parse-web-link-target (target)
+  "Return markdown link TARGET as a URL to browse, or nil.
+Only targets with a web or mail scheme count."
+  (let ((normalized (codex-ide-renderer--normalize-file-link-target target)))
+    (when (string-match-p "\\`\\(?:https?://\\|ftp://\\|mailto:\\)[^ \t\n]+\\'"
+                          normalized)
+      normalized)))
 
-(defun codex-ide-renderer--visit-file-link (open-file-fn)
-  "Open the file link at point using OPEN-FILE-FN."
-  (let ((path (get-text-property (point) 'codex-ide-path))
-        (line (get-text-property (point) 'codex-ide-line))
-        (column (get-text-property (point) 'codex-ide-column)))
-    (unless (and path (file-exists-p path))
-      (user-error "File does not exist: %s" (or path "unknown")))
-    (funcall open-file-fn path)
-    (goto-char (point-min))
-    (when line
-      (forward-line (1- line)))
-    (when column
-      (move-to-column (max 0 (1- column))))))
+(defun codex-ide-renderer-link-properties (target)
+  "Return button properties that follow markdown link TARGET, or nil.
+TARGET is a file link (see `codex-ide-renderer-parse-file-link-target')
+or a web link (see `codex-ide-renderer-parse-web-link-target'); nil means
+it is neither, so the link is not followable."
+  (if-let* ((parsed (codex-ide-renderer-parse-file-link-target target)))
+      (list 'action #'codex-ide-renderer-open-file-link
+            'codex-ide-path (nth 0 parsed)
+            'codex-ide-line (nth 1 parsed)
+            'codex-ide-column (nth 2 parsed))
+    (when-let* ((url (codex-ide-renderer-parse-web-link-target target)))
+      (list 'action #'codex-ide-renderer-open-file-link
+            'codex-ide-url url))))
+
+(defun codex-ide-renderer-make-link-button (start end target link &rest properties)
+  "Make the text from START to END a button following TARGET.
+LINK is TARGET's properties from `codex-ide-renderer-link-properties'.
+PROPERTIES are added to the button's text."
+  (apply #'make-text-button
+         start end
+         'follow-link t
+         'keymap codex-ide-renderer-link-keymap
+         'help-echo target
+         'face 'link
+         (append link properties)))
+
+(defun codex-ide-renderer-open-file-link (&optional button)
+  "Follow the link at BUTTON, or at point.
+Visit a file link's file, or browse a web link."
+  (interactive)
+  (codex-ide-renderer--visit-link button #'find-file))
+
+(defun codex-ide-renderer-open-file-link-other-window (&optional button)
+  "Follow the link at BUTTON, or at point, in another window.
+Visit a file link's file in another window, or browse a web link."
+  (interactive)
+  (codex-ide-renderer--visit-link button #'find-file-other-window))
+
+(defun codex-ide-renderer--visit-link (button open-file-fn)
+  "Follow the link at BUTTON, or at point, using OPEN-FILE-FN for files.
+A mouse click passes the clicked button, which need not be at point."
+  (let* ((pos (if (or (integerp button) (markerp button)) button (point)))
+         (url (get-text-property pos 'codex-ide-url))
+         (path (get-text-property pos 'codex-ide-path))
+         (line (get-text-property pos 'codex-ide-line))
+         (column (get-text-property pos 'codex-ide-column)))
+    (if url
+        (browse-url url)
+      (unless (and path (file-exists-p path))
+        (user-error "File does not exist: %s" (or path "unknown")))
+      (funcall open-file-fn path)
+      (goto-char (point-min))
+      (when line
+        (forward-line (1- line)))
+      (when column
+        (move-to-column (max 0 (1- column)))))))
 
 (defun codex-ide-renderer--normalize-markdown-link-label (label)
   "Return LABEL with markdown code delimiters stripped when present."

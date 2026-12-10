@@ -120,6 +120,7 @@ immediately."
 			  codex-ide-path nil
 			  codex-ide-line nil
 			  codex-ide-column nil
+			  codex-ide-url nil
 			  codex-ide-table-link nil
 			  codex-ide-markdown-link-original nil
 			  codex-ide-markdown-table-original nil
@@ -148,6 +149,7 @@ immediately."
 			      codex-ide-path nil
 			      codex-ide-line nil
 			      codex-ide-column nil
+			      codex-ide-url nil
 			      codex-ide-table-link nil
 			      codex-ide-markdown-link-original nil
 			      codex-ide-markdown-table-original nil
@@ -243,7 +245,9 @@ intentionally ignored."
   "Return the last incomplete markdown link start in TEXT, or nil."
   (let ((pos 0)
         start)
-    (while (string-match "\\[[^]\n]+\\](\\([^)\n]*\\)\\'" text pos)
+    (while (string-match
+            "\\[[^]\n]+\\](\\(?:[^()\n]\\|([^()\n]*)\\)*\\(?:([^()\n]*\\)?\\'"
+            text pos)
       (setq start (match-beginning 0)
             pos (1+ (match-beginning 0))))
     start))
@@ -476,7 +480,9 @@ intentionally ignored."
             language)))))))
 
 (defconst codex-ide-renderer-markdown--link-pattern
-  "\\(\\[\\([^]\n]+\\)\\](\\([^)\n]+\\))\\)"
+  (concat "\\(\\[\\([^]\n]+\\)\\](\\("
+          codex-ide-renderer-link-target-regexp
+          "\\))\\)")
   "Pattern matching a simple inline markdown link `[label](target)`.")
 
 (defconst codex-ide-renderer-markdown--inline-code-pattern
@@ -566,23 +572,15 @@ intentionally ignored."
                   (label (match-string-no-properties 2))
                   (display-label (codex-ide-renderer--normalize-markdown-link-label label))
                   (target (match-string-no-properties 3))
-                  (parsed (codex-ide-renderer-parse-file-link-target target)))
-             (when parsed
+                  (link (codex-ide-renderer-link-properties target)))
+             (when link
                (delete-region match-start match-end)
                (goto-char match-start)
                (insert display-label)
-	       (make-text-button
-                match-start (point)
-                'action #'codex-ide-renderer-open-file-link
-                'follow-link t
-                'keymap codex-ide-renderer-link-keymap
-                'help-echo target
-                'face 'link
+               (codex-ide-renderer-make-link-button
+                match-start (point) target link
                 'codex-ide-markdown t
                 'codex-ide-markdown-link-original original
-                'codex-ide-path (nth 0 parsed)
-                'codex-ide-line (nth 1 parsed)
-                'codex-ide-column (nth 2 parsed)
                 'rear-nonsticky
                 codex-ide-renderer--file-link-nonsticky-properties)))))
        (goto-char start)

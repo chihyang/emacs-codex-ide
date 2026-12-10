@@ -91,6 +91,44 @@
       (ignore-errors
         (delete-file path)))))
 
+(ert-deftest codex-ide-renderer-core-parse-web-link-target ()
+  (should (equal (codex-ide-renderer-parse-web-link-target
+                  "https://example.com/a?b=1")
+                 "https://example.com/a?b=1"))
+  (should (equal (codex-ide-renderer-parse-web-link-target
+                  "<http://example.com>")
+                 "http://example.com"))
+  (should (equal (codex-ide-renderer-parse-web-link-target "mailto:a@b.org")
+                 "mailto:a@b.org"))
+  (should-not (codex-ide-renderer-parse-web-link-target "README.md"))
+  (should-not (codex-ide-renderer-parse-web-link-target "/tmp/foo.el"))
+  (should-not (codex-ide-renderer-parse-web-link-target "javascript:alert(1)")))
+
+(ert-deftest codex-ide-renderer-core-link-properties-tell-file-from-web ()
+  (should (equal (plist-get (codex-ide-renderer-link-properties "/tmp/foo.el:3")
+                            'codex-ide-path)
+                 "/tmp/foo.el"))
+  (should (equal (plist-get (codex-ide-renderer-link-properties "https://x.org")
+                            'codex-ide-url)
+                 "https://x.org"))
+  (should-not (codex-ide-renderer-link-properties "README.md")))
+
+(ert-deftest codex-ide-renderer-core-web-link-browses-clicked-button ()
+  ;; A click passes the button, which need not be at point.
+  (let ((browsed nil))
+    (with-temp-buffer
+      (insert "before ")
+      (let ((start (point)))
+        (insert "docs")
+        (codex-ide-renderer-make-link-button
+         start (point) "https://example.com/docs"
+         (codex-ide-renderer-link-properties "https://example.com/docs")))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'browse-url)
+                 (lambda (url &rest _) (setq browsed url))))
+        (push-button 9)
+        (should (equal browsed "https://example.com/docs"))))))
+
 (provide 'codex-ide-renderer-core-tests)
 
 ;;; codex-ide-renderer-core-tests.el ends here

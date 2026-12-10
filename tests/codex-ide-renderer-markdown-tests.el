@@ -515,6 +515,47 @@ BODY may refer to the lexical variable `session'."
     (should (= 1 (length (overlays-in (point-min) (point-max)))))
     (should (equal (buffer-string) "See $x$ here.\n"))))
 
+(ert-deftest codex-ide-renderer-markdown-renders-web-links-as-buttons ()
+  (with-temp-buffer
+    (insert "See [the docs](https://example.com/docs) and [notes](README.md).\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (should (equal (buffer-string)
+                   "See the docs and [notes](README.md).\n"))
+    (goto-char (point-min))
+    (search-forward "the docs")
+    (let ((button (button-at (match-beginning 0))))
+      (should button)
+      (should (equal (button-get button 'codex-ide-url)
+                     "https://example.com/docs")))
+    ;; Re-rendering puts the source back first, so the link survives.
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (should (equal (buffer-string)
+                   "See the docs and [notes](README.md).\n"))))
+
+(ert-deftest codex-ide-renderer-markdown-link-targets-keep-balanced-parens ()
+  (with-temp-buffer
+    (insert "See [Lisp](https://en.wikipedia.org/wiki/Lisp_(language)) "
+            "(or [docs](https://example.com)).\n")
+    (codex-ide-renderer-markdown-render-region (point-min) (point-max))
+    (should (equal (buffer-string) "See Lisp (or docs).\n"))
+    (goto-char (point-min))
+    (search-forward "Lisp")
+    (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
+                   "https://en.wikipedia.org/wiki/Lisp_(language)"))
+    (search-forward "docs")
+    (should (equal (get-text-property (match-beginning 0) 'codex-ide-url)
+                   "https://example.com"))))
+
+(ert-deftest codex-ide-renderer-markdown-incomplete-link-inside-parens ()
+  (should (= (codex-ide-renderer-markdown--incomplete-link-start
+              "See [Lisp](https://w.org/Lisp_(lang")
+             4))
+  (should (= (codex-ide-renderer-markdown--incomplete-link-start
+              "See [Lisp](https://w.org/Lisp_(lang)")
+             4))
+  (should-not (codex-ide-renderer-markdown--incomplete-link-start
+               "See [Lisp](https://w.org/Lisp_(lang)) now")))
+
 (provide 'codex-ide-renderer-markdown-tests)
 
 ;;; codex-ide-renderer-markdown-tests.el ends here
