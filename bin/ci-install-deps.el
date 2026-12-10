@@ -6,13 +6,19 @@
 ;; `EMACSLOADPATH' that puts them ahead of the built-in ones.  The tests
 ;; run with -Q, so they find the packages through that variable.
 ;;
-;;   emacs -Q --batch -l bin/ci-install-deps.el DIRECTORY [TRANSIENT-VERSION]
+;;   emacs -Q --batch -l bin/ci-install-deps.el DIRECTORY \
+;;     [TRANSIENT-VERSION] [OPTIONAL-PACKAGES]
 ;;
 ;; Without TRANSIENT-VERSION, transient is installed from GNU ELPA only
 ;; when this Emacs's own is older than codex-ide requires.  With it, that
 ;; exact release is installed from its tag in transient's repository (GNU
 ;; ELPA keeps old releases only as lzip archives), so CI can test the
 ;; minimum version codex-ide declares.
+;;
+;; OPTIONAL-PACKAGES names, separated by spaces, packages codex-ide uses
+;; when present but does not require, such as `latex-to-svg-backend'.
+;; They are installed from MELPA, so tests checking how codex-ide calls
+;; them can run; elsewhere those tests skip.
 
 ;;; Code:
 
@@ -39,10 +45,14 @@
                                        (error "No directory given"))))
       ;; An empty version means none, as in a CI matrix entry without one.
       (transient-version (let ((version (pop command-line-args-left)))
-                           (and (not (equal version "")) version))))
+                           (and (not (equal version "")) version)))
+      (optional (mapcar #'intern
+                        (split-string (or (pop command-line-args-left) "")))))
   (setq package-user-dir directory
-        package-archives '(("gnu" . "https://elpa.gnu.org/packages/")
-                           ("nongnu" . "https://elpa.nongnu.org/nongnu/")))
+        package-archives `(("gnu" . "https://elpa.gnu.org/packages/")
+                           ("nongnu" . "https://elpa.nongnu.org/nongnu/")
+                           ,@(and optional
+                                  '(("melpa" . "https://melpa.org/packages/")))))
   (package-initialize)
   (let ((missing (seq-remove (lambda (requirement)
                                (and (not (and transient-version
@@ -58,7 +68,14 @@
           (message "Installing %s" (car requirement))
           ;; A package description installs even over a built-in package.
           (package-install
-           (cadr (assq (car requirement) package-archive-contents)))))))
+           (cadr (assq (car requirement) package-archive-contents))))))
+    (let ((optional (seq-remove #'package-installed-p optional)))
+      (when optional
+        (unless missing
+          (package-refresh-contents))
+        (dolist (package optional)
+          (message "Installing %s (optional)" package)
+          (package-install package)))))
   (princ (concat (mapconcat #'identity
                             ;; Each package's directory, without the
                             ;; archive cache and keyring.

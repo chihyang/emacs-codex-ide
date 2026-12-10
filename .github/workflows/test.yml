@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    name: Emacs ${{ matrix.emacs-version }}${{ matrix.transient && format(', transient {0}', matrix.transient) || '' }}
+    name: Emacs ${{ matrix.emacs-version }}${{ matrix.transient && format(', transient {0}', matrix.transient) || '' }}${{ matrix.optional && format(', with {0}', matrix.optional) || '' }}
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.experimental }}
     strategy:
@@ -15,6 +15,10 @@ jobs:
         emacs-version: ['28.2', '29.4', '30.2', '31.1']
         experimental: [false]
         include:
+          # Optional packages, so the tests of how codex-ide calls them
+          # run (needs Emacs 29.1+).
+          - emacs-version: '31.1'
+            optional: latex-to-svg-backend
           # The minimum versions codex-ide declares.
           - emacs-version: '28.1'
             transient: '0.9.0'
@@ -31,7 +35,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          load_path=$(emacs -Q --batch -l bin/ci-install-deps.el "$RUNNER_TEMP/elpa" "${{ matrix.transient }}")
+          load_path=$(emacs -Q --batch -l bin/ci-install-deps.el "$RUNNER_TEMP/elpa" "${{ matrix.transient }}" "${{ matrix.optional }}")
           echo "EMACSLOADPATH=$load_path" >> "$GITHUB_ENV"
 
       - name: Run tests

@@ -257,6 +257,31 @@
       (should (equal (substitute-command-keys (get-text-property 5 'help-echo))
                      "\\[f'(x) = \\{a\\}\\]")))))
 
+(ert-deftest codex-ide-renderer-math-images-backend-accepts-our-keywords ()
+  "Every keyword our request passes is one the installed backend declares.
+Checks how codex-ide calls `latex-to-svg-backend', not what it draws."
+  (unless (require 'latex-to-svg-backend nil t)
+    (ert-skip "latex-to-svg-backend is not installed"))
+  (let* ((usage (car (help-split-fundoc
+                      (documentation 'latex-to-svg-backend t)
+                      'latex-to-svg-backend)))
+         (declared (and usage
+                        (string-match "&key \\([^)]*\\)" usage)
+                        (mapcar (lambda (name) (intern (concat ":" (downcase name))))
+                                (split-string (match-string 1 usage)))))
+         (passed nil))
+    (should declared)
+    (cl-letf (((symbol-function 'latex-to-svg-backend)
+               (lambda (_latex &rest plist)
+                 (while plist
+                   (push (pop plist) passed)
+                   (pop plist)))))
+      (codex-ide-renderer-math-images--request
+       '(:latex "x" :display t) "#000000" 10 #'ignore))
+    (should passed)
+    (dolist (keyword passed)
+      (should (memq keyword declared)))))
+
 (provide 'codex-ide-renderer-math-images-tests)
 
 ;;; codex-ide-renderer-math-images-tests.el ends here
