@@ -14,6 +14,10 @@ This package provides native integration with `codex app-server` which, unlike t
 
 - Runs Codex as an Emacs major mode with no terminal wrapper.
 - Renders code blocks with full Emacs major-mode syntax highlighting instead of terminal-style formatting.
+- Can draw LaTeX math in replies as typeset images, when you turn it on
+  and the optional `latex-to-svg-backend` package and a TeX installation
+  are present (see [Math formulas](#math-formulas)); formulas still copy
+  as LaTeX.
 - Displays diffs using Emacs diff rendering, so patches look and read like they belong in Emacs, including a canonical session diff buffer that can follow live work or transcript position.
 - Turns Codex file and code references into clickable Emacs widgets that jump straight to real buffers.
 - Keeps approvals in-buffer with an interactive review flow for confirming commands and changes without leaving the session.
@@ -62,6 +66,9 @@ _Emacs-widget based interactive approvals_
 - Codex CLI installed and available on `PATH`
 - `transient` installed
 - `python3` and `emacsclient` available if you want the optional Emacs MCP bridge
+- Optional, to see math typeset (off by default): Emacs 29.1 or higher, the
+  `latex-to-svg-backend` package, and `latex` and `dvisvgm` from a TeX
+  installation (see [Math formulas](#math-formulas))
 
 ### Installing Codex CLI
 
@@ -221,6 +228,68 @@ Details:
   affect Default mode.
 - When Plan mode asks a `request_user_input` question, the choices and any
   permitted free-form answer are shown inline in the session buffer.
+
+#### Math formulas
+
+Codex often writes math as LaTeX.  The session buffer recognizes these
+formulas:
+
+| Written as | Kind |
+| --- | --- |
+| `$$ … $$`, `\[ … \]` | Display math; may span lines, but not a blank line |
+| `$ … $`, `\( … \)` | Inline math, on one line |
+
+A `$` counts only when it plausibly delimits math, so prices (`$5 and
+$10`) and skill mentions (`$skill-a/$skill-b`) stay text.  Nothing in code
+is treated as math, and `*` or `_` in a formula is never taken for bold or
+italics.
+
+Out of the box, formulas show as LaTeX.  To see them typeset as images,
+install these yourself:
+
+1. **Emacs 29.1 or higher**, in a graphical frame with SVG support
+   (`(image-type-available-p 'svg)` returns `t`).
+2. **The `latex-to-svg-backend` package**, version 0.16.1 or newer, from
+   MELPA: `M-x package-install RET latex-to-svg-backend RET`.
+3. **`latex` and `dvisvgm`** on your `PATH`, from a TeX installation such
+   as [TeX Live](https://tug.org/texlive/) or MiKTeX.  On recent Debian
+   or Ubuntu, `sudo apt install texlive-latex-base dvisvgm`; on macOS,
+   MacTeX includes both.
+
+Then turn drawing on.  It is off by default, because it runs LaTeX on
+formulas Codex writes, without asking each time.  LaTeX can read local
+files, so a formula like `\input{~/.ssh/config}` would show that file's
+contents in the image (on your screen only; nothing is sent back to
+Codex), and Codex's replies can be steered by files and pages it reads.
+Turning it on is your choice to accept that:
+
+```elisp
+(codex-ide-renderer-math-images-mode 1)
+```
+
+or `M-x codex-ide-renderer-math-images-mode` for the current session.
+
+Until drawing works, formulas stay as LaTeX.  The first time a reply has
+math that a graphical frame could show, a message says what to install,
+or, when all is installed, how to turn drawing on; set
+`codex-ide-renderer-math-images-hint` to nil to silence it.  When drawing
+is on and the package is installed but `latex` or `dvisvgm` is not, the
+package itself warns, naming the missing program.
+
+Once drawing works:
+
+- Images compile in the background and are cached on disk, so a formula
+  shows as LaTeX for a moment the first time, and at once after that.
+- They take the text's color and size, and follow theme changes, font
+  changes, and `text-scale-adjust`.
+- Hovering over a formula shows its LaTeX.  A formula LaTeX rejects stays
+  as LaTeX, and hovering shows why.
+- Copying text copies formulas as LaTeX.
+- Turning `codex-ide-renderer-math-images-mode` off shows every
+  formula's LaTeX again.
+  `codex-ide-renderer-math-images-display-scale` sets the size of display
+  math relative to inline math.
+
 
 ### Managing sessions: the agents list
 

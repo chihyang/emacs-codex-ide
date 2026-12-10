@@ -11,9 +11,11 @@
 ;; the default face's foreground color and the size of the text around
 ;; them; inline formulas sit on the line's baseline.
 ;;
-;; `codex-ide-renderer-math-images-mode', a global minor mode, is on by
-;; default.  It draws only when `latex-to-svg-backend' is installed and a
-;; frame can show SVG images; otherwise formulas stay as LaTeX.  Turning
+;; `codex-ide-renderer-math-images-mode', a global minor mode, is off by
+;; default: drawing runs LaTeX on text Codex writes, and LaTeX can read
+;; local files, so turning it on is the user's consent.  It draws only
+;; when `latex-to-svg-backend' is installed and a frame can show SVG
+;; images; otherwise formulas stay as LaTeX.  Turning
 ;; the mode off shows every formula's LaTeX again.  Drawn formulas follow
 ;; theme changes (through the renderer's theme refresh), font changes,
 ;; text scaling, and frames created later.  A formula LaTeX rejects keeps
@@ -350,9 +352,14 @@ frame opened later draws formulas no frame could show before."
   "Draw math formulas in Codex replies as typeset images.
 Images come from LaTeX through the `latex-to-svg-backend' package; when
 it is not installed, or no frame can show SVG images, formulas stay as
-LaTeX.  Turning the mode off shows every formula's LaTeX again."
+LaTeX.  Turning the mode off shows every formula's LaTeX again.
+
+The mode is off by default.  It runs LaTeX on formulas Codex writes,
+without asking each time, and LaTeX can read local files, which then
+appear in the image; Codex's replies can be steered by files and pages
+it reads.  Turn it on only if you accept that."
   :global t
-  :init-value t
+  :init-value nil
   :group 'codex-ide
   (codex-ide-renderer-math-images-refresh))
 
