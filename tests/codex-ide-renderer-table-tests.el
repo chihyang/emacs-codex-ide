@@ -356,6 +356,120 @@
   (should (= (codex-ide-renderer-table--line-break "PR base x" 7) 7))
   (should (= (codex-ide-renderer-table--line-break "PR base" 6) 2)))
 
+(ert-deftest codex-ide-renderer-table-resizing-keeps-positions-in-their-cells ()
+  ;; A narrower window wraps the first row onto more lines, so later rows
+  ;; move; point and window start follow their cells, not their lines.
+  (let ((buffer (generate-new-buffer " *table-resize*")))
+    (unwind-protect
+        (save-window-excursion
+          (set-window-buffer (selected-window) buffer)
+          (with-current-buffer buffer
+            (let ((codex-ide-renderer-table-max-width 60)
+                  (codex-ide-renderer-table-max-cell-width nil)
+                  (codex-ide-renderer-table-min-cell-width 4)
+                  (word-at (lambda (pos)
+                             (save-excursion
+                               (goto-char pos)
+                               (skip-chars-forward " │|")
+                               (buffer-substring (point) (+ (point) 4))))))
+              (insert "| Page | Note |\n| --- | --- |\n")
+              (insert "| [docs](https://example.com/one) | alpha beta gamma delta epsilon |\n")
+              (insert "| [docs](https://example.com/one) | SECOND cell |\n")
+              (insert "| last | THIRD |\n")
+              (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+              (let ((lines (count-lines (point-min) (point-max))))
+                ;; Point inside the second row's link, window start on
+                ;; the last row.
+                (goto-char (point-min))
+                (search-forward "docs")
+                (search-forward "docs")
+                (set-window-point (selected-window) (- (point) 2))
+                (set-window-start (selected-window)
+                                  (save-excursion
+                                    (search-forward "last")
+                                    (line-beginning-position)))
+                (codex-ide-renderer-table--perform-rerender buffer 26)
+                (should (> (count-lines (point-min) (point-max)) lines))
+                (let ((point (window-point (selected-window))))
+                  (should (equal (buffer-substring (- point 2) (+ point 2)) "docs"))
+                  (should (equal (get-text-property point 'codex-ide-url)
+                                 "https://example.com/one")))
+                (should (equal (funcall word-at (window-start (selected-window)))
+                               "last"))
+                ;; Point inside a plain cell, back to the wide layout.
+                (goto-char (point-min))
+                (search-forward "SECOND")
+                (set-window-point (selected-window) (- (point) 4))
+                (codex-ide-renderer-table--perform-rerender buffer 60)
+                (should (= (count-lines (point-min) (point-max)) lines))
+                (let ((point (window-point (selected-window))))
+                  (should (equal (buffer-substring point (+ point 4)) "COND")))
+                (should (equal (funcall word-at (window-start (selected-window)))
+                               "last"))))))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-resizing-keeps-point-in-padding-and-empty-cells ()
+  (let ((buffer (generate-new-buffer " *table-padding*")))
+    (unwind-protect
+        (save-window-excursion
+          (set-window-buffer (selected-window) buffer)
+          (with-current-buffer buffer
+            (let ((codex-ide-renderer-table-max-width 60)
+                  (codex-ide-renderer-table-max-cell-width nil)
+                  (codex-ide-renderer-table-min-cell-width 4))
+              (insert "| Key | Value | Note |\n| --- | --- | --- |\n")
+              (insert "| alpha beta gamma delta | x | first |\n")
+              (insert "| k | | EMPTY |\n")
+              (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+              (let ((cell-at (lambda ()
+                               (get-text-property (window-point (selected-window))
+                                                  'codex-ide-table-cell))))
+                ;; Point in the empty cell of the last row.
+                (goto-char (point-min))
+                (search-forward "EMPTY")
+                (goto-char (match-beginning 0))
+                (skip-chars-backward " ")
+                (backward-char 1)
+                (skip-chars-backward " ")
+                (set-window-point (selected-window) (point))
+                (should (equal (funcall cell-at) '(2 . 1)))
+                (codex-ide-renderer-table--perform-rerender buffer 24)
+                (should (equal (funcall cell-at) '(2 . 1)))
+                ;; Point on the padding after "x".
+                (goto-char (point-min))
+                (search-forward " x ")
+                (set-window-point (selected-window) (1- (point)))
+                (codex-ide-renderer-table--perform-rerender buffer 60)
+                (should (equal (funcall cell-at) '(1 . 1)))
+                (should (eq (char-before (window-point (selected-window))) ?x))))))
+      (kill-buffer buffer))))
+
+(ert-deftest codex-ide-renderer-table-resizing-keeps-point-in-a-later-table ()
+  ;; The first table changes height, which moves the second; point in the
+  ;; second stays where it was.
+  (let ((buffer (generate-new-buffer " *two-tables*")))
+    (unwind-protect
+        (save-window-excursion
+          (set-window-buffer (selected-window) buffer)
+          (with-current-buffer buffer
+            (let ((codex-ide-renderer-table-max-width 60)
+                  (codex-ide-renderer-table-max-cell-width nil)
+                  (codex-ide-renderer-table-min-cell-width 4))
+              (insert "| A | B |\n| --- | --- |\n")
+              (insert "| alpha beta gamma delta epsilon | x |\n\nBetween.\n\n")
+              (insert "| C | D |\n| --- | --- |\n| one | TARGET |\n")
+              (codex-ide-renderer-markdown-render-region (point-min) (point-max) t)
+              (goto-char (point-min))
+              (search-forward "TARGET")
+              (set-window-point (selected-window) (- (point) 3))
+              (dolist (width '(20 60 20))
+                (codex-ide-renderer-table--perform-rerender buffer width)
+                (let ((point (window-point (selected-window))))
+                  (should (equal (buffer-substring-no-properties
+                                  (- point 3) (+ point 3))
+                                 "TARGET")))))))
+      (kill-buffer buffer))))
+
 (provide 'codex-ide-renderer-table-tests)
 
 ;;; codex-ide-renderer-table-tests.el ends here

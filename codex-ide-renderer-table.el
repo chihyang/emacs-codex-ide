@@ -112,33 +112,148 @@ layout window, after line numbers and the margin."
                    (codex-ide-renderer-table--column-scale window))
             (max 0 codex-ide-renderer-table-window-margin)))))
 
+(defun codex-ide-renderer-table--bounds-at (pos)
+  "Return the start and end of the rendered table at POS, or nil."
+  (when (and (< pos (point-max))
+             (get-text-property pos 'codex-ide-markdown-table-original))
+    (cons (if (and (> pos (point-min))
+                   (get-text-property (1- pos) 'codex-ide-markdown-table-original))
+              (previous-single-property-change
+               pos 'codex-ide-markdown-table-original nil (point-min))
+            pos)
+          (next-single-property-change
+           pos 'codex-ide-markdown-table-original nil (point-max)))))
+
+(defun codex-ide-renderer-table--cell-at (pos)
+  "Return the cell, (ROW . COLUMN), whose text is at POS, or nil."
+  (and (< pos (point-max))
+       (get-text-property pos 'codex-ide-table-cell)))
+
+(defun codex-ide-renderer-table--cell-char-p (pos cell)
+  "Return non-nil when POS holds a non-blank character of CELL's text."
+  (and (equal (codex-ide-renderer-table--cell-at pos) cell)
+       (not (memq (char-after pos) '(?\s ?\t ?\n)))))
+
+(defun codex-ide-renderer-table--location (pos)
+  "Return where POS is in the table at it, to find again after re-rendering.
+Nil when POS is not in a table.  A cell's text is the same in every
+layout but for blanks at wrapped line breaks, so the location is the
+cell, (ROW . COLUMN), and how many of its non-blank characters come
+before POS.  A cell includes its padding, as `tabulated-list-mode'
+entries do.  A position outside any cell, such as a border, is kept as
+the next cell's first character on a later line and the lines up to it."
+  (when-let* ((bounds (codex-ide-renderer-table--bounds-at pos)))
+    (let* ((table-start (car bounds))
+           (table-end (cdr bounds))
+           (cell-pos (or (and (codex-ide-renderer-table--cell-at pos) pos)
+                         (text-property-not-all pos table-end
+                                                'codex-ide-table-cell nil)
+                         (let ((before (previous-single-property-change
+                                        pos 'codex-ide-table-cell nil
+                                        table-start)))
+                           (and before (> before table-start) (1- before)))))
+           (cell (and cell-pos (codex-ide-renderer-table--cell-at cell-pos))))
+      (when cell
+        ;; A marker, as tables above may change height first.
+        (list :start (copy-marker table-start)
+              :cell cell
+              :offset (cl-loop for at from table-start below cell-pos
+                               count (codex-ide-renderer-table--cell-char-p
+                                      at cell))
+              :ahead (> cell-pos pos)
+              :lines-before (if (> cell-pos pos)
+                                (count-lines pos (save-excursion
+                                                   (goto-char cell-pos)
+                                                   (line-beginning-position)))
+                              0)
+              :line-start (save-excursion (goto-char pos) (bolp)))))))
+
+(defun codex-ide-renderer-table--find-location (location)
+  "Return the position LOCATION describes in the re-rendered table."
+  (let* ((start (marker-position (plist-get location :start)))
+         (end (or (cdr (codex-ide-renderer-table--bounds-at start)) start))
+         (cell (plist-get location :cell))
+         (offset (plist-get location :offset))
+         (count 0)
+         (found nil)
+         (last nil))
+    (cl-loop for at from start below end
+             when (codex-ide-renderer-table--cell-char-p at cell)
+             do (setq last at)
+             (when (= count offset)
+               (setq found at))
+             (setq count (1+ count))
+             until found)
+    ;; Past the cell's last character, as on its padding, or in an empty
+    ;; cell, stays in the cell: after its text, else at its start.
+    (let ((pos (or found
+                   (and last (1+ last))
+                   (cl-loop for at from start below end
+                            when (equal (codex-ide-renderer-table--cell-at at) cell)
+                            return at)
+                   start)))
+      ;; A position before its cell, as on a border, goes back the same
+      ;; number of lines, to the line's start.
+      (if (and (plist-get location :ahead)
+               (or (> (plist-get location :lines-before) 0)
+                   (plist-get location :line-start)))
+          (save-excursion
+            (goto-char pos)
+            (forward-line (- (plist-get location :lines-before)))
+            (line-beginning-position))
+        pos))))
+
 (defun codex-ide-renderer-table--capture-window-positions (buffer)
-  "Return window position state for visible windows displaying BUFFER."
-  (mapcar
-   (lambda (window)
-     (list :window window
-           :start-marker (copy-marker (window-start window))
-           :point-marker (copy-marker (window-point window))))
-   (get-buffer-window-list buffer nil t)))
+  "Return window position state for visible windows displaying BUFFER.
+A position inside a table is also kept as a location in it, since
+re-rendering the table replaces its text."
+  (with-current-buffer buffer
+    (mapcar
+     (lambda (window)
+       (list :window window
+             :start-marker (copy-marker (window-start window))
+             :point-marker (copy-marker (window-point window))
+             :start-location (codex-ide-renderer-table--location
+                              (window-start window))
+             :point-location (codex-ide-renderer-table--location
+                              (window-point window))))
+     (get-buffer-window-list buffer nil t))))
 
 (defun codex-ide-renderer-table--restore-window-positions (states)
   "Restore window positions from STATES."
   (dolist (state states)
     (let ((window (plist-get state :window))
           (start-marker (plist-get state :start-marker))
-          (point-marker (plist-get state :point-marker)))
+          (point-marker (plist-get state :point-marker))
+          (start-location (plist-get state :start-location))
+          (point-location (plist-get state :point-location)))
       (unwind-protect
           (when (and (window-live-p window)
                      (markerp point-marker)
                      (marker-buffer point-marker))
-            (when (and (markerp start-marker)
-                       (marker-buffer start-marker))
-              (set-window-start window (marker-position start-marker) t))
-            (set-window-point window (marker-position point-marker)))
+            (with-current-buffer (marker-buffer point-marker)
+              (let ((start (if start-location
+                               (codex-ide-renderer-table--find-location
+                                start-location)
+                             (and (markerp start-marker)
+                                  (marker-buffer start-marker)
+                                  (marker-position start-marker))))
+                    (point (if point-location
+                               (codex-ide-renderer-table--find-location
+                                point-location)
+                             (marker-position point-marker))))
+                (when start
+                  (set-window-start window start t))
+                (set-window-point window point)
+                (when (eq window (selected-window))
+                  (goto-char point)))))
         (when (markerp start-marker)
           (set-marker start-marker nil))
         (when (markerp point-marker)
-          (set-marker point-marker nil))))))
+          (set-marker point-marker nil))
+        (dolist (location (list start-location point-location))
+          (when location
+            (set-marker (plist-get location :start) nil)))))))
 
 (defun codex-ide-renderer-table--perform-rerender
     (buffer table-max-width)
@@ -501,26 +616,38 @@ TEXT is not broken when it all fits."
   (apply #'max 1 (mapcar #'string-width (split-string cell "\n"))))
 
 (defun codex-ide-renderer-table--format-box-line
-    (cells widths alignments &optional vertical)
+    (cells widths alignments &optional vertical row)
   "Return one box table line from CELLS.
-VERTICAL defaults to the Unicode box-drawing vertical character."
-  (concat
-   (string (or vertical ?│))
-   " "
-   (mapconcat
-    (lambda (triple)
-      (pcase-let ((`(,cell ,width ,alignment) triple))
-        (codex-ide-renderer-table--pad-cell cell width alignment)))
-    (cl-mapcar #'list cells widths alignments)
-    (concat " " (string (or vertical ?│)) " "))
-   " "
-   (string (or vertical ?│))
-   "\n"))
+VERTICAL defaults to the Unicode box-drawing vertical character.  When
+ROW, the table row's index, each cell is tagged with its (ROW . COLUMN)
+in `codex-ide-table-cell', padding included, so a position in it can be
+found after another layout; only the bars between cells are left out."
+  (let ((bar (string (or vertical ?│))))
+    (concat
+     bar
+     (mapconcat
+      #'identity
+      (cl-loop for cell in cells
+               for width in widths
+               for alignment in alignments
+               for column from 0
+               collect (let ((text (concat " "
+                                           (codex-ide-renderer-table--pad-cell
+                                            cell width alignment)
+                                           " ")))
+                         (when row
+                           (put-text-property 0 (length text) 'codex-ide-table-cell
+                                              (cons row column) text))
+                         text))
+      bar)
+     bar
+     "\n")))
 
 (defun codex-ide-renderer-table--format-box-row
-    (cells widths alignments &optional vertical)
+    (cells widths alignments &optional vertical row)
   "Return a wrapped box table row from CELLS.
-VERTICAL defaults to the Unicode box-drawing vertical character."
+VERTICAL defaults to the Unicode box-drawing vertical character.  ROW is
+the row's index, for `codex-ide-renderer-table--format-box-line'."
   (let* ((wrapped-cells
           (cl-mapcar
            #'codex-ide-renderer-table--wrap-cell
@@ -537,7 +664,8 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
          wrapped-cells)
         widths
         alignments
-        vertical)
+        vertical
+        row)
        lines))
     (apply #'concat (nreverse lines))))
 
@@ -617,14 +745,16 @@ VERTICAL defaults to the Unicode box-drawing vertical character."
                    (if unicode-box-p right "+")
                    horizontal)))
                (row-text
-                (lambda (row)
+                (lambda (row index)
                   (codex-ide-renderer-table--format-box-row
-                   row constrained-widths normalized-alignments vertical)))
+                   row constrained-widths normalized-alignments vertical index)))
                ;; Every table is the same box.  Lines between body rows
                ;; are drawn only when a row takes several lines, where
                ;; they tell rows apart.
-               (header (funcall row-text (car rendered-rows)))
-               (body (mapcar row-text (cdr rendered-rows)))
+               (header (funcall row-text (car rendered-rows) 0))
+               (body (cl-loop for row in (cdr rendered-rows)
+                              for index from 1
+                              collect (funcall row-text row index)))
                (row-lines-p
                 (seq-some (lambda (text)
                             (> (cl-count ?\n text) 1))
