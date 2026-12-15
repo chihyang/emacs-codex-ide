@@ -100,7 +100,7 @@ DESCRIPTION names VALUE in the error, such as \"thread id\"."
   "Signal an error unless SESSION can be asked Codex's METHOD."
   (unless (codex-ide--codex-session-p session)
     (user-error "Not available in %s sessions (%s)"
-                (capitalize (symbol-name (codex-ide-session-backend session)))
+                (codex-ide--agent-name session)
                 method)))
 
 (defun codex-ide--next-request-id (&optional session)
@@ -259,7 +259,7 @@ They are the `thread/start' params with the thread's id."
           ,@(when include-turns
               '((includeTurns . t))))))
 
-(defun codex-ide--set-thread-name (&optional session thread-id name)
+(cl-defgeneric codex-ide--set-thread-name (session thread-id name)
   "Set THREAD-ID's explicit NAME using SESSION.
 NAME must be a non-empty string."
   (setq session (codex-ide--require-session session))
@@ -271,7 +271,7 @@ NAME must be a non-empty string."
    `((threadId . ,thread-id)
      (name . ,name))))
 
-(defun codex-ide--delete-thread (&optional session thread-id)
+(cl-defgeneric codex-ide--delete-thread (session thread-id)
   "Permanently delete THREAD-ID through the app server using SESSION."
   (setq session (codex-ide--require-session session))
   (codex-ide--require-id thread-id "thread id")
@@ -297,7 +297,8 @@ the turns after it; the turn must not be in progress."
          `((lastTurnId . ,last-turn-id)))
      (excludeTurns . t))))
 
-(cl-defun codex-ide--fork-thread-id (session thread-id &key directory last-turn-id)
+(cl-defgeneric codex-ide--fork-thread-id
+    (session thread-id &key directory last-turn-id)
   "Fork THREAD-ID through SESSION and return the new thread id.
 DIRECTORY and LAST-TURN-ID are as in `codex-ide--fork-thread'."
   (let ((forked-id
@@ -310,7 +311,8 @@ DIRECTORY and LAST-TURN-ID are as in `codex-ide--fork-thread'."
       (error "App server returned no forked thread id"))
     forked-id))
 
-(defun codex-ide--set-thread-archived (&optional session thread-id archived)
+(cl-defgeneric codex-ide--set-thread-archived
+    (session thread-id archived)
   "Set THREAD-ID's archive state through SESSION.
 When ARCHIVED is non-nil, archive it; otherwise unarchive it."
   (setq session (codex-ide--require-session session))
@@ -338,7 +340,8 @@ Codex gives such a thread an empty preview, its first user message."
     (or (null preview)
         (and (stringp preview) (string-empty-p preview)))))
 
-(defun codex-ide--read-thread (&optional session thread-id include-turns)
+(cl-defgeneric codex-ide--read-thread
+    (session thread-id &optional include-turns)
   "Read stored metadata for THREAD-ID using SESSION.
 With INCLUDE-TURNS, include the thread's turns.  Codex cannot list the
 turns of a thread nobody has sent a message to yet, so when that request
@@ -404,7 +407,7 @@ Codex reports for the thread."
     (codex-ide--remember-model-name session result)
     (codex-ide--extract-thread-id result)))
 
-(defun codex-ide--resume-thread (session thread-id)
+(cl-defgeneric codex-ide--resume-thread (session thread-id)
   "Resume THREAD-ID in SESSION.
 SESSION remembers the model, reasoning effort, and collaboration mode
 Codex reports for the thread, adopting the mode even when another one
@@ -420,7 +423,7 @@ was chosen locally."
      session (codex-ide-protocol-payloads-collaboration-mode result) t)
     nil))
 
-(defun codex-ide--remember-thread-model (session thread)
+(cl-defgeneric codex-ide--remember-thread-model (session thread)
   "Make SESSION forget its model, then remember THREAD's.
 THREAD is as `codex-ide--read-thread' returns it, or nil."
   (codex-ide--clear-session-model-name session)
@@ -850,7 +853,8 @@ Codex repeats a pagination cursor."
           cursor))
     threads))
 
-(cl-defun codex-ide--list-threads (&optional session &key limit sort-key)
+(cl-defgeneric codex-ide--list-threads
+    (session &key limit sort-key)
   "List threads for the current working directory using SESSION.
 
 When LIMIT is nil, use `codex-ide-thread-list-default-limit'.  When
@@ -865,8 +869,8 @@ SORT-KEY is nil, sort by `updated_at'."
          (data (alist-get 'data result)))
     (append data nil)))
 
-(cl-defun codex-ide--list-threads-across-directories
-    (&optional session &key limit sort-key archived)
+(cl-defgeneric codex-ide--list-threads-across-directories
+    (session &key limit sort-key archived)
   "List all threads across directories using SESSION.
 
 LIMIT is the page size and defaults to `codex-ide-thread-list-default-limit'.
@@ -879,7 +883,8 @@ When ARCHIVED is non-nil, list archived threads instead of active threads."
    :sort-key sort-key
    :archived archived))
 
-(cl-defun codex-ide--list-thread-turns (session thread-id &key until limit)
+(cl-defgeneric codex-ide--list-thread-turns
+    (session thread-id &key until limit)
   "Return THREAD-ID's turns with their full items, oldest first, using SESSION.
 Turns are read newest first with `thread/turns/list'.  When UNTIL is
 non-nil, reading stops at the first turn, counting back from the newest,
@@ -957,8 +962,8 @@ fork can run in another directory than its source."
                          thread-id))
                 threads)))
 
-(cl-defun codex-ide--list-child-threads
-    (&optional session parent-thread-id &key limit sort-key)
+(cl-defgeneric codex-ide--list-child-threads
+    (session parent-thread-id &key limit sort-key)
   "List every direct child of PARENT-THREAD-ID using SESSION.
 
 LIMIT is the page size and defaults to `codex-ide-thread-list-default-limit'.

@@ -10,6 +10,8 @@
 ;;; Code:
 
 (require 'codex-ide-claude-protocol)
+(require 'codex-ide-claude-store)
+(require 'codex-ide-delete-session-thread)
 (require 'codex-ide-session)
 
 (cl-defmethod codex-ide--prepare-backend ((_backend (eql claude)))
@@ -19,6 +21,28 @@
      "Claude Code not found; install it, or set `codex-ide-claude-cli-path'"))
   (codex-ide--cleanup-dead-sessions)
   (codex-ide--ensure-active-buffer-tracking))
+
+(cl-defmethod codex-ide--backend-available-p ((_backend (eql claude)))
+  "Return non-nil when Claude Code is installed."
+  (and (executable-find codex-ide-claude-cli-path) t))
+
+(cl-defmethod codex-ide--backend-query-session ((_backend (eql claude))
+                                                directory)
+  "Return a session in DIRECTORY to ask about Claude's conversations.
+They are read from files, so it has no process."
+  (codex-ide--make-backend-session
+   'claude
+   :directory (codex-ide--normalize-directory
+               (or directory (codex-ide--get-working-directory)))
+   :query-only t))
+
+(cl-defmethod codex-ide--backend-home ((_backend (eql claude)))
+  "Return where Claude stores its conversations."
+  (codex-ide-claude-store-directory))
+
+(cl-defmethod codex-ide--archive-problem ((_backend (eql claude)))
+  "Say that Claude cannot archive."
+  "Claude sessions cannot be archived")
 
 ;;;###autoload
 (defun codex-ide-claude (&optional choose-directory)

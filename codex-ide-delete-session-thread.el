@@ -48,6 +48,10 @@
            "-32601"))
    (downcase (error-message-string err))))
 
+(cl-defgeneric codex-ide--backend-home (_backend)
+  "Return the directory where BACKEND stores its threads."
+  (codex-ide--codex-home))
+
 (defun codex-ide--thread-deletion-session (live-session)
   "Return a live app-server session for deleting a thread.
 Prefer LIVE-SESSION, then an existing session for the current directory, and
@@ -82,19 +86,27 @@ for batch callers that already presented a single confirmation."
   (setq thread-id (string-trim thread-id))
   (let* ((session (codex-ide--session-for-thread-id-any thread-id))
          (buffer (and session (codex-ide-session-buffer session)))
-         (buffer-name (and (buffer-live-p buffer) (buffer-name buffer))))
+         (buffer-name (and (buffer-live-p buffer) (buffer-name buffer)))
+         (backend (codex-ide--thread-backend thread-id))
+         (name (codex-ide--backend-name backend))
+         (home (codex-ide--backend-home backend)))
     (unless (or skip-confirmation
                 (yes-or-no-p
                  (if buffer-name
-                     (format "Delete Codex buffer %s and permanently remove thread %s from %s? "
+                     (format "Delete %s buffer %s and permanently remove thread %s from %s? "
+                             name
                              buffer-name
                              thread-id
-                             (abbreviate-file-name (codex-ide--codex-home)))
-                   (format "Permanently remove Codex thread %s from %s? "
+                             (abbreviate-file-name home))
+                   (format "Permanently remove %s thread %s from %s? "
+                           name
                            thread-id
-                           (abbreviate-file-name (codex-ide--codex-home))))))
-      (user-error "Canceled deletion of Codex thread %s" thread-id))
-    (let ((request-session (codex-ide--thread-deletion-session session)))
+                           (abbreviate-file-name home)))))
+      (user-error "Canceled deletion of %s thread %s" name thread-id))
+    (let ((request-session (if (eq backend 'codex)
+                               (codex-ide--thread-deletion-session session)
+                             (codex-ide--backend-query-session
+                              backend default-directory))))
       (condition-case err
           (codex-ide--delete-thread request-session thread-id)
         (error
@@ -106,7 +118,7 @@ for batch callers that already presented a single confirmation."
            (signal (car err) (cdr err))))))
     (when session
       (codex-ide--delete-live-thread-session session))
-    (message "Deleted Codex thread %s" thread-id)))
+    (message "Deleted %s thread %s" name thread-id)))
 
 (provide 'codex-ide-delete-session-thread)
 

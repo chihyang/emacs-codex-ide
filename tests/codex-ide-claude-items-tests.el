@@ -6,6 +6,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'ert)
 (require 'codex-ide-claude-items)
 
@@ -156,6 +157,30 @@
     (should (equal (alist-get 'tool item) "NewTool")))
   (should-not (codex-ide-claude-items-tests--start "ToolSearch" nil))
   (should-not (codex-ide-claude-items-tests--start "AskUserQuestion" nil)))
+
+;; Claude sometimes writes numbers as strings.
+(ert-deftest codex-ide-claude-items-looks-have-a-title ()
+  (cl-flet ((title (tool &rest input)
+              (alist-get 'title (codex-ide-claude-items-start
+                                 `((id . "t") (name . ,tool)
+                                   (input . ,input))))))
+    (should (equal (title "Read" '(file_path . "/a/b.el")) "Read /a/b.el"))
+    (should (equal (title "Read" '(file_path . "/a/b.el")
+                          '(offset . 10) '(limit . "5"))
+                   "Read /a/b.el (lines 10 to 14)"))
+    (should (equal (title "Grep" '(pattern . "foo") '(path . "/a"))
+                   "Searched /a for \"foo\""))
+    (should (stringp (title "Glob" '(pattern . "*.el") '(limit . "50"))))
+    (should-not (title "Bash" '(command . "ls")))))
+
+(ert-deftest codex-ide-claude-items-plan-files-are-not-shown ()
+  (let ((process-environment (cons "CLAUDE_CONFIG_DIR=/c" process-environment)))
+    (cl-flet ((item (path)
+                (codex-ide-claude-items-start
+                 `((id . "t") (name . "Write")
+                   (input . ((file_path . ,path) (content . "x")))))))
+      (should-not (item "/c/plans/one.md"))
+      (should (item "/project/plans/one.md")))))
 
 (provide 'codex-ide-claude-items-tests)
 

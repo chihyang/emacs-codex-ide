@@ -47,6 +47,9 @@ events can still schedule automatic refreshes when polling is disabled."
 (defvar-local codex-ide-agents--query-directory nil
   "Directory used to host the query connection for this agents buffer.")
 
+(defvar-local codex-ide-agents--show-agent nil
+  "Non-nil when this buffer has a column naming each session's agent.")
+
 (defvar-local codex-ide-agents--threads-by-id nil
   "Threads displayed in this agents buffer, keyed by thread id.")
 
@@ -93,6 +96,8 @@ events can still schedule automatic refreshes when polling is disabled."
             #'codex-ide-agents-filter-by-running-in)
 (define-key codex-ide-agents-filter-map (kbd "u")
             #'codex-ide-agents-filter-by-updated)
+(define-key codex-ide-agents-filter-map (kbd "a")
+            #'codex-ide-agents-filter-by-agent)
 
 (define-key codex-ide-agents-mark-by-map (kbd "t")
             #'codex-ide-agents-mark-by-title)
@@ -330,10 +335,12 @@ disable it.  Manual refresh with `g' remains available while disabled."
           "stored"
         status))))
 
-(defun codex-ide-agents--running-in (status session)
-  "Describe whether STATUS is associated with this Emacs or an external client."
+(defun codex-ide-agents--running-in (status session &optional external)
+  "Describe whether STATUS is associated with this Emacs or an external client.
+EXTERNAL is non-nil when the thread is known to be open in another program."
   (cond
    (session "Emacs")
+   (external "External")
    ((codex-ide-agents--active-status-p status) "External")
    (t "")))
 
@@ -360,6 +367,14 @@ disable it.  Manual refresh with `g' remains available while disabled."
       (abbreviate-file-name directory)
     ""))
 
+(defun codex-ide-agents--columns (title status running-in updated agent directory)
+  "Return the vector of the columns shown in this list.
+TITLE, STATUS, RUNNING-IN, UPDATED, AGENT, and DIRECTORY are their values.
+AGENT is left out when there is only one."
+  (if codex-ide-agents--show-agent
+      (vector title status running-in updated agent directory)
+    (vector title status running-in updated directory)))
+
 (defun codex-ide-agents--entry (thread)
   "Return a tabulated-list entry for THREAD."
   (let* ((thread-id (alist-get 'id thread))
@@ -367,11 +382,12 @@ disable it.  Manual refresh with `g' remains available while disabled."
          (session (codex-ide-agents--thread-session thread))
          (status (codex-ide-agents--thread-status thread session))
          (status-label (codex-ide-renderer-status-label status))
-         (running-in (codex-ide-agents--running-in status session))
+         (running-in (codex-ide-agents--running-in
+                      status session (alist-get 'external thread)))
          (updated
           (codex-ide--format-thread-updated-at (alist-get 'updatedAt thread))))
     (list (cons thread-id directory)
-          (vector
+          (codex-ide-agents--columns
            (codex-ide-session-list-cell
             (codex-ide-agents--title thread)
             'codex-ide-session-list-primary-face)
@@ -386,6 +402,9 @@ disable it.  Manual refresh with `g' remains available while disabled."
            (codex-ide-session-list-cell
             updated
             'codex-ide-session-list-time-face)
+           (codex-ide-session-list-cell
+            (codex-ide--backend-name (codex-ide--thread-backend thread-id))
+            'codex-ide-session-list-secondary-face)
            (codex-ide-session-list-cell
             (codex-ide-agents--directory thread)
             'codex-ide-session-list-secondary-face)))))
@@ -410,28 +429,48 @@ The list's filters choose which of them are shown."
   "Return every Codex session thread, newest first, and index them by id."
   (unless codex-ide-agents--query-directory
     (error "No query directory is associated with this agents buffer"))
-  (codex-ide--prepare-session-operations)
-  (let ((session
-         (codex-ide--ensure-query-session-for-thread-selection
-          codex-ide-agents--query-directory)))
-    (let* ((active (codex-ide--list-threads-across-directories session))
-           (archived (codex-ide--list-threads-across-directories
-                      session :archived t))
-           (threads
-            (sort (append active
-                          (mapcar (lambda (thread)
-                                    (cons '(archived . t) thread))
-                                  archived))
-                  (lambda (left right)
-                    (time-less-p
-                     (codex-ide--thread-updated-at-time right)
-                     (codex-ide--thread-updated-at-time left))))))
-      (setq codex-ide-agents--threads-by-id (make-hash-table :test #'equal))
-      (dolist (thread threads)
-        (puthash (alist-get 'id thread)
-                 thread
-                 codex-ide-agents--threads-by-id))
-      threads)))
+  (let ((threads
+         (sort (codex-ide-agents--all-threads (codex-ide--available-backends))
+               (lambda (left right)
+                 (time-less-p
+                  (codex-ide--thread-updated-at-time right)
+                  (codex-ide--thread-updated-at-time left))))))
+    (setq codex-ide-agents--threads-by-id (make-hash-table :test #'equal))
+    (dolist (thread threads)
+      (puthash (alist-get 'id thread)
+               thread
+               codex-ide-agents--threads-by-id))
+    threads))
+
+(defun codex-ide-agents--all-threads (backends)
+  "Return the threads of all BACKENDS.
+One that fails does not hide the threads of the others."
+  (let (threads failure succeeded)
+    (dolist (backend backends)
+      (condition-case err
+          (setq threads (append threads
+                                (codex-ide-agents--backend-threads backend))
+                succeeded t)
+        (error
+         (setq failure err)
+         (when (cdr backends)
+           (message "Could not list %s sessions: %s"
+                    (codex-ide--backend-name backend)
+                    (error-message-string err))))))
+    (unless succeeded
+      (signal (car failure) (cdr failure)))
+    threads))
+
+(defun codex-ide-agents--backend-threads (backend)
+  "Return all threads of BACKEND, its archived ones marked so."
+  (let* ((session (codex-ide--backend-query-session
+                   backend codex-ide-agents--query-directory))
+         (active (codex-ide--list-threads-across-directories session))
+         (archived (codex-ide--list-threads-across-directories
+                    session :archived t)))
+    (append active
+            (mapcar (lambda (thread) (cons '(archived . t) thread))
+                    archived))))
 
 (defun codex-ide-agents--visit (row-id)
   "Display or resume the session identified by ROW-ID."
@@ -439,7 +478,7 @@ The list's filters choose which of them are shown."
         (directory (cdr row-id)))
     (unless (and (stringp thread-id) (stringp directory))
       (user-error "This Codex session has no resumable thread or directory"))
-    (codex-ide--prepare-session-operations)
+    (codex-ide--prepare-backend (codex-ide--thread-backend thread-id))
     (codex-ide--show-or-resume-thread thread-id directory)))
 
 (defun codex-ide-agents-detail ()
@@ -513,7 +552,9 @@ it in the filtered directory."
                 (codex-ide-agents--thread-directory thread "create from"))))
       (condition-case err
           (let ((default-directory (file-name-as-directory directory)))
-            (codex-ide))
+            (pcase (codex-ide--thread-backend thread-id)
+              ('codex (codex-ide))
+              (backend (codex-ide--start-session 'new backend))))
         (error
          (codex-ide-agents--show-operation-failures
           "creation"
@@ -539,10 +580,9 @@ it in the filtered directory."
       (let (renamed)
         (condition-case err
             (progn
-              (codex-ide--prepare-session-operations)
               (codex-ide--set-thread-name
-               (codex-ide--ensure-query-session-for-thread-selection
-                codex-ide-agents--query-directory)
+               (codex-ide--query-session-for-thread
+                thread-id codex-ide-agents--query-directory)
                thread-id
                name)
               (setq renamed t))
@@ -557,7 +597,7 @@ it in the filtered directory."
           (condition-case err
               (progn
                 (codex-ide-agents-refresh)
-                (message "Renamed Codex session to %s" name))
+                (message "Renamed session to %s" name))
             (error
              (codex-ide-agents--show-operation-failures
               "refresh after rename"
@@ -576,6 +616,10 @@ it in the filtered directory."
   (when-let* ((thread-id (car-safe (tabulated-list-get-id))))
     (gethash thread-id codex-ide-agents--threads-by-id)))
 
+(cl-defgeneric codex-ide--archive-problem (_backend)
+  "Return why threads of BACKEND cannot be archived, or nil when they can."
+  nil)
+
 (defun codex-ide-agents--action-problem (kind thread)
   "Return why action KIND cannot apply to THREAD, or nil when it can.
 KIND is `close', `delete', `archive', `unarchive', or `fork'.  Marks and
@@ -584,8 +628,10 @@ placed."
   (pcase kind
     ('close (unless (codex-ide-agents--thread-session thread)
               "This Codex session is not running in this Emacs"))
-    ('archive (when (alist-get 'archived thread)
-                "Session is already archived"))
+    ('archive (if (alist-get 'archived thread)
+                  "Session is already archived"
+                (codex-ide--archive-problem
+                 (codex-ide--thread-backend (alist-get 'id thread)))))
     ('unarchive (unless (alist-get 'archived thread)
                   "Session is not archived"))
     ('fork (condition-case err
@@ -734,7 +780,8 @@ encoded by each marker."
     ('running-in
      (let* ((session (codex-ide-agents--thread-session thread))
             (status (codex-ide-agents--thread-status thread session)))
-       (codex-ide-agents--running-in status session)))
+       (codex-ide-agents--running-in
+        status session (alist-get 'external thread))))
     ('updated
      (codex-ide--format-thread-updated-at (alist-get 'updatedAt thread)))
     ('directory (codex-ide-agents--directory thread))))
@@ -885,6 +932,17 @@ LABEL is the user-facing column name."
     ('unarchive "Unarchive")
     ('fork "Fork")))
 
+(defun codex-ide-agents--agent-names (threads)
+  "Return the names of the agents of THREADS, such as \"Claude and Codex\"."
+  (string-join
+   (sort (delete-dups
+          (mapcar (lambda (thread)
+                    (codex-ide--backend-name
+                     (codex-ide--thread-backend (alist-get 'id thread))))
+                  threads))
+         #'string<)
+   " and "))
+
 (defun codex-ide-agents--confirm-action (kind threads)
   "Return non-nil when the user confirms KIND for THREADS."
   (let* ((count (length threads))
@@ -893,12 +951,14 @@ LABEL is the user-facing column name."
          (prompt
           (if (= count 1)
               (let ((thread (car threads)))
-                (format "%s Codex session %s (%s)"
+                (format "%s %s session %s (%s)"
                         (codex-ide-agents--action-label kind)
+                        (codex-ide-agents--agent-names threads)
                         (codex-ide-agents--minibuffer-title thread)
                         (alist-get 'id thread)))
-            (format "%s %d marked Codex sessions"
-                    (codex-ide-agents--action-label kind) count))))
+            (format "%s %d marked %s sessions"
+                    (codex-ide-agents--action-label kind) count
+                    (codex-ide-agents--agent-names threads)))))
     (when (and active-count (> active-count 0))
       (setq prompt
             (concat
@@ -949,9 +1009,11 @@ LABEL is the user-facing column name."
                (active-count
                 (codex-ide-agents--active-close-count close-threads))
                (prompt
-                (format "%s%s Codex sessions"
+                (format "%s%s %s sessions"
                         (upcase (substring summary 0 1))
-                        (substring summary 1))))
+                        (substring summary 1)
+                        (codex-ide-agents--agent-names
+                         (mapcar #'cdr actions)))))
           (when (> active-count 0)
             (setq prompt
                   (concat
@@ -965,19 +1027,22 @@ LABEL is the user-facing column name."
                    prompt "; spawned descendants may also be archived")))
           (yes-or-no-p (concat prompt "? ")))))))
 
-(defun codex-ide-agents--operation-query-session (session)
-  "Return SESSION or prepare a query session for an agents operation."
-  (or session
-      (progn
-        (codex-ide--prepare-session-operations)
-        (codex-ide--ensure-query-session-for-thread-selection
-         codex-ide-agents--query-directory))))
+(defun codex-ide-agents--operation-query-session (sessions thread-id)
+  "Return a session for an operation on THREAD-ID.
+SESSIONS is a hash table of the sessions already used, by backend."
+  (let ((backend (codex-ide--thread-backend thread-id)))
+    (or (gethash backend sessions)
+        (puthash backend
+                 (codex-ide--backend-query-session
+                  backend codex-ide-agents--query-directory)
+                 sessions))))
 
 (defun codex-ide-agents--execute-actions (actions)
   "Confirm and execute ACTIONS, clearing marks only for successful rows."
   (codex-ide-agents--with-interaction
     (when (codex-ide-agents--confirm-actions actions)
-      (let (succeeded failures forks query-session)
+      (let ((sessions (make-hash-table))
+            succeeded failures forks query-session)
         (dolist (action actions)
           (let* ((kind (car action))
                  (thread (cdr action))
@@ -992,7 +1057,7 @@ LABEL is the user-facing column name."
                          (user-error "Session is already archived"))
                        (setq query-session
                              (codex-ide-agents--operation-query-session
-                              query-session))
+                              sessions thread-id))
                        (codex-ide--set-thread-archived
                         query-session thread-id t))
                       ('unarchive
@@ -1000,7 +1065,7 @@ LABEL is the user-facing column name."
                          (user-error "Session is not archived"))
                        (setq query-session
                              (codex-ide-agents--operation-query-session
-                              query-session))
+                              sessions thread-id))
                        (codex-ide--set-thread-archived
                         query-session thread-id nil))
                       ('fork
@@ -1009,7 +1074,7 @@ LABEL is the user-facing column name."
                                thread "fork")))
                          (setq query-session
                                (codex-ide-agents--operation-query-session
-                                query-session))
+                                sessions thread-id))
                          (let ((forked-id
                                 (codex-ide--fork-thread-id
                                  query-session thread-id)))
@@ -1122,21 +1187,25 @@ Mnemonic marks are not selected by this command."
   "Show the Codex sessions list, filtered to DIRECTORY-FILTER when non-nil."
   (let* ((directory (codex-ide--normalize-directory
                      (codex-ide--get-working-directory)))
+         (show-agent (cdr (codex-ide--available-backends)))
          (buffer
           (codex-ide-session-list--setup
            "*Codex Agents*"
            #'codex-ide-agents-mode
-           [("Session" 15 t)
-            ("Status" 14 t)
-            ("Running In" 12 t)
-            ("Updated" 16 codex-ide-agents--updated-less-p)
-            ("Directory" 36 t)]
+           (vconcat
+            '(("Session" 15 t)
+              ("Status" 14 t)
+              ("Running In" 12 t)
+              ("Updated" 16 codex-ide-agents--updated-less-p))
+            (and show-agent '(("Agent" 8 t)))
+            '(("Directory" 36 t)))
            #'codex-ide-agents--entries
            #'codex-ide-agents--visit
            nil
            (lambda ()
              (setq-local default-directory (file-name-as-directory directory))
              (setq-local codex-ide-agents--query-directory directory)
+             (setq-local codex-ide-agents--show-agent show-agent)
              (when directory-filter
                (setq-local codex-ide-session-list-filters
                            (list (codex-ide-agents--directory-filter
@@ -1241,6 +1310,13 @@ matched against the full displayed directory."
   "Show sessions with a selected status or one matching a regexp."
   (interactive)
   (codex-ide-agents--filter-by-column "Status" t))
+
+(defun codex-ide-agents-filter-by-agent ()
+  "Show only the sessions of one agent, such as Codex or Claude."
+  (interactive)
+  (unless codex-ide-agents--show-agent
+    (user-error "All sessions are of the same agent"))
+  (codex-ide-agents--filter-by-column "Agent" t))
 
 (defun codex-ide-agents-filter-by-running-in ()
   "Show sessions with a selected Running In value or one matching a regexp."

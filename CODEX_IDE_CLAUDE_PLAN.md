@@ -41,8 +41,16 @@ Checked against 2.1.347 on 2026-12-15 by running it:
 - Claude asks with `can_use_tool`.  An answer may leave out `updatedInput`.
 - Thinking arrives empty by default; only its size is reported.
 - Command output arrives when the command is done, not while it runs.
-- Nothing lists, reads, or forks sessions.  They are JSON lines files in
+- Nothing lists or reads sessions.  They are JSON lines files in
   `~/.claude/projects/DIR/ID.jsonl`, a format I found no promise about.
+- `--resume ID` continues a session.  With `--fork-session --session-id NEW`
+  it continues a copy, which is stored only once Claude runs.
+- `rename_session` with a `title` renames a running session.  A stored one
+  is renamed by adding a `custom-title` record.
+- Claude does not stop two processes from resuming the same session: both
+  write to its file.  So codex-ide refuses to open, rename, or delete a
+  session that another Claude has open.  Running ones are listed in
+  `~/.claude/sessions/PID.json`.
 
 Not seen in a recording, so written from memory of the documentation:
 `api_retry` messages.  Check them when they occur.
@@ -106,31 +114,31 @@ were rendered by the unchanged transcript.
 - [x] Header and usage
 - [ ] The Emacs MCP bridge, by `--mcp-config`
 
-### 6. Polish in the views
+### 6. Polish in the views (2026-12-15)
 
 Seen when rendering the recordings:
 
-- [ ] File reads show as "Ran command: Read FILE"; summaries should use
-      `commandActions`
-- [ ] Claude writes its plan to a file first, so a plan shows twice
-- [ ] Plans show as raw markdown
-- [ ] A new file's change shows as `((type . add))`
-- [ ] "Codex" in messages about Claude sessions
+- [x] File reads showed as "Ran command: Read FILE"; items now have a `title`
+- [x] Claude writes its plan to a file first, so a plan showed twice
+- [x] Plans showed as raw markdown; they are now shown as replies
+- [x] A new file's change showed as `((type . add))`, with Codex too
+- [x] "Codex" in messages about Claude sessions
 - [ ] Questions that allow several choices take one, or free text
 
-### 7. Saved sessions
+### 7. Saved sessions (`codex-ide-claude-store.el`, done 2026-12-15)
 
-- [ ] List a project's sessions, with titles
-- [ ] Resume, and replay the history
-- [ ] Rename, delete
-- [ ] Session list, agents list, detail page
+- [x] List sessions, with titles, next to Codex's
+- [x] Resume, and replay the history
+- [x] Rename, delete, fork
+- [x] Session list, agents list, detail page, session log
+- [ ] Fork from an earlier turn (Claude only copies whole sessions)
 
-All reading of Claude's files goes in one module that skips what it does
+All reading of Claude's files is in that module, which skips what it does
 not know.
 
 ### 8. Later, where they fit
 
-- [ ] Fork, session log, fork graph
+- [ ] Check the fork graph with families of Claude forks
 - [ ] Subagents' own messages (they carry `parent_tool_use_id`)
 - [ ] Slash commands and skills
 - [ ] Context details (`get_context_usage`)

@@ -118,12 +118,29 @@ Where they are in the file is not known, so the hunk has no line numbers."
 
 ;;;; Starting items
 
+(defun codex-ide-claude-items--number (value)
+  "Return the number VALUE stands for, or nil.
+Claude sometimes writes numbers as strings."
+  (cond ((numberp value) value)
+        ((and (stringp value) (string-match-p "\\`[0-9]+\\'" value))
+         (string-to-number value))))
+
+(defun codex-ide-claude-items--plan-file-p (tool input)
+  "Return non-nil when TOOL called with INPUT writes Claude's plan file.
+Claude writes its plan there before it shows the plan."
+  (and (member tool '("Edit" "Write"))
+       (string-prefix-p
+        (expand-file-name "plans/" (or (getenv "CLAUDE_CONFIG_DIR")
+                                       "~/.claude"))
+        (or (alist-get 'file_path input) ""))))
+
 (defun codex-ide-claude-items--look-fields (tool input)
   "Return the command fields of TOOL, which looks at files, with INPUT."
   (let* ((path (or (alist-get 'file_path input) (alist-get 'path input)))
          (pattern (alist-get 'pattern input))
-         (offset (alist-get 'offset input))
-         (limit (alist-get 'limit input))
+         (offset (codex-ide-claude-items--number (alist-get 'offset input)))
+         (limit (codex-ide-claude-items--number (alist-get 'limit input)))
+         (shown-path (if path (abbreviate-file-name path) "the project"))
          (command
           (string-join
            (delq nil
@@ -137,6 +154,15 @@ Where they are in the file is not known, so the hunk has no line numbers."
                               (format "(from line %d)" offset)))))
            " ")))
     `((command . ,command)
+      (title . ,(pcase tool
+                  ("Read"
+                   (concat "Read " shown-path
+                           (cond (limit (format " (lines %d to %d)"
+                                                (or offset 1)
+                                                (+ (or offset 1) limit -1)))
+                                 (offset (format " (from line %d)" offset)))))
+                  ("Grep" (format "Searched %s for %S" shown-path pattern))
+                  (_ (format "Listed %s in %s" pattern shown-path))))
       (commandActions
        . (((type . ,(pcase tool
                       ("Read" "read") ("Grep" "search") (_ "listFiles")))
@@ -186,7 +212,9 @@ Where they are in the file is not known, so the hunk has no line numbers."
   "Return the item started by Claude's tool_use BLOCK.
 Return nil for a tool that is not shown as an item."
   (let ((tool (alist-get 'name block)))
-    (unless (member tool codex-ide-claude-items--hidden-tools)
+    (unless (or (member tool codex-ide-claude-items--hidden-tools)
+                (codex-ide-claude-items--plan-file-p
+                 tool (alist-get 'input block)))
       `((id . ,(alist-get 'id block))
         (status . "inProgress")
         ,@(codex-ide-claude-items--fields tool (alist-get 'input block))))))

@@ -4183,7 +4183,8 @@ CONTEXT is either nil for ordinary transcript rendering or `approval'."
   (let ((item-type (alist-get 'type item)))
     (pcase item-type
       ("commandExecution"
-       (codex-ide--command-summary (alist-get 'command item)))
+       (or (alist-get 'title item)
+           (codex-ide--command-summary (alist-get 'command item))))
       ("webSearch"
        (let* ((action (alist-get 'action item))
               (action-type (alist-get 'type action))
@@ -4512,7 +4513,8 @@ When COMPLETION is non-nil, render completion-specific state details."
         (item-type (alist-get 'type item)))
     (pcase item-type
       ("commandExecution"
-       (unless (or (codex-ide--command-read-summary (alist-get 'command item))
+       (unless (or (alist-get 'title item)
+                   (codex-ide--command-read-summary (alist-get 'command item))
                    (codex-ide--command-search-summary (alist-get 'command item)))
          (codex-ide--append-shell-command-detail
           buffer
@@ -4546,7 +4548,9 @@ When COMPLETION is non-nil, render completion-specific state details."
           buffer
           (codex-ide--item-detail-line
            (format "%s %s"
-                   (or (alist-get 'kind change) "change")
+                   (let ((kind (alist-get 'kind change)))
+                     (or (if (consp kind) (alist-get 'type kind) kind)
+                         "change"))
                    (or (alist-get 'path change) "unknown"))))))
       ("imageView"
        (when-let* ((path (alist-get 'path item)))
@@ -5018,7 +5022,8 @@ Return non-nil when BUFFER is a Codex transcript and the reveal was handled."
 (defun codex-ide--render-session-error (session values &optional prefix face)
   "Render session error VALUES for SESSION with PREFIX using FACE."
   (let* ((detail (apply #'codex-ide--extract-error-text values))
-         (classification (apply #'codex-ide--classify-session-error values))
+         (classification (apply #'codex-ide--classify-error-of-session
+                                session values))
          (summary (codex-ide--format-session-error-summary classification prefix))
          (guidance (plist-get classification :guidance))
          (buffer (codex-ide-session-buffer session)))
@@ -5350,7 +5355,10 @@ Each entry is either (:shell COMMAND) or (:detail TEXT)."
          (item-id (alist-get 'id item))
          (item-type (alist-get 'type item))
          (command (alist-get 'command item))
-         (analysis (codex-ide--restored-command-analysis command))
+         (title (alist-get 'title item))
+         (analysis (if title
+                       (list :summary title)
+                     (codex-ide--restored-command-analysis command)))
          (summary (plist-get analysis :summary))
          (details (codex-ide--restored-command-start-details
                    session item analysis))
@@ -5819,7 +5827,8 @@ ITEM-ID is the file-change item whose diff a `diff' detail shows."
    session
    id
    :title title
-   :notify-message "Codex approval required in %s"
+   :notify-message (concat (codex-ide--agent-name session)
+                           " approval required in %s")
    :render-body
    (lambda ()
      (let ((key-index 0)
@@ -6014,7 +6023,8 @@ REQUEST is as `codex-ide-protocol-requests-read' returns it."
      session
      id
      :title "[Input required]"
-     :notify-message "Codex input required in %s"
+     :notify-message (concat (codex-ide--agent-name session)
+                             " input required in %s")
      :render-body
      (lambda ()
        (codex-ide-renderer-insert-approval-label "Request: ")
@@ -6211,7 +6221,8 @@ REQUEST is as `codex-ide-protocol-requests-read' returns it."
     (codex-ide--render-interactive-request
      session id
      :title "[Question]"
-     :notify-message "Codex question requires an answer in %s"
+     :notify-message (concat (codex-ide--agent-name session)
+                             " question requires an answer in %s")
      :render-body
      (lambda ()
        (dolist (question questions)
@@ -6504,7 +6515,8 @@ KIND, and REQUEST, what the prompt shows, are described in
 (defun codex-ide--handle-retryable-notification-error (session info)
   "Render a retry notice from INFO for SESSION."
   (let* ((message (or (alist-get 'message info) "Retrying"))
-         (notice (format "[Codex retrying] %s" message))
+         (notice (format "[%s retrying] %s"
+                         (codex-ide--agent-name session) message))
          (details (codex-ide--notification-error-additional-details info)))
     (codex-ide-log-message session "Retryable Codex error: %s" message)
     (unless (equal notice (codex-ide--session-metadata-get session :last-retry-notice))
@@ -6528,7 +6540,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	('unsupported-request
 	 (codex-ide--append-to-buffer
 	  buffer
-	  (format "\n[Codex requested unsupported method %s]\n"
+	  (format "\n[%s requested unsupported method %s]\n"
+		  (codex-ide--agent-name session)
 		  (plist-get data :name))
 	  'warning))
 	('model-changed
@@ -6767,7 +6780,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		(details (codex-ide--notification-error-additional-details info))
 		(detail (codex-ide--notification-error-display-detail info))
 		(classification
-		 (codex-ide--classify-session-error
+		 (codex-ide--classify-error-of-session
+                  session
                   detail
                   (alist-get 'http-status info))))
            (if (alist-get 'will-retry info)
@@ -6776,7 +6790,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
                (codex-ide--render-session-error
 		session
 		(list message (alist-get 'http-status info))
-		"Codex notification")
+		(format "%s notification" (codex-ide--agent-name session)))
                (codex-ide--append-notification-additional-details session details)
                (codex-ide--recover-from-session-error session classification)))))
 	('elicitation-completed
@@ -7037,7 +7051,8 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the app-server input payload."
           (when pending-local-images
             (codex-ide--clear-pending-local-images session))
           (codex-ide--refresh-running-input-display session)
-          (message "Sent steering input to Codex"))
+          (message "Sent steering input to %s"
+                   (codex-ide--agent-name session)))
       (error
        (codex-ide-log-message session "Steering prompt failed: %s"
                               (error-message-string err))
@@ -7091,7 +7106,8 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the queued turn payload."
      "Queued prompt after turn %s (%d chars)"
      turn-id
      (length prompt-to-send))
-    (message "Queued prompt for the next Codex turn")))
+    (message "Queued prompt for the next %s turn"
+             (codex-ide--agent-name session))))
 
 (defun codex-ide--slash-command-detail-line (session text)
   "Append slash command detail TEXT to SESSION's transcript."

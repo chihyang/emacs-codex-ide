@@ -213,7 +213,7 @@ It is nil when SESSION's backend has no such setting."
   "Signal an error unless SESSION's backend has the setting KEY."
   (unless (codex-ide-config-session-variable session key)
     (user-error "%s sessions have no %s setting"
-                (capitalize (symbol-name (codex-ide-session-backend session)))
+                (codex-ide--agent-name session)
                 (codex-ide-config--label key))))
 
 (defun codex-ide-config-applies-to-live-session-p (key)

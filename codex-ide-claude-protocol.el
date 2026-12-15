@@ -30,6 +30,7 @@
 (require 'codex-ide-claude-events)
 (require 'codex-ide-claude-payloads)
 (require 'codex-ide-claude-requests)
+(require 'codex-ide-claude-store)
 (require 'codex-ide-config)
 (require 'codex-ide-core)
 (require 'codex-ide-log)
@@ -172,6 +173,30 @@ settings decide."
 
 ;;;; The process
 
+(defvar codex-ide-claude--forks (make-hash-table :test #'equal)
+  "The ids of forks that are not stored yet, to the ids of their sources.
+Claude makes a fork when it is started with the new id.")
+
+(cl-defmethod codex-ide--set-resumed-thread
+  ((session codex-ide-claude-session) thread-id)
+  "Make SESSION start with the stored conversation THREAD-ID."
+  (codex-ide--session-metadata-put session :claude-resume t)
+  (setf (codex-ide-claude-events-state-thread-id
+         (codex-ide-claude--state session))
+        thread-id))
+
+(defun codex-ide-claude--conversation-arguments (session)
+  "Return the arguments that choose the conversation of SESSION."
+  (let* ((id (codex-ide-claude-events-state-thread-id
+              (codex-ide-claude--state session)))
+         (source (gethash id codex-ide-claude--forks)))
+    (cond
+     ((not (codex-ide--session-metadata-get session :claude-resume))
+      (list "--session-id" id))
+     ((and source (not (codex-ide-claude-store-p id)))
+      (list "--resume" source "--fork-session" "--session-id" id))
+     (t (list "--resume" id)))))
+
 (cl-defmethod codex-ide--session-command ((session codex-ide-claude-session))
   "Return the command that runs Claude Code for SESSION."
   (let ((model (codex-ide-claude--setting session 'model))
@@ -185,9 +210,8 @@ settings decide."
            "--output-format" "stream-json"
            "--verbose"
            "--include-partial-messages"
-           "--permission-prompt-tool" "stdio"
-           "--session-id" (codex-ide-claude-events-state-thread-id
-                           (codex-ide-claude--state session)))
+           "--permission-prompt-tool" "stdio")
+     (codex-ide-claude--conversation-arguments session)
      (and model (list "--model" model))
      (and effort (list "--effort" effort))
      (and codex-ide-claude-permission-mode
@@ -344,8 +368,13 @@ INPUT is as `codex-ide--user-input-items' describes it."
 
 (defun codex-ide-claude--handle-message (session message)
   "Handle MESSAGE, which is neither a control request nor a response."
-  (let ((events (codex-ide-claude-events-translate
-                 (codex-ide-claude--state session) message)))
+  (let ((events (condition-case err
+                    (codex-ide-claude-events-translate
+                     (codex-ide-claude--state session) message)
+                  (error
+                   (codex-ide-log-message session "Could not read a message: %s"
+                                          (error-message-string err))
+                   nil))))
     (when (equal (alist-get 'type message) "system")
       (when-let* ((mode (alist-get 'permissionMode message)))
         (codex-ide-claude--note-permission-mode session mode))
@@ -436,7 +465,125 @@ INPUT is as `codex-ide--user-input-items' describes it."
                 (message . ,(format "Emacs could not ask the user: %s"
                                     message)))))
 
+;;;; Stored conversations
+
+(add-to-list 'codex-ide-backends 'claude t)
+
+(cl-defmethod codex-ide--backend-thread-p ((_backend (eql claude)) thread-id)
+  "Return non-nil when THREAD-ID is a conversation of Claude's."
+  (or (gethash thread-id codex-ide-claude--forks)
+      (codex-ide-claude-store-p thread-id)))
+
+(cl-defmethod codex-ide--check-resumable ((_backend (eql claude)) thread-id)
+  "Signal an error when another Claude has THREAD-ID open."
+  (codex-ide-claude-store-check-closed thread-id))
+
+(defun codex-ide-claude--own-status (thread)
+  "Return THREAD without the status its Claude reports, if it is this Emacs's.
+The session in this Emacs knows better."
+  (if (codex-ide--session-for-thread-id-any (alist-get 'id thread))
+      (seq-remove (lambda (field) (memq (car field) '(status external)))
+                  thread)
+    thread))
+
+(cl-defmethod codex-ide--list-threads
+  ((session codex-ide-claude-session) &key limit &allow-other-keys)
+  "List the conversations started in SESSION's directory, at most LIMIT."
+  (let ((threads (mapcar #'codex-ide-claude--own-status
+                         (codex-ide-claude-store-threads
+                          (codex-ide-session-directory session)))))
+    (if limit (seq-take threads limit) threads)))
+
+(cl-defmethod codex-ide--list-threads-across-directories
+  ((_session codex-ide-claude-session) &key archived &allow-other-keys)
+  "List all conversations; none is ever ARCHIVED."
+  (unless archived
+    (mapcar #'codex-ide-claude--own-status (codex-ide-claude-store-threads))))
+
+(cl-defmethod codex-ide--list-child-threads
+  ((_session codex-ide-claude-session) _parent &key &allow-other-keys)
+  "Return nil: Claude's subagents are no conversations of their own."
+  nil)
+
+(cl-defmethod codex-ide--read-thread
+  ((_session codex-ide-claude-session) thread-id &optional include-turns)
+  "Read THREAD-ID, with INCLUDE-TURNS also its turns."
+  (let* ((source (and (not (codex-ide-claude-store-p thread-id))
+                      (gethash thread-id codex-ide-claude--forks)))
+         (thread (codex-ide-claude--own-status
+                  (codex-ide-claude-store-read (or source thread-id)
+                                               include-turns))))
+    `((thread . ,(if source
+                     `((id . ,thread-id) (forkedFromId . ,source) ,@thread)
+                   thread)))))
+
+(cl-defmethod codex-ide--list-thread-turns
+  ((session codex-ide-claude-session) thread-id &key until &allow-other-keys)
+  "Return THREAD-ID's turns, from the last for which UNTIL returns non-nil."
+  (let ((turns (codex-ide--thread-read-turns
+                (codex-ide--read-thread session thread-id t)))
+        wanted)
+    (catch 'done
+      (dolist (turn (reverse turns))
+        (push turn wanted)
+        (when (and until (funcall until turn))
+          (throw 'done nil))))
+    wanted))
+
+(cl-defmethod codex-ide--resume-thread
+  ((_session codex-ide-claude-session) _thread-id)
+  "Do nothing: Claude was started with the conversation."
+  nil)
+
+(cl-defmethod codex-ide--remember-thread-model
+  ((session codex-ide-claude-session) _thread)
+  "Ask which model SESSION uses; the stored conversation does not say."
+  (codex-ide-claude--note-settings session))
+
+(cl-defmethod codex-ide--set-thread-name
+  ((_session codex-ide-claude-session) thread-id name)
+  "Give THREAD-ID the title NAME."
+  (if-let* ((open (codex-ide--session-for-thread-id-any thread-id)))
+      (codex-ide-claude--control-sync open "rename_session" `((title . ,name)))
+    (codex-ide-claude-store-rename thread-id name)))
+
+(cl-defmethod codex-ide--delete-thread
+  ((_session codex-ide-claude-session) thread-id)
+  "Delete THREAD-ID."
+  (when-let* ((open (codex-ide--session-for-thread-id-any thread-id))
+              (process (codex-ide-session-process open)))
+    ;; A Claude that is asked to exit writes to the file again.
+    (when (process-live-p process)
+      (kill-process process)
+      (while (process-live-p process)
+        (accept-process-output process 0.1))))
+  (remhash thread-id codex-ide-claude--forks)
+  (when (codex-ide-claude-store-p thread-id)
+    (codex-ide-claude-store-delete thread-id)))
+
+(cl-defmethod codex-ide--set-thread-archived
+  ((_session codex-ide-claude-session) _thread-id _archived)
+  "Signal an error: Claude cannot archive."
+  (user-error "Claude sessions cannot be archived"))
+
+(cl-defmethod codex-ide--fork-thread-id
+  ((_session codex-ide-claude-session) thread-id &key directory last-turn-id)
+  "Return the id of a new fork of THREAD-ID.
+Claude makes the fork when a session resumes it.  It can be neither in
+another DIRECTORY nor end at LAST-TURN-ID."
+  (when (or directory last-turn-id)
+    (user-error "Claude sessions can only be forked whole, in their directory"))
+  (unless (codex-ide-claude-store-p thread-id)
+    (user-error "Nothing was said in this Claude session yet"))
+  (let ((id (codex-ide-claude--make-uuid)))
+    (puthash id thread-id codex-ide-claude--forks)
+    id))
+
 ;;;; Operations
+
+(cl-defmethod codex-ide--login-guidance ((_session codex-ide-claude-session))
+  "Say how to log in to Claude Code."
+  "Run `claude` in a terminal, log in with /login, and retry.")
 
 (defun codex-ide-claude--note-settings (session)
   "Ask which model and effort SESSION's Claude uses, for the header line."

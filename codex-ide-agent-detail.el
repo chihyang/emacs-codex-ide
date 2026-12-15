@@ -305,9 +305,9 @@ foldable Overview, Relationships, and Preview sections."
   "Load metadata and relationships for the current thread id."
   (unless codex-ide-agent-detail--query-directory
     (error "No query directory is associated with this detail buffer"))
-  (codex-ide--prepare-session-operations)
   (let* ((session
-          (codex-ide--ensure-query-session-for-thread-selection
+          (codex-ide--query-session-for-thread
+           codex-ide-agent-detail--thread-id
            codex-ide-agent-detail--query-directory))
          (thread
           (condition-case err
@@ -369,7 +369,7 @@ foldable Overview, Relationships, and Preview sections."
         (directory (alist-get 'cwd codex-ide-agent-detail--thread)))
     (unless (and (stringp thread-id) (stringp directory))
       (user-error "This Codex session has no resumable thread or directory"))
-    (codex-ide--prepare-session-operations)
+    (codex-ide--prepare-backend (codex-ide--thread-backend thread-id))
     (codex-ide--show-or-resume-thread thread-id directory)))
 
 (declare-function codex-ide-session-log-open "codex-ide-session-log"

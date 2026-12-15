@@ -1154,9 +1154,7 @@ THREAD-ID itself must be readable."
 (defun codex-ide-session-log--request-session (thread-id directory)
   "Return a live session that can read THREAD-ID in DIRECTORY."
   (or (codex-ide--session-for-thread-id-any thread-id)
-      (progn
-        (codex-ide--prepare-session-operations)
-        (codex-ide--ensure-query-session-for-thread-selection directory))))
+      (codex-ide--query-session-for-thread thread-id directory)))
 
 (defun codex-ide-session-log--buffer-name (graph thread-id)
   "Return the log buffer name for THREAD-ID in GRAPH."

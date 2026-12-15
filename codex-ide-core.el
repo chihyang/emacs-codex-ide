@@ -267,6 +267,28 @@ which methods implement the backend's operations."
   "Return non-nil when SESSION is backed by Codex."
   (eq (codex-ide-session-backend session) 'codex))
 
+(defvar codex-ide-backends '(codex)
+  "The backends that are loaded, as symbols.")
+
+(cl-defgeneric codex-ide--backend-thread-p (_backend _thread-id)
+  "Return non-nil when BACKEND, other than Codex, stores THREAD-ID."
+  nil)
+
+(defun codex-ide--thread-backend (thread-id)
+  "Return the backend that stores THREAD-ID, Codex unless another does."
+  (or (seq-find (lambda (backend)
+                  (codex-ide--backend-thread-p backend thread-id))
+                codex-ide-backends)
+      'codex))
+
+(defun codex-ide--backend-name (backend)
+  "Return the name of BACKEND to show the user."
+  (capitalize (symbol-name backend)))
+
+(defun codex-ide--agent-name (session)
+  "Return the name of the agent SESSION talks to, to show the user."
+  (codex-ide--backend-name (codex-ide-session-backend session)))
+
 (cl-defgeneric codex-ide--make-backend-session (_backend &rest initargs)
   "Return a new session for BACKEND, made with INITARGS."
   (apply #'make-codex-ide-session initargs))

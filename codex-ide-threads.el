@@ -29,6 +29,7 @@
 ;;   cwd                       working directory
 ;;   createdAt, updatedAt      seconds since the epoch, or a date string
 ;;   status                    see `codex-ide--normalize-session-status'
+;;   external                  non-nil when another program has it open
 ;;   archived                  non-nil when archived
 ;;   forkedFromId              the thread it was forked from
 ;;   parentThreadId            the thread that spawned it, for subagents

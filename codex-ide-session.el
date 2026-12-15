@@ -307,10 +307,40 @@ for a later resume."
   "Ensure the prerequisites for starting a session of BACKEND."
   (codex-ide--prepare-session-operations))
 
+(cl-defgeneric codex-ide--backend-available-p (_backend)
+  "Return non-nil when the program of BACKEND is installed."
+  (and (executable-find codex-ide-cli-path) t))
+
+(defun codex-ide--available-backends ()
+  "Return the backends whose program is installed, or Codex when none is."
+  (or (seq-filter #'codex-ide--backend-available-p codex-ide-backends)
+      (list 'codex)))
+
+(cl-defgeneric codex-ide--backend-query-session (_backend directory)
+  "Return a session to ask BACKEND about threads, starting one if needed.
+DIRECTORY is where it runs."
+  (codex-ide--prepare-session-operations)
+  (codex-ide--ensure-query-session-for-thread-selection directory))
+
+(defun codex-ide--query-session-for-thread (thread-id directory)
+  "Return a session in DIRECTORY to ask its backend about THREAD-ID."
+  (codex-ide--backend-query-session (codex-ide--thread-backend thread-id)
+                                    directory))
+
+(cl-defgeneric codex-ide--check-resumable (_backend _thread-id)
+  "Signal an error when BACKEND cannot resume THREAD-ID now."
+  nil)
+
+(cl-defgeneric codex-ide--set-resumed-thread (_session _thread-id)
+  "Tell SESSION, before it is started, that it will resume THREAD-ID.
+Codex is told later, by `codex-ide--resume-thread'."
+  nil)
+
 (cl-defun codex-ide--create-process-session-internal
-    (&key reuse-buffer reuse-name-suffix query-only (backend 'codex))
+    (&key reuse-buffer reuse-name-suffix query-only (backend 'codex) resume)
   "Create a new session for the current working directory.
-BACKEND is the symbol of the backend that runs it.
+BACKEND is the symbol of the backend that runs it, and RESUME the id of the
+thread it will resume, if any.
 When QUERY-ONLY is non-nil, create a headless session used only for
 protocol requests such as thread listing."
   (let ((working-dir (codex-ide--get-working-directory))
@@ -355,6 +385,8 @@ protocol requests such as thread listing."
            (daemon-transport (and (eq backend 'codex)
                                   (eq codex-ide-app-server-transport
                                       'daemon))))
+      (when resume
+        (codex-ide--set-resumed-thread session resume))
       (condition-case err
           (progn
             (when daemon-transport
@@ -422,19 +454,23 @@ protocol requests such as thread listing."
          (signal 'user-error
                  (list
                   (codex-ide--format-session-error-message
-                   (codex-ide--classify-session-error
+                   (codex-ide--classify-error-of-session
+                    session
                     (error-message-string err)
                     (or command (codex-ide--session-command session)))
                    (codex-ide--extract-error-text
                     (error-message-string err)
                     (or command (codex-ide--session-command session)))
-                   "Codex startup failed"))))))))
+                   (format "%s startup failed"
+                           (codex-ide--backend-name backend))))))))))
 
 (defun codex-ide--create-process-session
-    (&optional reuse-buffer reuse-name-suffix backend)
+    (&optional reuse-buffer reuse-name-suffix backend resume)
   "Create a new session for the current working directory.
-BACKEND is the symbol of the backend that runs it, `codex' by default."
+BACKEND is the symbol of the backend that runs it, `codex' by default.
+RESUME is the id of the thread it will resume, if any."
   (codex-ide--create-process-session-internal
+   :resume resume
    :backend (or backend 'codex)
    :reuse-buffer reuse-buffer
    :reuse-name-suffix reuse-name-suffix))
@@ -557,8 +593,11 @@ Return nil when the Codex CLI is not available."
   "Show THREAD-ID in DIRECTORY, resuming it into a session when needed."
   (let* ((directory (codex-ide--normalize-directory
                      (or directory (codex-ide--get-working-directory))))
+         (backend (codex-ide--thread-backend thread-id))
          (session (or (codex-ide--session-for-thread-id-any thread-id)
-                      (codex-ide--reusable-idle-session-for-directory directory))))
+                      (and (eq backend 'codex)
+                           (codex-ide--reusable-idle-session-for-directory
+                            directory)))))
     (prog1
         (if session
             (progn
@@ -570,8 +609,10 @@ Return nil when the Codex CLI is not available."
               (unless (codex-ide--session-metadata-get session :rate-limits)
                 (codex-ide--schedule-usage-refresh session))
               session)
+          (codex-ide--check-resumable backend thread-id)
           (let ((default-directory directory))
-            (setq session (codex-ide--create-process-session)))
+            (setq session (codex-ide--create-process-session
+                           nil nil backend thread-id)))
           (codex-ide--initialize-session session)
           (codex-ide--resume-thread-into-session session thread-id "Resumed")
           (codex-ide--update-header-line session)
@@ -822,7 +863,7 @@ backend that runs a new session, `codex' by default."
             (unless (codex-ide-session-output-prefix-inserted session)
               (codex-ide--ensure-input-prompt session))
             (message "%s started in %s"
-                     (capitalize (symbol-name (or backend 'codex)))
+                     (codex-ide--backend-name (or backend 'codex))
                      (file-name-nondirectory (directory-file-name working-dir)))
             session))
       (error
@@ -832,7 +873,8 @@ backend that runs a new session, `codex' by default."
                  (codex-ide--render-session-error
                   created-session
                   (list (error-message-string err) stderr-tail)
-                  "Codex startup failed")))
+                  (format "%s startup failed"
+                          (codex-ide--agent-name created-session)))))
            (when (process-live-p (codex-ide-session-process created-session))
              (delete-process (codex-ide-session-process created-session)))
            (codex-ide--show-session-buffer created-session)
@@ -843,7 +885,8 @@ backend that runs a new session, `codex' by default."
                           (codex-ide--extract-error-text
                            (error-message-string err)
                            stderr-tail)
-                          "Codex startup failed")))))
+                          (format "%s startup failed"
+                          (codex-ide--agent-name created-session)))))))
        (signal (car err) (cdr err)))
       (quit
        (when created-session
@@ -919,7 +962,8 @@ Garbage collection is deferred while a large LINE is parsed and handled."
             (codex-ide--update-header-line session)
             (codex-ide-transcript-append-to-buffer
              buffer
-             (format "\n[Codex process %s]\n" (string-trim event))
+             (format "\n[%s process %s]\n"
+                     (codex-ide--agent-name session) (string-trim event))
              'shadow))
         ;; What it said last, usually why it exited, may still be unread.
         (when-let* ((stderr (codex-ide-session-stderr-process session))
@@ -930,7 +974,8 @@ Garbage collection is deferred while a large LINE is parsed and handled."
                 session
                 (list (string-trim event)
                       (codex-ide--session-metadata-get session :stderr-tail))
-                "Codex process exited")))
+                (format "%s process exited"
+                        (codex-ide--agent-name session)))))
           (codex-ide--recover-from-session-error session classification)))
       (unless (process-live-p process)
         (codex-ide-log-message session "Process exited")
@@ -1012,7 +1057,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
         (let ((kill-buffer-query-functions nil))
           (kill-buffer buffer)))
       (codex-ide--cleanup-session session)
-      (message "Stopped Codex in %s"
+      (message "Stopped %s in %s"
+               (codex-ide--agent-name session)
                (file-name-nondirectory (directory-file-name working-dir))))
      ((buffer-live-p buffer)
       (when session
@@ -1073,7 +1119,7 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
           (codex-ide--schedule-usage-refresh new-session)
           (codex-ide--track-active-buffer)
           (message "Reset %s in %s"
-                   (capitalize (symbol-name backend))
+                   (codex-ide--backend-name backend)
                    (file-name-nondirectory (directory-file-name working-dir)))
           new-session)
       (error
@@ -1083,7 +1129,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
                  (codex-ide--render-session-error
                   new-session
                   (list (error-message-string err) stderr-tail)
-                  "Codex reset failed")))
+                  (format "%s reset failed"
+                          (codex-ide--agent-name new-session)))))
            (when (process-live-p (codex-ide-session-process new-session))
              (delete-process (codex-ide-session-process new-session)))
            (codex-ide--show-session-buffer new-session)
@@ -1094,7 +1141,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
                           (codex-ide--extract-error-text
                            (error-message-string err)
                            stderr-tail)
-                          "Codex reset failed")))))
+                          (format "%s reset failed"
+                          (codex-ide--agent-name new-session)))))))
        (signal (car err) (cdr err))))))
 
 ;;;###autoload
@@ -1126,7 +1174,7 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
              (codex-ide--set-session-status session "running" 'interrupt-failed)
              (codex-ide--update-header-line session)
              (signal (car err) (cdr err))))
-          (message "Sent interrupt to Codex"))
+          (message "Sent interrupt to %s" (codex-ide--agent-name session)))
       (user-error "No active Codex turn to interrupt"))))
 
 (provide 'codex-ide-session)

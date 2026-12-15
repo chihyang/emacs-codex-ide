@@ -23,6 +23,8 @@
 ;;   reasoning            summary: list of strings; content
 ;;   plan                 text
 ;;   commandExecution     command, cwd, aggregatedOutput, exitCode,
+;;                        title (shown instead of the command, when it
+;;                        is the agent's own tool and no shell command),
 ;;                        durationMs, commandActions: list of
 ;;                        ((type . "read"|"search"|"listFiles"|"unknown")
 ;;                         (command . C) (name . N) (path . P) (query . Q))

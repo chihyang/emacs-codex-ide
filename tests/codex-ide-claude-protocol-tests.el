@@ -306,7 +306,7 @@
 (ert-deftest codex-ide-claude-sessions-never-run-codex-requests ()
   (codex-ide-claude-test-with-session session
     (let ((count (length (codex-ide-claude-test--sent session))))
-      (should-error (codex-ide--list-threads session) :type 'user-error)
+      (should-error (codex-ide--list-plugins session) :type 'user-error)
       (should-error (codex-ide--request-async session "x" nil #'ignore)
                     :type 'user-error)
       (should (= count (length (codex-ide-claude-test--sent session)))))
@@ -326,6 +326,24 @@
       (should (eq (codex-ide-session-buffer new) buffer))
       (should-not (equal (codex-ide-session-thread-id new)
                          (codex-ide-session-thread-id session))))))
+
+(ert-deftest codex-ide-claude-messages-name-claude ()
+  (codex-ide-claude-test-with-session session
+    (codex-ide-claude-test--init session)
+    (codex-ide--handle-session-event
+     session 'error
+     '(:error-info ((message . "Unauthorized") (http-status . 401))))
+    (should (string-match-p "Claude authentication failed" (buffer-string)))
+    (should (string-match-p "/login" (buffer-string)))
+    (should-not (string-match-p "codex login" (buffer-string)))))
+
+(ert-deftest codex-ide-claude-unreadable-messages-are-skipped ()
+  (codex-ide-claude-test-with-session session
+    (cl-letf (((symbol-function 'codex-ide-claude-events-translate)
+               (lambda (&rest _) (error "Unknown form"))))
+      (codex-ide-claude-test--receive session '((type . "new"))))
+    (codex-ide-claude-test--init session)
+    (should (codex-ide-session-current-turn-id session))))
 
 (provide 'codex-ide-claude-protocol-tests)
 

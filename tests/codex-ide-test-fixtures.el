@@ -220,6 +220,11 @@ Tables are drawn with `│' or `|' depending on the language environment,
 so each `|' in ROW matches either."
   (replace-regexp-in-string "|" "[|│]" (regexp-quote row) t t))
 
+;; Tests must not list the user's own sessions of other agents, so only tests
+;; of those agents enable them, with directories of their own.
+(require 'codex-ide)
+(setq codex-ide-backends '(codex))
+
 (provide 'codex-ide-test-fixtures)
 
 ;;; codex-ide-test-fixtures.el ends here

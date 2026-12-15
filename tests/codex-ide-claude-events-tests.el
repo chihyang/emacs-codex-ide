@@ -134,12 +134,17 @@ JSON is parsed as codex-ide-protocol-receive.el does."
     (should (equal (plist-get (cdr (nth 2 events)) :delta) "Hello"))))
 
 (ert-deftest codex-ide-claude-events-plan-is-shown ()
-  (let ((plans (codex-ide-claude-events-tests--of
-                'plan-delta
-                (codex-ide-claude-events-tests--translate
-                 (codex-ide-claude-events-tests--messages "plan")))))
-    (should (= (length plans) 1))
-    (should (string-search "epsilon" (plist-get (car plans) :delta)))))
+  (let* ((events (codex-ide-claude-events-tests--translate
+                  (codex-ide-claude-events-tests--messages "plan")))
+         (items (mapcar (lambda (data) (plist-get data :item))
+                        (codex-ide-claude-events-tests--of
+                         'item-completed events))))
+    ;; Once, as a reply, and not also as the file Claude wrote it to.
+    (should (= 1 (cl-count-if
+                  (lambda (item)
+                    (and (equal (alist-get 'type item) "agentMessage")
+                         (string-prefix-p "## Context" (alist-get (quote text) item))))
+                  items)))))
 
 (ert-deftest codex-ide-claude-events-error-is-reported-once ()
   (let* ((events (codex-ide-claude-events-tests--translate

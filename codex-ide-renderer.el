@@ -374,7 +374,10 @@ settle before Codex samples `default' and stores derived concrete colors."
            (face (codex-ide-renderer-status-face status)))
       (concat
        " "
-       (propertize "Codex" 'face 'mode-line-emphasis)
+       (propertize (if (fboundp 'codex-ide--agent-name)
+                       (codex-ide--agent-name session)
+                     "Codex")
+                   'face 'mode-line-emphasis)
        ":"
        (propertize label 'face face)
        " "))))

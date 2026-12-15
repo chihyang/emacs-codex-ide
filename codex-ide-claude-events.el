@@ -244,9 +244,15 @@ When it was not streamed, they also start it and show its text."
   (if (equal (alist-get 'name block) "ExitPlanMode")
       ;; The plan itself; the question whether to carry it out is a request.
       (when-let* ((plan (alist-get 'plan (alist-get 'input block))))
-        (list (codex-ide-claude-events--event
-               state 'plan-delta
-               :item-id (alist-get 'id block) :delta (string-trim plan))))
+        ;; A plan is markdown and arrives whole, so it is shown as a reply.
+        (let ((item `((id . ,(alist-get 'id block)) (type . "agentMessage")
+                      (text . ,(string-trim plan)))))
+          (list (codex-ide-claude-events--event state 'item-started :item item)
+                (codex-ide-claude-events--event
+                 state 'message-delta
+                 :item-id (alist-get 'id item) :delta (alist-get 'text item))
+                (codex-ide-claude-events--event
+                 state 'item-completed :item item))))
     (when-let* ((item (codex-ide-claude-items-start block)))
       (push (cons (alist-get 'id item) item)
             (codex-ide-claude-events-state-items state))

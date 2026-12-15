@@ -154,6 +154,25 @@
 		    :guidance nil)))))
     classification))
 
+(cl-defgeneric codex-ide--login-guidance (_session)
+  "Return how the user logs in to the agent of SESSION."
+  "Run `codex login` and retry.")
+
+(defun codex-ide--classify-error-of-session (session &rest values)
+  "Return the classification of the error VALUES, worded for SESSION's agent."
+  (let ((classification (copy-sequence
+                         (apply #'codex-ide--classify-session-error values)))
+        (name (codex-ide--agent-name session)))
+    (dolist (key '(:summary :guidance))
+      (when-let* ((text (plist-get classification key)))
+        (setq classification
+              (plist-put classification key
+                         (string-replace "Codex" name text)))))
+    (if (eq (plist-get classification :kind) 'auth)
+        (plist-put classification :guidance
+                   (codex-ide--login-guidance session))
+      classification)))
+
 (defun codex-ide--format-session-error-summary (classification &optional prefix)
   "Format a one-line summary from CLASSIFICATION and optional PREFIX."
   (string-join
@@ -183,7 +202,8 @@
      session
      (format "[%s]"
              (or (plist-get classification :summary)
-                 "Codex request failed")))))
+                 (format "%s request failed"
+                         (codex-ide--agent-name session)))))))
 
 (provide 'codex-ide-errors)
 

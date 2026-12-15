@@ -31,7 +31,7 @@
     (unless (process-live-p (codex-ide-session-process session))
       (user-error "The current Codex session is not running"))
     (codex-ide--start-thread-compaction session thread-id)
-    (message "Codex context compaction started")
+    (message "%s context compaction started" (codex-ide--agent-name session))
     ;; Tell the transcript slash-command controller that app-server will emit
     ;; a turn for this operation.  It must leave prompt restoration to that
     ;; turn instead of inserting an idle prompt in the meantime.

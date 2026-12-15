@@ -70,9 +70,10 @@ Keys are cons cells of the form `(DIRECTORY . THREAD-ID)'."
   (let ((metadata (make-hash-table :test #'equal))
         (loaded-directories (make-hash-table :test #'equal)))
     (dolist (session sessions)
-      (let ((directory (codex-ide-session-directory session)))
-        (unless (gethash directory loaded-directories)
-          (puthash directory t loaded-directories)
+      (let* ((directory (codex-ide-session-directory session))
+             (place (cons (codex-ide-session-backend session) directory)))
+        (unless (gethash place loaded-directories)
+          (puthash place t loaded-directories)
           (condition-case nil
               (dolist (thread (codex-ide--thread-list-data session))
                 (puthash (cons directory (alist-get 'id thread))
