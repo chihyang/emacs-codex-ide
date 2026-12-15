@@ -149,9 +149,59 @@ not know.
 
 - [ ] Check the fork graph with families of Claude forks
 - [ ] Subagents' own messages (they carry `parent_tool_use_id`)
-- [ ] Slash commands and skills
 - [ ] Context details (`get_context_usage`)
-- [-] Codex plugins, archiving: Claude has no counterpart
+- [-] Archiving: Claude has no counterpart
+
+### 9. Skills, Claude's own commands, and plugins (design, 2026-12-15)
+
+**Using skills: one UI, the backend does the rest.**  `$` mentions a skill in
+every session.  The UI knows nothing of how an agent runs one:
+
+- The backend provides the completion list: name, description, and, if the
+  skill takes arguments, a hint of them.  Codex gives what it gives now;
+  Claude gives what it reports when a session starts.
+- The UI inserts `$name`, shows the hint, and lets the user type arguments
+  after it, as any text.
+- The UI sends a skill as codex-ide's own input part, as now.  The backend
+  turns it into what its agent wants: for Codex its `skill` item, for Claude
+  `/name arguments`.
+
+What stands in the way now:
+
+- A mention needs the path of a `SKILL.md`, which Claude does not report.  The
+  path has to become the backend's own value, which the UI only hands back.
+- Skill names have no `:` in the UI, but Claude's plugins have names such as
+  `codex:review`.
+- Claude runs a command only when the message starts with it, so the Emacs
+  context cannot come first as it does now.
+
+Steps, the first two from `main` with Codex unchanged:
+
+- [ ] Skills without a path, with `:` in names, and with argument hints
+- [ ] `/skills` split from using skills: a feature for managing them
+- [ ] Claude's list, and `$name arguments` sent as `/name arguments`
+- [ ] The list refreshed when Claude's skills change
+
+**Claude's other commands**, such as `/context` and `/usage`, are not skills.
+
+- [ ] Offer them after codex-ide's own in `/`, also listed by the backend.
+      Where names clash, codex-ide's wins.  `/clear` is left out at first: it
+      moves to a new conversation with another id.
+
+**Managing skills: later.**  Claude reports names and descriptions, and no way
+was found yet to switch single skills on or off.  `/skills` stays Codex's.
+
+**Plugins: undecided, nothing is built until it is.**  Both agents can list,
+install, remove, enable, and disable plugins (Claude by `claude plugin`, with
+a list in JSON).  Decided so far: the two agents' plugins are never shown
+together in one list.  To decide:
+
+- Is it one browser that shows the plugins of one agent at a time, named in
+  its title, or something else?
+- Which agent's, when it is opened outside a session?
+- How are Claude's install scopes (user, project, local) shown and chosen?
+- A running Claude uses a change only after `/reload-plugins`.  Does codex-ide
+  send that by itself, or offer it?
 
 ## Decisions
 
@@ -173,7 +223,22 @@ not know.
   one list of modes for both, so its backend keeps them apart: a level chosen
   while planning is used once planning ends.
 
+- **Skills have one UI in every session** (2026-12-15, by the user).  The
+  backend provides the list and translates a skill with its arguments into
+  what its agent understands.  See section 9.
+
+- **No list mixes the plugins of two agents** (2026-12-15, by the user).
+
 ## Open questions
 
+- What does `$name` in the middle of a prompt mean to Claude, or two of them
+  in one prompt?  Codex allows both, but Claude's commands only start a
+  message.  Perhaps naming the skill in the text is enough, since Claude can
+  run skills by itself.  To test.
+- Claude reports skills and other commands in one list.  Its message at the
+  start of a turn seems to name the skills separately, but that comes only
+  with the first prompt.  How to tell them apart before that?
+- Skills run during a turn: a command sent then ran as a turn of its own after
+  the current one, in one test.  Codex's steering adds to the current turn.
 - Does a running turn survive quitting Emacs?  Codex's daemon keeps it;
   Claude's process probably ends with Emacs.
