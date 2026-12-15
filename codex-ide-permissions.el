@@ -165,6 +165,37 @@ SCOPE and SESSION are as in `codex-ide-config-apply-values'.  Signal a
       (_ (list nil))))
    "Go on?"))
 
+(defun codex-ide-permissions-confirm-snapshot (snapshot)
+  "Let the user confirm restoring SNAPSHOT if it gives a dangerous level.
+SNAPSHOT is from `codex-ide-config-history'.  Signal a `user-error' when the
+user declines."
+  (let ((globals (and (plist-get snapshot :restore-globals)
+                      (plist-get snapshot :globals))))
+    (codex-ide-permissions-confirm
+     (or (and globals (codex-ide-permissions-settings-warning nil globals))
+         (seq-some
+          (lambda (entry)
+            (let ((session (plist-get entry :session))
+                  (overrides (plist-get entry :overrides))
+                  (values nil))
+              (when (and (codex-ide-session-p session)
+                         (buffer-live-p (codex-ide-session-buffer session)))
+                ;; All of them, since settings without an override in
+                ;; SNAPSHOT go back to the default.
+                (dolist (key (codex-ide-config--keys))
+                  (setq values
+                        (plist-put
+                         values key
+                         (cond
+                          ((plist-member overrides key)
+                           (plist-get overrides key))
+                          (globals (plist-get globals key))
+                          (t (codex-ide-config--default-value key
+                                                              session))))))
+                (codex-ide-permissions-settings-warning session values))))
+          (plist-get snapshot :sessions)))
+     "Go on?")))
+
 (provide 'codex-ide-permissions)
 
 ;;; codex-ide-permissions.el ends here

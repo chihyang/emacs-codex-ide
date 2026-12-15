@@ -144,6 +144,43 @@
           (codex-ide-settings-change 'fast :value "on")
           (should (= asked 1)))))))
 
+;; Undoing goes back to Full access in three ways: as the session's own
+;; setting, as the default it follows, and as the default of new sessions.
+(ert-deftest codex-ide-permissions-restoring-full-access-is-confirmed ()
+  (dolist (way '(own default new))
+    (codex-ide-permissions-test--with-session
+      (let* ((asked 0) answer
+             (codex-ide--sessions (list session))
+             (full (codex-ide-permissions-test--level session 'full-access))
+             (ask (codex-ide-permissions-test--level session 'ask))
+             (scope (if (eq way 'new) 'future-sessions 'this-session)))
+        (pcase way
+          ('own (codex-ide-permissions-apply session full 'this-session))
+          (_ (codex-ide-permissions-apply session full 'future-sessions)))
+        (codex-ide-permissions-apply session ask scope)
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (_prompt) (cl-incf asked) answer)))
+          (should-error (codex-ide-config-restore-last) :type 'user-error)
+          (should (= asked 1))
+          (should (equal (codex-ide-permissions-label
+                          (unless (eq way 'new) session))
+                         "Ask"))
+          (should (= (length codex-ide-config-history) 2))
+          (should-error (codex-ide-config-restore-history-entry
+                         (car codex-ide-config-history))
+                        :type 'user-error)
+          (setq answer t)
+          (codex-ide-config-restore-last)
+          (should (equal (codex-ide-permissions-label
+                          (unless (eq way 'new) session))
+                         "Full access"))
+          ;; Going back to a harmless level is not asked about.
+          (setq asked 0)
+          (codex-ide-config-restore-last)
+          (should (= asked 0))
+          (should (equal (codex-ide-permissions-label session) "Ask"))
+          (should-not codex-ide-config-history))))))
+
 (provide 'codex-ide-permissions-tests)
 
 ;;; codex-ide-permissions-tests.el ends here

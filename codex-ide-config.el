@@ -24,6 +24,8 @@
 (declare-function codex-ide--reasoning-effort-options "codex-ide-protocol"
                   (&optional model session))
 
+(autoload 'codex-ide-permissions-confirm-snapshot "codex-ide-permissions")
+
 (defvar codex-ide-model)
 (defvar codex-ide--model-list-interaction-cache)
 (defvar codex-ide-fast)
@@ -699,7 +701,8 @@ Return the number of live sessions affected."
                 candidates))))
 
 (defun codex-ide-config--restore-snapshot (snapshot)
-  "Restore config state from SNAPSHOT."
+  "Restore config state from SNAPSHOT, when the user confirms if it is dangerous."
+  (codex-ide-permissions-confirm-snapshot snapshot)
   (when (plist-get snapshot :restore-globals)
     (codex-ide-config--restore-global-values (plist-get snapshot :globals)))
   (dolist (entry (plist-get snapshot :sessions))
@@ -724,8 +727,9 @@ Return the number of live sessions affected."
   (interactive)
   (unless codex-ide-config-history
     (user-error "No Codex config history to restore"))
-  (let ((entry (pop codex-ide-config-history)))
+  (let ((entry (car codex-ide-config-history)))
     (codex-ide-config--restore-snapshot (plist-get entry :before))
+    (pop codex-ide-config-history)
     (message "Restored previous Codex config: %s"
              (codex-ide-config-format-history-entry entry))))
 
