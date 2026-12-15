@@ -27,6 +27,7 @@
 (autoload 'codex-ide-compact "codex-ide-compaction" nil t)
 (autoload 'codex-ide--fork-thread-id "codex-ide-protocol")
 (autoload 'codex-ide--backend-slash-commands "codex-ide-protocol")
+(autoload 'codex-ide--backend-slash-command-p "codex-ide-protocol")
 (autoload 'codex-ide--show-or-resume-thread "codex-ide-session")
 (autoload 'codex-ide-change-working-directory "codex-ide-session" nil t)
 (autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
@@ -332,10 +333,6 @@ and HINT describes its arguments, or is nil."
                               codex-ide-slash-commands)
                   (codex-ide-slash-command--backend-entries session))))
 
-(defun codex-ide-slash-command--backend-entry (name session)
-  "Return SESSION's native command entry for NAME."
-  (assoc name (codex-ide-slash-command--backend-entries session)))
-
 (defun codex-ide-slash-command-lookup (name)
   "Return the slash command entry for NAME, or nil."
   (cl-find name codex-ide-slash-commands
@@ -414,7 +411,7 @@ unsupported arguments."
            (entry (and (not (string-empty-p name))
                        (codex-ide-slash-command-lookup name))))
       (unless entry
-        (unless (codex-ide-slash-command--backend-entry name session)
+        (unless (codex-ide--backend-slash-command-p session name)
           (user-error "Unrecognized command '%s'" display)))
       (when entry
         (unless (codex-ide-slash-command-supported-p entry session)

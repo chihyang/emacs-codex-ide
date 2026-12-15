@@ -188,6 +188,32 @@
       (should (equal (alist-get 'type message) "user"))
       (should (equal (alist-get 'text (car content)) "/context")))))
 
+(ert-deftest codex-ide-claude-runs-what-it-reported-after-either-sign ()
+  (codex-ide-claude-test-with-session session
+    (dolist (case '(("/example:review a.el" . "/example:review a.el")
+                    ("$context" . "/context")
+                    ("$unknown x" . "$unknown x")))
+      (should-not (and (string-prefix-p "/" (car case))
+                       (codex-ide-slash-command-resolve-prompt
+                        (car case) session)))
+      (should (equal (mapcar (lambda (block) (alist-get 'text block))
+                             (codex-ide-claude--input-blocks
+                              `((:type text :text ,(car case))) session))
+                     (list (cdr case)))))
+    (dolist (prompt '("/clear" "/unknown"))
+      (should-error (codex-ide-slash-command-resolve-prompt prompt session)
+                    :type 'user-error))
+    ;; The picker still offers skills only with `$'.
+    (should-not (member "example:review"
+                        (codex-ide-slash-command-names session)))))
+
+(ert-deftest codex-ide-codex-sessions-run-only-local-slash-commands ()
+  (let ((session (make-codex-ide-session)))
+    (should-not (codex-ide--backend-slash-command-p session "context"))
+    (should (codex-ide-slash-command-resolve-prompt "/status" session))
+    (should-error (codex-ide-slash-command-resolve-prompt "/context" session)
+                  :type 'user-error)))
+
 (ert-deftest codex-ide-claude-submits-slash-commands-with-arguments ()
   (codex-ide-claude-test-with-session session
     (codex-ide--replace-current-input session "/context all of it")

@@ -50,6 +50,7 @@
 ;;              `codex-ide--read-rate-limits'
 ;;   Extensions `codex-ide--list-skills', `codex-ide--set-skill-enabled',
 ;;              `codex-ide--backend-slash-commands',
+;;              `codex-ide--backend-slash-command-p',
 ;;              `codex-ide--list-plugins', `codex-ide--read-plugin',
 ;;              `codex-ide--install-plugin', `codex-ide--uninstall-plugin',
 ;;              `codex-ide--set-plugin-enabled' (most with -async variants)
@@ -685,6 +686,12 @@ They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
   "Return the commands the session's agent runs itself.
 Each is a plist (:name :description :argument-hint); the hint can be nil."
   nil)
+
+(cl-defgeneric codex-ide--backend-slash-command-p (session name)
+  "Return non-nil when the agent of SESSION runs /NAME itself.
+It may run more than `codex-ide--backend-slash-commands' offers."
+  (seq-some (lambda (command) (equal (plist-get command :name) name))
+            (codex-ide--backend-slash-commands session)))
 
 (cl-defgeneric codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.

@@ -191,6 +191,9 @@ Steps, the first two from `main` with Codex unchanged:
 - [x] Choosing one of them in `/` inserts it, so that arguments can be typed;
       codex-ide's own commands take none and are still submitted at once.
       Claude's hints cannot decide this: `/goal` has none.
+- [x] A typed name runs after `/` or `$` if Claude reported it, whichever
+      list offers it: which commands are skills is not known before the first
+      turn.  The UI only asks the backend whether its agent runs the name.
 
 Claude's [command metadata](https://code.claude.com/docs/en/agent-sdk/typescript#slashcommand)
 marks native commands with `builtin`. The first turn's `skills` list
