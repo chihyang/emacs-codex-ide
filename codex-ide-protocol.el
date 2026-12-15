@@ -24,8 +24,12 @@
 ;;
 ;; Backend operations.  The UI asks the backend for things only through
 ;; these functions, one per operation; it never names a Codex method or
-;; builds request params.  A second backend would be supported here, by
-;; dispatching inside each function.
+;; builds request params.
+;;
+;; The operations other backends support are generic functions, dispatching on
+;; the session's class; their default implementation is Codex's.  Asking a
+;; session of another backend for any other operation is an error, signaled by
+;; `codex-ide--require-codex-backend' before anything is sent.
 ;;
 ;;   Session    `codex-ide--initialize-app-server'
 ;;   Threads    `codex-ide--start-thread', `codex-ide--resume-thread',
@@ -92,6 +96,13 @@ DESCRIPTION names VALUE in the error, such as \"thread id\"."
   (unless (and (stringp value) (not (string-empty-p value)))
     (error "Invalid %s: %S" description value)))
 
+(defun codex-ide--require-codex-backend (session method)
+  "Signal an error unless SESSION can be asked Codex's METHOD."
+  (unless (codex-ide--codex-session-p session)
+    (user-error "Not available in %s sessions (%s)"
+                (capitalize (symbol-name (codex-ide-session-backend session)))
+                method)))
+
 (defun codex-ide--next-request-id (&optional session)
   "Return the next request id for SESSION."
   (setq session (codex-ide--require-session session))
@@ -128,6 +139,7 @@ DESCRIPTION names VALUE in the error, such as \"thread id\"."
 (defun codex-ide--request-sync (&optional session method params)
   "Send METHOD with PARAMS to SESSION and wait for the response."
   (setq session (codex-ide--require-session session))
+  (codex-ide--require-codex-backend session method)
   (let* ((id (codex-ide--next-request-id session))
          (done nil)
          (result nil)
@@ -173,6 +185,7 @@ DESCRIPTION names VALUE in the error, such as \"thread id\"."
 (defun codex-ide--request-async (session method params callback)
   "Send METHOD with PARAMS to SESSION and invoke CALLBACK on response."
   (setq session (codex-ide--require-session session))
+  (codex-ide--require-codex-backend session method)
   (let* ((id (codex-ide--next-request-id session))
          (pending (codex-ide-session-pending-requests session)))
     (codex-ide-log-message session "Starting asynchronous request %s (id=%s)" method id)
@@ -351,7 +364,7 @@ fails for such a thread, return its metadata, which has no turns."
   "Return thread metadata from a `thread/read' RESPONSE."
   (or (alist-get 'thread response) response))
 
-(defun codex-ide--start-thread-compaction (&optional session thread-id)
+(cl-defgeneric codex-ide--start-thread-compaction (session &optional thread-id)
   "Start first-class context compaction for THREAD-ID using SESSION."
   (setq session (codex-ide--require-session session))
   (codex-ide--require-id thread-id "thread id")
@@ -365,7 +378,7 @@ fails for such a thread, return its metadata, which has no turns."
 ERROR is what an asynchronous request's callback receives."
   (and (listp error) (alist-get 'message error)))
 
-(defun codex-ide--initialize-app-server (session)
+(cl-defgeneric codex-ide--initialize-app-server (session)
   "Send the `initialize' handshake for SESSION."
   (codex-ide--request-sync
    session
@@ -375,7 +388,7 @@ ERROR is what an asynchronous request's callback receives."
      (capabilities . ((experimentalApi . t)
                       ,@(codex-ide-mcp-elicitation-capabilities))))))
 
-(defun codex-ide--start-thread (session &optional buffer)
+(cl-defgeneric codex-ide--start-thread (session &optional buffer)
   "Start a new thread for SESSION and return its id.
 The thread's settings are read in BUFFER, SESSION's buffer by default.
 SESSION forgets its model, then remembers the model and reasoning effort
@@ -413,7 +426,7 @@ THREAD is as `codex-ide--read-thread' returns it, or nil."
   (codex-ide--clear-session-model-name session)
   (codex-ide--remember-model-name session thread))
 
-(defun codex-ide--unsubscribe-thread (session thread-id)
+(cl-defgeneric codex-ide--unsubscribe-thread (session thread-id)
   "Stop SESSION receiving notifications for THREAD-ID."
   (codex-ide--request-sync
    session "thread/unsubscribe" `((threadId . ,thread-id))))
@@ -440,7 +453,7 @@ INPUT is a list of plists, each one of:
         (type (error "Unknown user input type: %S" type))))
     input)))
 
-(defun codex-ide--steer-turn (session thread-id turn-id input)
+(cl-defgeneric codex-ide--steer-turn (session thread-id turn-id input)
   "Add user INPUT to the running turn TURN-ID of THREAD-ID in SESSION.
 INPUT is as `codex-ide--user-input-items' describes it."
   (codex-ide--request-sync
@@ -450,7 +463,7 @@ INPUT is as `codex-ide--user-input-items' describes it."
      (expectedTurnId . ,turn-id)
      (input . ,(codex-ide--user-input-items input)))))
 
-(defun codex-ide--interrupt-turn (session turn-id)
+(cl-defgeneric codex-ide--interrupt-turn (session turn-id)
   "Interrupt the running turn TURN-ID of SESSION's thread."
   (codex-ide--request-sync
    session
@@ -458,7 +471,7 @@ INPUT is as `codex-ide--user-input-items' describes it."
    `((threadId . ,(codex-ide-session-thread-id session))
      (turnId . ,turn-id))))
 
-(defun codex-ide--read-rate-limits (session callback)
+(cl-defgeneric codex-ide--read-rate-limits (session callback)
   "Read SESSION's account rate limits, then call CALLBACK.
 CALLBACK receives the rate limits, converted as in
 codex-ide-protocol-payloads.el, and an error, as for
@@ -657,7 +670,7 @@ They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
       (error "App server returned invalid collaboration mode presets"))
     (codex-ide-protocol-payloads-collaboration-modes data)))
 
-(defun codex-ide--list-skills-async (session force-reload callback)
+(cl-defgeneric codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk.
 CALLBACK is called with the skills, converted as in
@@ -1038,6 +1051,7 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (let ((token (list 'model-name-request)))
     (when (and session
+               (codex-ide--codex-session-p session)
                (codex-ide--session-model-needs-refresh-p session)
                (not (consp (codex-ide--session-metadata-get
                             session
@@ -1063,8 +1077,20 @@ SORT-KEY defaults to `updated_at'.  Follow every server pagination cursor."
   "Request SESSION's server-derived model name once, without blocking."
   (codex-ide--request-server-model-name session))
 
+(cl-defgeneric codex-ide--backend-models (_session)
+  "Return the models SESSION's own backend offers, or nil.
+They are in the form of Codex's model entries.  Codex's models are asked
+for by workspace instead, in `codex-ide--available-models'."
+  nil)
+
 (defun codex-ide--available-models (&optional session)
   "Return visible model entries for SESSION's workspace, or nil on failure."
+  (if (and session (not (codex-ide--codex-session-p session)))
+      (codex-ide--backend-models session)
+    (codex-ide--available-codex-models session)))
+
+(defun codex-ide--available-codex-models (&optional session)
+  "Return Codex's model entries for SESSION's workspace, or nil on failure."
   (let* ((working-dir
           (condition-case nil
               (or (and session (codex-ide-session-directory session))

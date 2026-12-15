@@ -53,6 +53,7 @@
 
 (defvar codex-ide-app-server-transport)
 (defvar codex-ide-cli-path)
+(defvar codex-ide-buffer-name-prefix)
 (defvar codex-ide-cli-extra-flags)
 (defvar codex-ide-new-session-split)
 (defvar codex-ide-display-buffer-pop-up-action)
@@ -298,12 +299,25 @@ for a later resume."
       (erase-buffer)
       (codex-ide-renderer-insert-session-header working-dir))))
 
+(cl-defgeneric codex-ide--session-command (_session)
+  "Return the command that runs SESSION's backend, as a list."
+  (codex-ide--app-server-command))
+
+(cl-defgeneric codex-ide--prepare-backend (_backend)
+  "Ensure the prerequisites for starting a session of BACKEND."
+  (codex-ide--prepare-session-operations))
+
 (cl-defun codex-ide--create-process-session-internal
-    (&key reuse-buffer reuse-name-suffix query-only)
-  "Create a new app-server-backed session for the current working directory.
+    (&key reuse-buffer reuse-name-suffix query-only (backend 'codex))
+  "Create a new session for the current working directory.
+BACKEND is the symbol of the backend that runs it.
 When QUERY-ONLY is non-nil, create a headless session used only for
 protocol requests such as thread listing."
-  (let ((working-dir (codex-ide--get-working-directory)))
+  (let ((working-dir (codex-ide--get-working-directory))
+        (codex-ide-buffer-name-prefix
+         (if (eq backend 'codex)
+             codex-ide-buffer-name-prefix
+           (symbol-name backend))))
     (let* ((process-environment
             (codex-ide--app-server-process-environment process-environment))
            (name-suffix (cond
@@ -321,7 +335,8 @@ protocol requests such as thread listing."
                         name-suffix)
               (file-name-nondirectory (directory-file-name working-dir))))
            (process-connection-type nil)
-           (session (make-codex-ide-session
+           (session (codex-ide--make-backend-session
+                     backend
                      :directory working-dir
                      :name-suffix name-suffix
                      :buffer buffer
@@ -336,11 +351,15 @@ protocol requests such as thread listing."
                      :status "starting"))
            (stderr-process nil)
            (process nil)
-           (daemon-transport (eq codex-ide-app-server-transport 'daemon)))
+           (command nil)
+           (daemon-transport (and (eq backend 'codex)
+                                  (eq codex-ide-app-server-transport
+                                      'daemon))))
       (condition-case err
           (progn
             (when daemon-transport
               (codex-ide--ensure-app-server-daemon))
+            (setq command (codex-ide--session-command session))
             (setq stderr-process
                   (make-pipe-process
                    :name (format "codex-ide-stderr[%s]" process-label)
@@ -353,7 +372,7 @@ protocol requests such as thread listing."
                   (make-process
                    :name (format "codex-ide[%s]" process-label)
                    :buffer nil
-                   :command (codex-ide--app-server-command)
+                   :command command
                    :coding (if daemon-transport 'binary 'utf-8-unix)
                    :filter (if daemon-transport
                                #'codex-ide-websocket-process-filter
@@ -389,7 +408,7 @@ protocol requests such as thread listing."
             (codex-ide-log-message
              session
              "Starting process: %s"
-             (string-join (codex-ide--app-server-command) " "))
+             (string-join command " "))
             (codex-ide--run-session-event
              'created
              session
@@ -405,15 +424,18 @@ protocol requests such as thread listing."
                   (codex-ide--format-session-error-message
                    (codex-ide--classify-session-error
                     (error-message-string err)
-                    (codex-ide--app-server-command))
+                    (or command (codex-ide--session-command session)))
                    (codex-ide--extract-error-text
                     (error-message-string err)
-                    (codex-ide--app-server-command))
+                    (or command (codex-ide--session-command session)))
                    "Codex startup failed"))))))))
 
-(defun codex-ide--create-process-session (&optional reuse-buffer reuse-name-suffix)
-  "Create a new app-server-backed session for the current working directory."
+(defun codex-ide--create-process-session
+    (&optional reuse-buffer reuse-name-suffix backend)
+  "Create a new session for the current working directory.
+BACKEND is the symbol of the backend that runs it, `codex' by default."
   (codex-ide--create-process-session-internal
+   :backend (or backend 'codex)
    :reuse-buffer reuse-buffer
    :reuse-name-suffix reuse-name-suffix))
 
@@ -454,17 +476,32 @@ protocol requests such as thread listing."
   (when-let* ((session (codex-ide--query-only-session-for-directory directory)))
     (codex-ide--teardown-session session t)))
 
+(defun codex-ide--last-active-codex-session-for-directory (directory)
+  "Return the most recently active live session of Codex in DIRECTORY."
+  (let ((session (codex-ide--last-active-session-for-directory directory)))
+    (if (or (null session) (codex-ide--codex-session-p session))
+        session
+      (codex-ide--most-recent-session
+       (seq-filter
+        (lambda (candidate)
+          (and (codex-ide--codex-session-p candidate)
+               (not (codex-ide--query-only-session-p candidate))))
+        (codex-ide--sessions-for-directory
+         (or directory (codex-ide--get-working-directory)) t))))))
+
 (defun codex-ide--query-session-for-thread-selection (&optional directory)
-  "Return a live session suitable for thread selection in DIRECTORY."
+  "Return a live session suitable for thread selection in DIRECTORY.
+It is one of Codex's, whose stored threads are selected from."
   (or (let ((session (codex-ide--session-for-current-buffer)))
         (when (and session
+                   (codex-ide--codex-session-p session)
                    (equal (codex-ide-session-directory session)
                           (codex-ide--normalize-directory
                            (or directory (codex-ide--get-working-directory))))
                    (codex-ide--live-session-p session)
                    (not (codex-ide--query-only-session-p session)))
           session))
-      (codex-ide--last-active-session-for-directory directory)
+      (codex-ide--last-active-codex-session-for-directory directory)
       (codex-ide--query-only-session-for-directory directory)))
 
 (defun codex-ide--prepare-session-operations ()
@@ -509,6 +546,7 @@ Return nil when the Codex CLI is not available."
     (seq-find
      (lambda (session)
        (and (codex-ide--live-session-p session)
+            (codex-ide--codex-session-p session)
             (not (codex-ide--query-only-session-p session))
             (equal (codex-ide-session-directory session) directory)
             (not (codex-ide-session-thread-id session))
@@ -712,9 +750,11 @@ header, and generated buffer name."
         (codex-ide--start-session 'new))
       (codex-ide--session-for-current-project)))
 
-(defun codex-ide--start-session (&optional mode)
-  "Start a Codex session for the current project."
-  (codex-ide--prepare-session-operations)
+(defun codex-ide--start-session (&optional mode backend)
+  "Start a session for the current project.
+MODE is `new', `continue', or `resume'.  BACKEND is the symbol of the
+backend that runs a new session, `codex' by default."
+  (codex-ide--prepare-backend (or backend 'codex))
   (let* ((working-dir (codex-ide--get-working-directory))
          (mode (or mode 'new))
          (query-session nil)
@@ -754,7 +794,8 @@ header, and generated buffer name."
                 (unless (codex-ide--session-metadata-get reused-session :rate-limits)
                   (codex-ide--schedule-usage-refresh reused-session)))
             (setq session (or created-session
-                              (codex-ide--create-process-session))
+                              (codex-ide--create-process-session
+                               nil nil backend))
                   created-session session)
             (codex-ide-log-message session "Starting session in mode %s" mode)
             (codex-ide--initialize-session session)
@@ -780,7 +821,8 @@ header, and generated buffer name."
             (codex-ide--track-active-buffer)
             (unless (codex-ide-session-output-prefix-inserted session)
               (codex-ide--ensure-input-prompt session))
-            (message "Codex started in %s"
+            (message "%s started in %s"
+                     (capitalize (symbol-name (or backend 'codex)))
                      (file-name-nondirectory (directory-file-name working-dir)))
             session))
       (error
@@ -879,6 +921,10 @@ Garbage collection is deferred while a large LINE is parsed and handled."
              buffer
              (format "\n[Codex process %s]\n" (string-trim event))
              'shadow))
+        ;; What it said last, usually why it exited, may still be unread.
+        (when-let* ((stderr (codex-ide-session-stderr-process session))
+                    ((process-live-p stderr)))
+          (accept-process-output stderr 0.1))
         (let ((classification
                (codex-ide--render-session-error
                 session
@@ -988,12 +1034,13 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
          (working-dir (and session (codex-ide-session-directory session)))
          (buffer (and session (codex-ide-session-buffer session)))
          (name-suffix (and session (codex-ide-session-name-suffix session)))
+         (backend (and session (codex-ide-session-backend session)))
          (new-session nil))
     (unless session
       (user-error "Codex reset is only available in a Codex session buffer"))
     (unless (buffer-live-p buffer)
       (user-error "Current Codex session buffer is no longer live"))
-    (codex-ide--prepare-session-operations)
+    (codex-ide--prepare-backend backend)
     (when (and (process-live-p (codex-ide-session-process session))
                (codex-ide-session-thread-id session))
       (codex-ide-log-message
@@ -1007,7 +1054,7 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
     (codex-ide--teardown-session session)
     (let ((default-directory (file-name-as-directory working-dir)))
       (setq new-session
-            (codex-ide--create-process-session buffer name-suffix)))
+            (codex-ide--create-process-session buffer name-suffix backend)))
     (condition-case err
         (progn
           (codex-ide--initialize-session new-session)
@@ -1025,7 +1072,8 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
           (codex-ide--show-session-buffer new-session)
           (codex-ide--schedule-usage-refresh new-session)
           (codex-ide--track-active-buffer)
-          (message "Reset Codex in %s"
+          (message "Reset %s in %s"
+                   (capitalize (symbol-name backend))
                    (file-name-nondirectory (directory-file-name working-dir)))
           new-session)
       (error

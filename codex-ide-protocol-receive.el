@@ -53,7 +53,7 @@
                  (- (length line) limit))
        line))))
 
-(defun codex-ide--process-message-1 (session line)
+(cl-defgeneric codex-ide--process-message-1 (session line)
   "Parse and dispatch JSON LINE for SESSION."
   (let ((message (ignore-errors
                    (json-parse-string line

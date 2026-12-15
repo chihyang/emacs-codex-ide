@@ -39,6 +39,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'codex-ide-protocol)
 (require 'codex-ide-mcp-elicitation)
 (require 'codex-ide-request-user-input)
@@ -154,7 +155,7 @@ PARAMS are the request's params."
      `((decision . ,(codex-ide-protocol-requests--wire-value
                      kind value params))))))
 
-(defun codex-ide-protocol-requests-answer-text (session id value)
+(cl-defgeneric codex-ide-protocol-requests-answer-text (session id value)
   "Return how answering SESSION's request ID with VALUE reads in the log.
 It is the answer as sent, so the log shows what Codex received."
   (let ((wire (pcase-let ((`(,kind . ,params)
@@ -166,7 +167,7 @@ It is the answer as sent, so the log shows what Codex received."
      ((symbolp wire) (symbol-name wire))
      (t (format "%S" wire)))))
 
-(defun codex-ide-protocol-requests-answer (session id value)
+(cl-defgeneric codex-ide-protocol-requests-answer (session id value)
   "Answer SESSION's request ID with codex-ide's VALUE.
 VALUE is one of the answers described in the commentary of this file."
   (pcase-let ((`(,kind . ,params)
@@ -175,7 +176,7 @@ VALUE is one of the answers described in the commentary of this file."
     (codex-ide--jsonrpc-send-response
      session id (codex-ide-protocol-requests-result kind value params))))
 
-(defun codex-ide-protocol-requests-cancel (session id kind)
+(cl-defgeneric codex-ide-protocol-requests-cancel (session id kind)
   "Answer SESSION's request ID of KIND as canceled by the user."
   (codex-ide-protocol-requests--take session id)
   (pcase kind
@@ -188,7 +189,7 @@ VALUE is one of the answers described in the commentary of this file."
     (_
      (codex-ide--jsonrpc-send-response session id '((decision . "cancel"))))))
 
-(defun codex-ide-protocol-requests-fail (session id kind message)
+(cl-defgeneric codex-ide-protocol-requests-fail (session id kind message)
   "Answer SESSION's request ID of KIND as failed with MESSAGE.
 Approvals are declined or canceled; other requests get an error."
   (codex-ide-protocol-requests--take session id)

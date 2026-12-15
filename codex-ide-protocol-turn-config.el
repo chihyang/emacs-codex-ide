@@ -15,6 +15,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-core)
@@ -304,7 +305,7 @@ Return nil until a mode has been explicitly selected for SESSION."
           `((personality . ,personality)))
       (input . ,(codex-ide--user-input-items (alist-get 'input payload))))))
 
-(defun codex-ide--send-turn-start (session thread-id payload)
+(cl-defgeneric codex-ide--send-turn-start (session thread-id payload)
   "Send a `turn/start` request for SESSION THREAD-ID using PAYLOAD."
   (let ((params (codex-ide--turn-start-params session thread-id payload)))
     (codex-ide--session-metadata-put

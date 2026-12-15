@@ -209,6 +209,13 @@ keys are left unchanged when applying the preset.")
 It is nil when SESSION's backend has no such setting."
   (codex-ide-config--global-var key))
 
+(defun codex-ide-config--require-setting (session key)
+  "Signal an error unless SESSION's backend has the setting KEY."
+  (unless (codex-ide-config-session-variable session key)
+    (user-error "%s sessions have no %s setting"
+                (capitalize (symbol-name (codex-ide-session-backend session)))
+                (codex-ide-config--label key))))
+
 (defun codex-ide-config-applies-to-live-session-p (key)
   "Return non-nil when config KEY affects future turns in a live session."
   (plist-get (codex-ide-config--descriptor key) :applies-to-live-session))
@@ -224,11 +231,15 @@ It is nil when SESSION's backend has no such setting."
     (format "%s" value)))
 
 (defun codex-ide-config--live-sessions ()
-  "Return all currently live non-query Codex sessions."
+  "Return all currently live non-query Codex sessions.
+Sessions of other backends have settings of their own."
   (codex-ide--cleanup-dead-sessions)
-  (seq-remove
-   #'codex-ide--query-only-session-p
-   (seq-filter #'codex-ide--live-session-p codex-ide--sessions)))
+  (seq-filter
+   (lambda (session)
+     (and (codex-ide--live-session-p session)
+          (codex-ide--codex-session-p session)
+          (not (codex-ide--query-only-session-p session))))
+   codex-ide--sessions))
 
 (defun codex-ide-config--global-values ()
   "Return a plist of current global config values."
@@ -528,9 +539,12 @@ The return value is (BOUND VALUE)."
     (codex-ide-config--default-value key session)))
 
 (defun codex-ide-config-effective-reasoning-effort (&optional session)
-  "Return SESSION's effective reasoning effort, defaulting to medium."
+  "Return SESSION's effective reasoning effort, defaulting to medium.
+Other backends than Codex report the effort they use by default."
   (or (codex-ide-config-effective-value 'reasoning-effort session)
-      "medium"))
+      (if (codex-ide--codex-session-p session)
+          "medium"
+        (codex-ide--session-metadata-get session :reasoning-effort))))
 
 (defun codex-ide-config-set-session-value (key value &optional session)
   "Set SESSION's override for config KEY to VALUE."
@@ -574,6 +588,7 @@ The return value is (BOUND VALUE)."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
+  (codex-ide-config--require-setting session key)
   (if (or value (codex-ide-config--nil-is-value-p key))
       (codex-ide-config-set-session-value key value session)
     (codex-ide-config-clear-session-value key session))
@@ -622,6 +637,11 @@ Return the number of live sessions affected."
   (let* ((session (or session (codex-ide--get-default-session-for-current-buffer)))
          (before (codex-ide-config--snapshot scope session))
          (count 0))
+    ;; Apply all of VALUES or nothing.
+    (when (and session (eq scope 'this-session))
+      (dolist (key (codex-ide-config--keys))
+        (when (codex-ide-config--plist-member-p values key)
+          (codex-ide-config--require-setting session key))))
     (dolist (key (codex-ide-config--keys))
       (when (codex-ide-config--plist-member-p values key)
         (setq count
@@ -777,12 +797,15 @@ Return the number of live sessions affected."
 (defun codex-ide-config-read-scope (&optional session)
   "Read the target scope for a session-aware config change.
 When SESSION is nil and there are no live sessions, return `future-sessions'
-without prompting."
+without prompting.  Settings of a session of another backend than Codex
+apply to that session alone, as the others would not know their values."
   (let* ((session (or session (codex-ide--session-for-current-buffer)))
          (live-sessions (codex-ide-config--live-sessions))
          (completion-extra-properties
           codex-ide-config--completion-extra-properties))
     (cond
+     ((and session (not (codex-ide--codex-session-p session)))
+      'this-session)
      (session
       (cdr
        (assoc
@@ -828,8 +851,11 @@ prompt, such as the model used to resolve reasoning effort choices."
          (choices (plist-get input :choices))
          (allow-custom (codex-ide-config--allow-custom-p key))
          (allow-empty (codex-ide-config--allow-empty-p key))
-         (configured-default
-          (or (symbol-value (codex-ide-config--global-var key)) ""))
+         (variable (progn
+                     (when session
+                       (codex-ide-config--require-setting session key))
+                     (codex-ide-config-session-variable session key)))
+         (configured-default (or (symbol-value variable) ""))
          (input-default-bound-p
           (codex-ide-config--plist-member-p input :default))
          (input-default (and input-default-bound-p
@@ -837,7 +863,7 @@ prompt, such as the model used to resolve reasoning effort choices."
          (prompt-default
           (if input-default-bound-p
               input-default
-            (symbol-value (codex-ide-config--global-var key))))
+            (symbol-value variable)))
          (prompt (codex-ide-config-format-value-prompt
                   key
                   (codex-ide-config--prompt key)

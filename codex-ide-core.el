@@ -246,9 +246,30 @@ Add this variable to `savehist-additional-variables' to persist it.")
     :accessor codex-ide-session-query-only))
   "State for a Codex app-server session.")
 
+;; The predicate `defclass' makes rejects subclasses, which sessions of other
+;; backends are.
+(fset 'codex-ide-session-p
+  (lambda (object)
+    "Return non-nil when OBJECT is a session of any backend."
+    (cl-typep object 'codex-ide-session)))
+
 (defun make-codex-ide-session (&rest initargs)
   "Create a `codex-ide-session' object with INITARGS."
   (apply #'make-instance 'codex-ide-session initargs))
+
+(cl-defgeneric codex-ide-session-backend (_session)
+  "Return the backend of SESSION, a symbol: `codex' unless a method says so.
+Sessions of another backend are of a subclass of `codex-ide-session', for
+which methods implement the backend's operations."
+  'codex)
+
+(defun codex-ide--codex-session-p (session)
+  "Return non-nil when SESSION is backed by Codex."
+  (eq (codex-ide-session-backend session) 'codex))
+
+(cl-defgeneric codex-ide--make-backend-session (_backend &rest initargs)
+  "Return a new session for BACKEND, made with INITARGS."
+  (apply #'make-codex-ide-session initargs))
 
 (defun codex-ide--run-session-event (event session &rest payload)
   "Notify listeners that SESSION changed with EVENT and PAYLOAD."
@@ -317,11 +338,16 @@ When SUFFIX is nil, return BUFFER-NAME unchanged."
             (_ trimmed)))))))
 
 (defun codex-ide--session-buffer-p (buffer)
-  "Return non-nil when BUFFER looks like a Codex session buffer."
-  (when-let* ((name (cond
-                    ((stringp buffer) buffer)
-                    ((buffer-live-p buffer) (buffer-name buffer)))))
-    (string-prefix-p (format "*%s[" codex-ide-buffer-name-prefix) name)))
+  "Return non-nil when BUFFER looks like a Codex session buffer.
+Session buffers of other backends are known by their mode only."
+  (or (and (bufferp buffer)
+           (buffer-live-p buffer)
+           (provided-mode-derived-p (buffer-local-value 'major-mode buffer)
+                                    'codex-ide-session-mode))
+      (when-let* ((name (cond
+                         ((stringp buffer) buffer)
+                         ((buffer-live-p buffer) (buffer-name buffer)))))
+        (string-prefix-p (format "*%s[" codex-ide-buffer-name-prefix) name))))
 
 (defun codex-ide--normalize-directory (directory)
   "Return a canonical directory key for DIRECTORY."
