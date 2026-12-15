@@ -120,7 +120,8 @@ JSON is parsed as codex-ide-protocol-receive.el does."
                                     (equal (plist-get data :item-id)
                                            (alist-get 'id item)))
                                   (codex-ide-claude-events-tests--of
-                                   'message-delta events)))
+                                   'message-delta events))
+                      "")
                      (alist-get 'text item))))))
 
 (ert-deftest codex-ide-claude-events-message-without-streaming-is-shown ()
