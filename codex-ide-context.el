@@ -346,12 +346,14 @@ the shell commands the user ran, which then wait for the next prompt."
                           context-prefix))
          (shell-context (unless suppress-context
                           (codex-ide-shell-command-pending-context session)))
-         (full-prompt (string-join (delq nil (list session-prefix
-                                                   (alist-get 'formatted
-                                                              shell-context)
-                                                   prompt-prefix
-                                                   prompt))
-                                   "\n\n"))
+         (prefixes (delq nil (list session-prefix
+                                   (alist-get 'formatted shell-context)
+                                   prompt-prefix)))
+         (joined-prefix (when prefixes
+                          (concat (string-join prefixes "\n\n") "\n\n")))
+         (full-prompt (if prompt
+                          (concat joined-prefix prompt)
+                        (string-join prefixes "\n\n")))
          (skill-input-items
           (codex-ide-mention-input-items
            (or prompt "")
@@ -365,7 +367,9 @@ the shell commands the user ran, which then wait for the next prompt."
       (included-shell-commands . ,(and shell-context t))
       (included-session-context . ,(and session-prefix t))
       (input . ,(append
-                 (list (list :type 'text :text full-prompt))
+                 (list (append (list :type 'text :text full-prompt)
+                               (when (and joined-prefix prompt)
+                                 (list :prompt-start (length joined-prefix)))))
                  (codex-ide--local-image-input-items
                   local-images
                   image-detail)

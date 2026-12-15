@@ -438,10 +438,11 @@ THREAD is as `codex-ide--read-thread' returns it, or nil."
   "Return Codex's input items for codex-ide's user INPUT.
 INPUT is a list of plists, each one of:
 
-  (:type text :text STRING)
+  (:type text :text STRING [:prompt-start OFFSET])
   (:type image :path FILE [:detail DETAIL]), FILE an absolute file name
   (:type skill :name NAME [:reference VALUE] [:path FILE])
 
+OFFSET is where the user's prompt begins after editor context.
 VALUE is an opaque backend reference.  Codex skills use FILE, the path to
 their SKILL.md, which also supports existing linked mentions."
   (vconcat

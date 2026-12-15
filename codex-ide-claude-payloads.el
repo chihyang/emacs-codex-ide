@@ -85,6 +85,24 @@ Claude reports here how much of a window is used as a percentage."
                   :efforts (alist-get 'supportedEffortLevels model)))
           (alist-get 'models response)))
 
+(defun codex-ide-claude-payloads-commands (commands)
+  "Convert Claude's COMMANDS into plain command records."
+  (delq nil
+        (mapcar
+         (lambda (command)
+           (let ((name (alist-get 'name command))
+                 (hint (alist-get 'argumentHint command)))
+             (when (and (stringp name)
+                        (string-match-p
+                         "\\`[[:alnum:]_-]+\\(?::[[:alnum:]_-]+\\)*\\'" name))
+               (list :name name
+                     :description (alist-get 'description command)
+                     :argument-hint (and (stringp hint)
+                                          (not (string-empty-p hint))
+                                          hint)
+                     :builtin (eq (alist-get 'builtin command) t)))))
+         commands)))
+
 (provide 'codex-ide-claude-payloads)
 
 ;;; codex-ide-claude-payloads.el ends here

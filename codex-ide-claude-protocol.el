@@ -26,6 +26,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'seq)
 (require 'subr-x)
 (require 'codex-ide-claude-events)
 (require 'codex-ide-claude-payloads)
@@ -420,16 +421,46 @@ Wait for its response and return it, or signal its error."
                             (base64-encode-region (point-min) (point-max) t)
                             (buffer-string))))))))
 
+;; Claude runs a command only when it is the last content block.  Before it, the
+;; Emacs context and images are read as usual; after it, they stop the command
+;; from running or end up in its arguments.
+
+(defun codex-ide-claude--prompt-command (part input)
+  "Return the command that the prompt in text PART is for Claude, or nil.
+A skill of INPUT that starts the prompt becomes a command."
+  (let ((prompt (string-trim-left
+                 (substring (plist-get part :text)
+                            (or (plist-get part :prompt-start) 0)))))
+    (when (string-match "\\`\\$\\([^[:space:]]+\\)" prompt)
+      (let ((name (match-string 1 prompt)))
+        (when (seq-some (lambda (item)
+                          (and (eq (plist-get item :type) 'skill)
+                               (equal (plist-get item :reference) name)))
+                        input)
+          (concat "/" (substring prompt 1)))))))
+
 (defun codex-ide-claude--input-blocks (input)
   "Return Claude's content blocks for codex-ide's user INPUT.
 INPUT is as `codex-ide--user-input-items' describes it."
-  (vconcat
-   (mapcar (lambda (part)
-             (pcase (plist-get part :type)
-               ('text `((type . "text") (text . ,(plist-get part :text))))
-               ('image (codex-ide-claude--image-block (plist-get part :path)))
-               (type (error "Claude does not accept input of type %s" type))))
-           input)))
+  (let (blocks command)
+    (dolist (part input)
+      (pcase (plist-get part :type)
+        ('text
+         (let ((text (plist-get part :text)))
+           (when-let* ((found (codex-ide-claude--prompt-command
+                               part input)))
+             (setq command found
+                   text (substring text 0 (or (plist-get part :prompt-start)
+                                              0))))
+           (unless (and command (string-empty-p text))
+             (push `((type . "text") (text . ,text)) blocks))))
+        ('image
+         (push (codex-ide-claude--image-block (plist-get part :path)) blocks))
+        ('skill nil)
+        (type (error "Claude does not accept input of type %s" type))))
+    (when command
+      (push `((type . "text") (text . ,command)) blocks))
+    (vconcat (nreverse blocks))))
 
 (defun codex-ide-claude--send-input (session input)
   "Send the user INPUT to SESSION's Claude."
@@ -506,6 +537,14 @@ INPUT is as `codex-ide--user-input-items' describes it."
                                           (error-message-string err))
                    nil))))
     (when (equal (alist-get 'type message) "system")
+      (pcase (alist-get 'subtype message)
+        ("commands_changed"
+         (codex-ide-claude--note-commands session message))
+        ("init"
+         (when (assq 'skills message)
+           (codex-ide--session-metadata-put
+            session :claude-reported-skills (alist-get 'skills message))
+           (codex-ide-claude--refresh-skills session))))
       (when-let* ((mode (alist-get 'permissionMode message)))
         (codex-ide-claude--note-permission-mode session mode))
       (codex-ide-claude--note-model session))
@@ -740,6 +779,7 @@ another DIRECTORY nor end at LAST-TURN-ID."
   (let ((response (codex-ide-claude--control-sync session "initialize")))
     (codex-ide--session-metadata-put
      session :claude-models (codex-ide-claude-payloads-models response))
+    (codex-ide-claude--note-commands session response)
     (when-let* ((mode (alist-get 'current_permission_mode response)))
       (codex-ide-claude--note-permission-mode session mode))
     (codex-ide-claude--note-settings session)))
@@ -782,10 +822,47 @@ another DIRECTORY nor end at LAST-TURN-ID."
    (lambda (response error)
      (funcall callback (codex-ide-claude-payloads-usage response) error))))
 
+(defun codex-ide-claude--note-commands (session payload)
+  "Replace SESSION's commands with the complete listing in PAYLOAD."
+  (codex-ide--session-metadata-put
+   session :claude-commands
+   ;; These change conversation IDs.  Keep them off both command surfaces.
+   (seq-remove (lambda (command)
+                 (member (plist-get command :name) '("clear" "reset" "new")))
+               (codex-ide-claude-payloads-commands
+                (alist-get 'commands payload))))
+  (codex-ide-claude--refresh-skills session))
+
+(defun codex-ide-claude--command-skill-p (session command)
+  "Return whether COMMAND is a skill in SESSION."
+  (or (not (plist-get command :builtin))
+      (member (plist-get command :name)
+              (codex-ide--session-metadata-get session :claude-reported-skills))))
+
+(defun codex-ide-claude--refresh-skills (session)
+  "Publish an event when the available skills in SESSION change."
+  (let* ((commands (codex-ide--session-metadata-get session :claude-commands))
+         (skills
+          (mapcar (lambda (command)
+                    (let ((name (plist-get command :name)))
+                      (list :name name :enabled t :reference name
+                            :description (plist-get command :description)
+                            :argument-hint (plist-get command :argument-hint))))
+                  (seq-filter (lambda (command)
+                                (codex-ide-claude--command-skill-p session command))
+                              commands))))
+    (unless (equal skills (codex-ide--session-metadata-get session :claude-skills))
+      (codex-ide--session-metadata-put session :claude-skills skills)
+      (funcall codex-ide-protocol-receive-event-function
+               session 'skills-changed nil))))
+
 (cl-defmethod codex-ide--list-skills-async
-  ((_session codex-ide-claude-session) _force-reload callback)
-  "Call CALLBACK with no skills: Claude's are used as its slash commands."
-  (funcall callback (list :skills nil :errors nil) nil))
+  ((session codex-ide-claude-session) _force-reload callback)
+  "Call CALLBACK with the skills last reported by Claude."
+  (funcall callback
+           (list :skills (codex-ide--session-metadata-get session :claude-skills)
+                 :errors nil)
+           nil))
 
 (cl-defmethod codex-ide--backend-models ((session codex-ide-claude-session))
   "Return the models SESSION's Claude offers, as Codex's model entries."

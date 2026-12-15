@@ -49,6 +49,12 @@
                   . ,(pcase (alist-get 'subtype params)
                        ("initialize"
                         '((current_permission_mode . "default")
+                          (commands . [((name . "example:review")
+                                        (description . "Review files")
+                                        (argumentHint . "<file>"))
+                                       ((name . "context") (builtin . t))
+                                       ((name . "model") (builtin . t))
+                                       ((name . "clear") (builtin . t))])
                           (models . [((value . "default")
                                       (displayName . "Default"))
                                      ((value . "opus")
@@ -123,6 +129,29 @@
                      (codex-ide-session-thread-id session)))
       (should-not (member "--model" command))
       (should-not (member "gpt-test" command)))))
+
+(ert-deftest codex-ide-claude-submits-a-skill-after-emacs-context ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-emacs-context-policy 'prompt))
+      (cl-letf (((symbol-function 'codex-ide--context-payload-for-prompt)
+                 (lambda () '((formatted . "[Emacs context]")
+                              (summary . "context")))))
+        (codex-ide--replace-current-input session "$example:review src.el")
+        (codex-ide-submit)))
+    (let* ((message (car (last (codex-ide-claude-test--sent session))))
+           (content (alist-get 'content (alist-get 'message message))))
+      (should (equal (alist-get 'type message) "user"))
+      (should (equal (mapcar (lambda (block) (alist-get 'text block)) content)
+                     '("[Emacs context]\n\n" "/example:review src.el"))))))
+
+(ert-deftest codex-ide-claude-refreshes-skills-on-command-changes ()
+  (codex-ide-claude-test-with-session session
+    (should (equal (codex-ide-mention--skill-names session) '("example:review")))
+    (codex-ide-claude-test--receive
+     session '((type . "system") (subtype . "commands_changed")
+               (commands . [((name . "new:skill") (argumentHint . "<topic>"))
+                            ((name . "usage") (builtin . t))])))
+    (should (equal (codex-ide-mention--skill-names session) '("new:skill")))))
 
 (ert-deftest codex-ide-claude-command-has-the-options ()
   (let ((codex-ide-claude-model "opus")

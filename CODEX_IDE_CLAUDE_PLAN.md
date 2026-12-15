@@ -172,21 +172,28 @@ What stands in the way now:
   path has to become the backend's own value, which the UI only hands back.
 - Skill names have no `:` in the UI, but Claude's plugins have names such as
   `codex:review`.
-- Claude runs a command only when the message starts with it, so the Emacs
-  context cannot come first as it does now.
+- Claude runs a command only when it is the message's last content block
+  (tested 2026-12-15), so the Emacs context and images go in blocks before it,
+  not in the same text as now.
 
 Steps, the first two from `main` with Codex unchanged:
 
 - [x] Skills without a path, with `:` in names, and with argument hints
 - [x] `/skills` split from using skills: a feature for managing them
-- [ ] Claude's list, and `$name arguments` sent as `/name arguments`
-- [ ] The list refreshed when Claude's skills change
+- [x] Claude's list, and a leading `$name arguments` sent as `/name arguments`
+- [x] Refresh the list when Claude sends `commands_changed`
 
 **Claude's other commands**, such as `/context` and `/usage`, are not skills.
 
 - [ ] Offer them after codex-ide's own in `/`, also listed by the backend.
       Where names clash, codex-ide's wins.  `/clear` is left out at first: it
       moves to a new conversation with another id.
+
+Claude's [command metadata](https://code.claude.com/docs/en/agent-sdk/typescript#slashcommand)
+marks native commands with `builtin`. The first turn's `skills` list
+also identifies bundled skills. ERT covers the handshake and command
+updates with a fake process. Real Claude ran a skill with an argument, and
+`/context`, sent after a block of editor context.
 
 **Managing skills: later.**  Claude reports names and descriptions, and no way
 was found yet to switch single skills on or off.  `/skills` stays Codex's.
@@ -256,9 +263,6 @@ conversation sees a note only if it is sent with a prompt.
   in one prompt?  Codex allows both, but Claude's commands only start a
   message.  Perhaps naming the skill in the text is enough, since Claude can
   run skills by itself.  To test.
-- Claude reports skills and other commands in one list.  Its message at the
-  start of a turn seems to name the skills separately, but that comes only
-  with the first prompt.  How to tell them apart before that?
 - Skills run during a turn: a command sent then ran as a turn of its own after
   the current one, in one test.  Codex's steering adds to the current turn.
 - Does a running turn survive quitting Emacs?  Codex's daemon keeps it;
