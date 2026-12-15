@@ -239,7 +239,7 @@ approves the rest.  It is also `M-x codex-ide-set-permissions`, and `A` in
 | Read-only | Codex reads files, and asks you before anything else |
 | Ask | Codex works in the project, in a sandbox, and asks you to go beyond it |
 | Auto | As Ask, but Codex's reviewer agent answers instead of you |
-| Full access | No sandbox and no questions |
+| Full access | No sandbox and no questions; you have to confirm this one |
 
 - The header shows the level, such as `Permissions: Ask`.  A turn that is
   already running keeps the level it started with.

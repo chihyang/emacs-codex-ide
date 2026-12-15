@@ -20,6 +20,8 @@
 ;;   :label        its name
 ;;   :description  what it means for this backend; the same name need not
 ;;                 protect equally well with another one
+;;   :warning      for a dangerous level, what can go wrong.  The user has to
+;;                 confirm it.  Only the backend knows which levels need this
 ;;
 ;; The default implementation is Codex's, whose levels are combinations of the
 ;; approval policy, the approvals reviewer, and the sandbox mode.  Those can
@@ -55,6 +57,8 @@
     (:id full-access
      :label "Full access"
      :description "No sandbox and no questions: can change anything you can"
+     :warning "Codex will run any command without asking, also outside the \
+project and on the network."
      :values (approval-policy "never"
               sandbox-mode "danger-full-access")))
   "Codex's permission levels.
@@ -117,7 +121,8 @@ Return non-nil when a running turn goes on with the level it had."
 ;;;###autoload
 (defun codex-ide-set-permissions (&optional level)
   "Choose what the agent of the current session may do without asking.
-LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes."
+LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes.
+Ask for confirmation when the level comes with a warning."
   (interactive)
   (let* ((session (or (and (boundp 'codex-ide--session) codex-ide--session)
                       (codex-ide--get-default-session-for-current-buffer)
@@ -125,11 +130,17 @@ LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes."
          (level (or level
                     (codex-ide-permissions--read session)
                     (user-error "No permission level chosen")))
-         (later (codex-ide-permissions-apply session level)))
-    (message "Permissions for this session%s: %s (%s)"
-             (if later ", from the next turn" "")
-             (plist-get level :label)
-             (plist-get level :description))))
+         (label (plist-get level :label))
+         (warning (plist-get level :warning)))
+    (if (and warning
+             (not (yes-or-no-p (format "%s  Use %s? " warning label))))
+        (message "Permissions unchanged: %s"
+                 (codex-ide-permissions-label session))
+      (let ((later (codex-ide-permissions-apply session level)))
+        (message "Permissions for this session%s: %s (%s)"
+                 (if later ", from the next turn" "")
+                 label
+                 (plist-get level :description))))))
 
 (provide 'codex-ide-permissions)
 

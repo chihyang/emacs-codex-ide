@@ -94,6 +94,29 @@
         (call-interactively #'codex-ide-set-permissions)
         (should (string-match-p "from the next turn" said))))))
 
+(ert-deftest codex-ide-set-permissions-confirms-levels-with-a-warning ()
+  (codex-ide-permissions-test--with-session
+    (let (asked answer)
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (prompt) (push prompt asked) answer)))
+        ;; Whatever the level is: only its warning counts.
+        (let ((level (append '(:warning "It bites.")
+                             (codex-ide-permissions-test--level
+                              session 'auto))))
+          (codex-ide-set-permissions level)
+          (should (string-match-p "It bites\\..*Auto" (car asked)))
+          (should (equal (codex-ide-permissions-label session) "Ask"))
+          (setq answer t)
+          (codex-ide-set-permissions level)
+          (should (equal (codex-ide-permissions-label session) "Auto")))
+        (setq asked nil)
+        (codex-ide-set-permissions
+         (codex-ide-permissions-test--level session 'read-only))
+        (should-not asked)
+        (codex-ide-set-permissions
+         (codex-ide-permissions-test--level session 'full-access))
+        (should asked)))))
+
 (provide 'codex-ide-permissions-tests)
 
 ;;; codex-ide-permissions-tests.el ends here
