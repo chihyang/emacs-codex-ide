@@ -227,21 +227,24 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
                       (category . codex-skill)
                       (annotation-function
                        . ,(lambda (name)
-                            (when-let* ((skill
-                                        (codex-ide-mention--skill-lookup
-                                         name session))
-                                       (description
-                                        (codex-ide-mention--skill-description
-                                         skill)))
-                              (concat "  " description)))))
+                            (when-let* ((skill (codex-ide-mention--skill-lookup
+                                                name session))
+                                        (details
+                                         (delq nil
+                                               (list
+                                                (plist-get skill :argument-hint)
+                                                (codex-ide-mention--skill-description
+                                                 skill)))))
+                              (concat "  " (string-join details "  "))))))
                   (complete-with-action action names string predicate))))
              (name (completing-read "Mention skill: " table nil t))
              (skill (codex-ide-mention--skill-lookup name session)))
-        (when-let* ((path (and skill (codex-ide-mention--skill-path skill))))
-          (list :sigil codex-ide-mention--skill-sigil
-                :kind 'skill
-                :name name
-                :path path))))))
+        (when skill
+          (append (list :sigil codex-ide-mention--skill-sigil
+                        :kind 'skill :name name)
+                  (codex-ide-mention--skill-target skill)
+                  (when-let* ((hint (plist-get skill :argument-hint)))
+                    (list :argument-hint hint))))))))
 
 (defun codex-ide-mention-insert-skill (mention)
   "Insert selected skill MENTION at point with a stable binding."
@@ -252,10 +255,11 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
      start
      (point)
      (list codex-ide-mention--binding-property
-           (list :sigil codex-ide-mention--skill-sigil
-                 :kind 'skill
-                 :name name
-                 :path (plist-get mention :path))))))
+           (append (list :sigil codex-ide-mention--skill-sigil
+                         :kind 'skill :name name)
+                   (codex-ide-mention--skill-target mention))))
+    (when-let* ((hint (plist-get mention :argument-hint)))
+      (message "$%s %s" name hint))))
 
 (defun codex-ide-mention--skill-path (skill)
   "Return SKILL's path, or nil."
@@ -263,6 +267,21 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
     (and (stringp path)
          (not (string-empty-p path))
          path)))
+
+(defun codex-ide-mention--skill-target (skill)
+  "Return the target fields to carry forward from SKILL."
+  (append (when (plist-member skill :reference)
+            (list :reference (plist-get skill :reference)))
+          (when-let* ((path (codex-ide-mention--skill-path skill)))
+            (list :path path))))
+
+(defun codex-ide-mention--skill-key (skill)
+  "Return the deduplication key for SKILL."
+  (if-let* ((path (codex-ide-mention--skill-path skill)))
+      (codex-ide-mention--normalize-skill-path path)
+    (if (plist-member skill :reference)
+        (cons 'reference (plist-get skill :reference))
+      (cons 'name (plist-get skill :name)))))
 
 (defun codex-ide-mention--normalize-skill-path (path)
   "Return normalized skill PATH for comparisons."
@@ -320,6 +339,20 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
            (eq char ?_)
            (eq char ?-))))
 
+(defun codex-ide-mention--name-end (text start)
+  "Return the end of the skill name starting at START in TEXT."
+  (let ((end start)
+        (length (length text)))
+    (while (and (< end length)
+                (or (codex-ide-mention--name-char-p (aref text end))
+                    (and (> end start)
+                         (eq (aref text end) ?:)
+                         (< (1+ end) length)
+                         (codex-ide-mention--name-char-p
+                          (aref text (1+ end))))))
+      (setq end (1+ end)))
+    end))
+
 (defun codex-ide-mention--common-env-var-p (name)
   "Return non-nil when NAME is a common environment variable."
   (member (upcase name) codex-ide-mention--common-env-vars))
@@ -327,15 +360,15 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
 (defun codex-ide-mention--skill-input-item (skill)
   "Return the user input part naming SKILL.
 The part is as `codex-ide--user-input-items' describes it."
-  (when-let* ((name (plist-get skill :name))
-              (path (codex-ide-mention--skill-path skill)))
-    (list :type 'skill :name name :path path)))
+  (when-let* ((name (plist-get skill :name)))
+    (append (list :type 'skill :name name)
+            (codex-ide-mention--skill-target skill))))
 
 (defun codex-ide-mention--mention-skill (mention)
-  "Return a minimal skill for a path-specific MENTION."
-  (when-let* ((name (plist-get mention :name))
-              (path (plist-get mention :path)))
-    (list :name name :path path :enabled t)))
+  "Return a minimal skill for an explicit MENTION."
+  (when-let* ((name (plist-get mention :name)))
+    (append (list :name name :enabled t)
+            (codex-ide-mention--skill-target mention))))
 
 (defun codex-ide-mention--path-root (&optional session)
   "Return the directory path mentions in SESSION are relative to.
@@ -779,8 +812,9 @@ mention unchanged."
                       codex-ide-mention--skill-sigil)
                (eq (plist-get binding :kind) 'skill)
                (equal (plist-get binding :name) name)
-               (codex-ide-mention--skill-path-p
-                (plist-get binding :path)))
+               (or (not (plist-get binding :path))
+                   (codex-ide-mention--skill-path-p
+                    (plist-get binding :path))))
       binding)))
 
 (defun codex-ide-mention--path-binding-at (text start)
@@ -845,11 +879,7 @@ The return value is a plist with :sigil, :kind, :name, :path, :start, and
       (when (and (< name-start (length text))
                  (codex-ide-mention--name-char-p
                   (aref text name-start)))
-        (setq name-end (1+ name-start))
-        (while (and (< name-end (length text))
-                    (codex-ide-mention--name-char-p
-                     (aref text name-end)))
-          (setq name-end (1+ name-end)))
+        (setq name-end (codex-ide-mention--name-end text name-start))
         (when (and (< name-end (length text))
                    (eq (aref text name-end) ?\]))
           (let ((path-start (1+ name-end)))
@@ -878,7 +908,7 @@ The return value is a plist with :sigil, :kind, :name, :path, :start, and
 (defun codex-ide-mention--collect-mentions (text &optional session)
   "Return supported mentions found in TEXT.
 Mentions are represented as plists.  The parser follows Codex TUI mention
-syntax for plain `$name' and linked `[$name](path)' skill mentions.  Future
+syntax for plain `$name' and linked `[$name](path)' skill mentions.
 Selected `@' file and directory mentions are recognized by their binding.
 SESSION is used to distinguish linked skill mentions from ordinary Markdown
 links whose labels happen to start with `$'."
@@ -918,11 +948,7 @@ links whose labels happen to start with `$'."
                     (not (codex-ide-mention--name-char-p
                           (aref text name-start))))
                 (setq index (1+ index))
-              (let ((name-end (1+ name-start)))
-                (while (and (< name-end (length text))
-                            (codex-ide-mention--name-char-p
-                             (aref text name-end)))
-                  (setq name-end (1+ name-end)))
+              (let ((name-end (codex-ide-mention--name-end text name-start)))
                 (let ((name (substring-no-properties
                              (substring text name-start name-end))))
                   (let ((binding
@@ -932,14 +958,14 @@ links whose labels happen to start with `$'."
                           name)))
                     (unless (and (not binding)
                                  (codex-ide-mention--common-env-var-p name))
-                      (push (list :sigil codex-ide-mention--skill-sigil
-                                  :kind 'skill
-                                  :name name
-                                  :path (plist-get binding :path)
-                                  :binding binding
-                                  :source (if binding 'binding 'plain)
-                                  :start index
-                                  :end name-end)
+                      (push (append (list :sigil codex-ide-mention--skill-sigil
+                                          :kind 'skill
+                                          :name name
+                                          :binding binding
+                                          :source (if binding 'binding 'plain)
+                                          :start index
+                                          :end name-end)
+                                    (codex-ide-mention--skill-target binding))
                             mentions))))
                 (setq index name-end)))))
          (t
@@ -994,18 +1020,13 @@ links whose labels happen to start with `$'."
                 (resolved-skill
                  (or skill
                      (codex-ide-mention--mention-skill mention)))
-                (skill-path (or (codex-ide-mention--skill-path skill)
-                                mention-path)))
+                (key (codex-ide-mention--skill-key resolved-skill)))
            (when name
              (puthash name t binding-names))
-           (when (and resolved-skill skill-path)
-             (let ((normalized (codex-ide-mention--normalize-skill-path
-                                skill-path)))
-               (unless (gethash normalized seen-paths)
-                 (puthash normalized t seen-paths)
-                 (when-let* ((skill-name (plist-get resolved-skill :name)))
-                   (puthash skill-name t seen-names))
-                 (push resolved-skill resolved))))))
+           (when (and resolved-skill (not (gethash key seen-paths)))
+             (puthash key t seen-paths)
+             (puthash (plist-get resolved-skill :name) t seen-names)
+             (push resolved-skill resolved))))
         ('linked
          (when-let* ((mention-path (plist-get mention :path))
                      (path (codex-ide-mention--normalize-skill-path
@@ -1036,19 +1057,14 @@ links whose labels happen to start with `$'."
           (push skill resolved))))
     (dolist (skill skills)
       (let ((name (plist-get skill :name))
-            (path (codex-ide-mention--skill-path skill)))
+            (key (codex-ide-mention--skill-key skill)))
         (when (and name
-                   path
                    (gethash name plain-names)
                    (not (gethash name binding-names))
                    (not (gethash name seen-names))
-                   (not (gethash
-                         (codex-ide-mention--normalize-skill-path path)
-                         seen-paths)))
+                   (not (gethash key seen-paths)))
           (puthash name t seen-names)
-          (puthash (codex-ide-mention--normalize-skill-path path)
-                   t
-                   seen-paths)
+          (puthash key t seen-paths)
           (push skill resolved))))
     (nreverse resolved)))
 
@@ -1069,11 +1085,13 @@ Only `$' skill mentions produce input parts today.  The parts are as
                    skills)))))
 
 (defun codex-ide-mention-encode-history (prompt &optional session)
-  "Encode bound mentions in PROMPT for persistent history."
+  "Encode path-bound mentions in PROMPT for persistent history.
+Pathless skills are looked up by name when a prompt is used again."
   (let* ((source (codex-ide-mention--source-text prompt session))
          (mentions (seq-filter
                     (lambda (mention)
-                      (eq (plist-get mention :source) 'binding))
+                      (and (eq (plist-get mention :source) 'binding)
+                           (plist-get mention :path)))
                     (codex-ide-mention--collect-mentions source session)))
          (text (substring-no-properties source)))
     (dolist (mention (reverse mentions))

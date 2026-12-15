@@ -82,6 +82,41 @@ is used as the app-server interface short description."
         (should (equal (plist-get mention :path)
                        "/tmp/imagegen/SKILL.md"))))))
 
+(ert-deftest codex-ide-mention-pathless-skill-completes-and-resolves ()
+  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
+        (session (make-codex-ide-session))
+        (expected '((:type skill :name "example:review" :reference (review 7))))
+        annotation hint)
+    (codex-ide--session-metadata-put
+     session :skills-list
+     '((:name "example:review" :enabled t :reference (review 7)
+        :argument-hint "<file>" :description "Review a file.")))
+    (codex-ide--session-metadata-put session :skills-list-state 'ready)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (setq annotation
+                       (funcall (completion-metadata-get
+                                 (completion-metadata "" table nil)
+                                 'annotation-function)
+                                "example:review"))
+                 "example:review"))
+              ((symbol-function 'message)
+               (lambda (format &rest args)
+                 (setq hint (apply #'format format args)))))
+      (with-temp-buffer
+        (codex-ide-mention-insert-skill
+         (codex-ide-mention-read-skill session))
+        (insert " src.el")
+        (should (equal annotation "  <file>  Review a file."))
+        (should (equal hint "$example:review <file>"))
+        (let ((prompt (buffer-string)))
+          (should (equal (codex-ide-mention-input-items prompt) expected))
+          (should (equal (codex-ide-mention-encode-history prompt)
+                         "$example:review src.el"))
+          (should (equal (codex-ide-mention-input-items
+                          (substring-no-properties prompt) session)
+                         expected)))))))
+
 (ert-deftest codex-ide-mention-inserts-skill-with-binding ()
   (with-temp-buffer
     (codex-ide-mention-insert-skill

@@ -20,6 +20,8 @@
 ;;               :tools :cwd), :cwd being the directory skills were
 ;;               listed for, :tools a list of (:value :type :description
 ;;               :transport :command :url).
+;;               Other backends may omit :path and supply :reference
+;;               (an opaque value) and :argument-hint for completion.
 ;;   ERROR:      (:name :path :message :cwd :raw), :raw being Codex's
 ;;               error with the cwd added, for showing as raw data.
 ;; Plugins:      (:plugins PLUGINS :errors ERRORS), from a plugin listing.

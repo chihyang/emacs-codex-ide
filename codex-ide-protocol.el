@@ -440,7 +440,10 @@ INPUT is a list of plists, each one of:
 
   (:type text :text STRING)
   (:type image :path FILE [:detail DETAIL]), FILE an absolute file name
-  (:type skill :name NAME :path FILE), FILE the skill's SKILL.md"
+  (:type skill :name NAME [:reference VALUE] [:path FILE])
+
+VALUE is an opaque backend reference.  Codex skills use FILE, the path to
+their SKILL.md, which also supports existing linked mentions."
   (vconcat
    (mapcar
     (lambda (part)
