@@ -203,6 +203,27 @@ together in one list.  To decide:
 - A running Claude uses a change only after `/reload-plugins`.  Does codex-ide
   send that by itself, or offer it?
 
+### 10. Extras of Claude Code's terminal UI (to investigate)
+
+If codex-ide cannot have one without much trouble, leave it out.
+
+**"Heads up" notes.**  While Claude works on longer tasks, a separate agent
+without tools reads the conversation and writes short notes on what the user
+might miss.  They show above the prompt, as "Heads up" (a decision Claude
+made in this session) or "You should know" (how something works), and the
+user can ask for more or dismiss them.  Found in the texts of the program
+2.1.347: it is a built-in plugin, `cc-plugin-you-should-know`, and the main
+conversation sees a note only if it is sent with a prompt.
+
+- [ ] Does Claude report the notes to other programs, in the JSON codex-ide
+      reads?  Run a longer task and look.  It may draw them in a terminal only.
+- [ ] If it does: an event of codex-ide's own, so that another backend can
+      have notes too, shown without moving point or the prompt being typed
+- [ ] If it does not: could codex-ide ask for such a note itself, in a copy of
+      the conversation?  That costs quota, so it would be off by default.
+- [ ] See what else the terminal UI has that is worth having, such as side
+      questions (`/btw`), and list it here
+
 ## Decisions
 
 - **Approvals grant no more than the prompt shows** (2026-12-15).  "Accept
