@@ -228,6 +228,11 @@
                   ((type . "localImage") (path . "/a.png"))
                   ((type . "localImage") (path . "/b.png") (detail . "high"))
                   ((type . "skill") (name . "s") (path . "/s/SKILL.md"))]))
+  ;; Codex requires a path, which other agents' skills do not have.
+  (should (equal (codex-ide--user-input-items
+                  '((:type text :text "$a:b x")
+                    (:type skill :name "a:b" :reference "a:b")))
+                 [((type . "text") (text . "$a:b x"))]))
   (should (equal (codex-ide--user-input-items nil) []))
   (should-error (codex-ide--user-input-items '((:type video)))))
 

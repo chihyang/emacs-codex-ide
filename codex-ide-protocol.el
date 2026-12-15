@@ -445,19 +445,22 @@ INPUT is a list of plists, each one of:
 
 OFFSET is where the user's prompt begins after editor context.
 VALUE is an opaque backend reference.  Codex skills use FILE, the path to
-their SKILL.md, which also supports existing linked mentions."
+their SKILL.md, which also supports existing linked mentions.  A skill
+without one, such as a mention copied from another agent's prompt, is left
+out; the text still names it."
   (vconcat
-   (mapcar
+   (seq-mapcat
     (lambda (part)
       (pcase (plist-get part :type)
-        ('text `((type . "text") (text . ,(plist-get part :text))))
-        ('image `((type . "localImage")
-                  (path . ,(plist-get part :path))
-                  ,@(when-let* ((detail (plist-get part :detail)))
-                      `((detail . ,detail)))))
-        ('skill `((type . "skill")
-                  (name . ,(plist-get part :name))
-                  (path . ,(plist-get part :path))))
+        ('text `(((type . "text") (text . ,(plist-get part :text)))))
+        ('image `(((type . "localImage")
+                   (path . ,(plist-get part :path))
+                   ,@(when-let* ((detail (plist-get part :detail)))
+                       `((detail . ,detail))))))
+        ('skill (when-let* ((path (plist-get part :path)))
+                  `(((type . "skill")
+                     (name . ,(plist-get part :name))
+                     (path . ,path)))))
         (type (error "Unknown user input type: %S" type))))
     input)))
 
