@@ -178,7 +178,7 @@ What stands in the way now:
 Steps, the first two from `main` with Codex unchanged:
 
 - [x] Skills without a path, with `:` in names, and with argument hints
-- [ ] `/skills` split from using skills: a feature for managing them
+- [x] `/skills` split from using skills: a feature for managing them
 - [ ] Claude's list, and `$name arguments` sent as `/name arguments`
 - [ ] The list refreshed when Claude's skills change
 

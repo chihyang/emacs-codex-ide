@@ -436,7 +436,7 @@ The first live session in a workspace uses no suffix."
 FEATURE is one of:
   `compact'    compacting the conversation on request
   `plugins'    browsing and managing plugins
-  `skills'     browsing and managing skills
+  `manage-skills'  browsing and managing skills
   `subagents'  listing a session's subagents as sessions of their own
 A nil SESSION stands for a new one.  Settings are not features; a backend
 says which it has with `codex-ide-config-session-variable'."

@@ -750,10 +750,13 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
 
 ;;;###autoload
 (defun codex-ide-skills (&optional session)
-  "Browse skills available to SESSION or the current project."
+  "Manage skills available to SESSION or the current project."
   (interactive)
   (setq session (or session
                     (codex-ide--get-default-session-for-current-buffer)))
+  (unless (codex-ide-session-supports-p session 'manage-skills)
+    (user-error "%s sessions do not support managing skills"
+                (codex-ide--agent-name session)))
   (let* ((directory
           (codex-ide--normalize-directory
            (or (and session (codex-ide-session-directory session))

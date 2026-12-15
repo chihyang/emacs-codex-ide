@@ -286,7 +286,7 @@ symbol, and DESCRIPTION is shown in completion annotations."
 (defconst codex-ide-slash-command--requirements
   '((codex-ide-compact . (:feature compact))
     (codex-ide-plugins . (:feature plugins))
-    (codex-ide-skills . (:feature skills))
+    (codex-ide-skills . (:feature manage-skills))
     (codex-ide-subagents . (:feature subagents))
     (codex-ide-set-permissions . (:setting permissions))
     (codex-ide-slash-command-set-model . (:setting model))
