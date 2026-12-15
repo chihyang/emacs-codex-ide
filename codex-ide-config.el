@@ -755,18 +755,17 @@ Return the number of live sessions affected."
   (interactive
    (list (codex-ide-config-read-history-entry)))
   (codex-ide-config--restore-snapshot (plist-get entry :before))
-  (message "Restored Codex config snapshot: %s"
+  (message "Restored settings from before: %s"
            (codex-ide-config-format-history-entry entry)))
 
 (defun codex-ide-config-restore-last ()
   "Restore the most recent config snapshot and remove it from history."
   (interactive)
   (unless codex-ide-config-history
-    (user-error "No Codex config history to restore"))
-  (let ((entry (car codex-ide-config-history)))
+    (user-error "No settings changes to restore"))
+  (let ((entry (pop codex-ide-config-history)))
     (codex-ide-config--restore-snapshot (plist-get entry :before))
-    (pop codex-ide-config-history)
-    (message "Restored previous Codex config: %s"
+    (message "Restored settings from before: %s"
              (codex-ide-config-format-history-entry entry))))
 
 (defun codex-ide-config-format-history-entry (entry)
@@ -798,7 +797,7 @@ Return the number of live sessions affected."
 (defun codex-ide-config-read-history-entry ()
   "Read a config history entry from the minibuffer."
   (unless codex-ide-config-history
-    (user-error "No Codex config history to restore"))
+    (user-error "No settings changes to restore"))
   (let* ((candidates
           (mapcar (lambda (entry)
                     (cons (codex-ide-config-format-history-entry entry)

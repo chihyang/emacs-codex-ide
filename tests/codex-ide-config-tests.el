@@ -149,6 +149,15 @@
 						    'approval-policy session-b)
 						   "on-request")))))))
 
+;; The history holds the changes of every agent's sessions.
+(ert-deftest codex-ide-config-empty-history-names-no-agent ()
+  (let ((codex-ide-config-history nil))
+    (dolist (command '(codex-ide-config-restore-last
+                       codex-ide-config-read-history-entry))
+      (let ((text (error-message-string
+                   (should-error (funcall command) :type 'user-error))))
+        (should-not (string-match-p "Codex\\|Claude" text))))))
+
 (ert-deftest codex-ide-config-apply-preset-records-one-restorable-history-entry ()
   (let ((project-dir (codex-ide-test--make-temp-project))
         (codex-ide-config-history nil)
