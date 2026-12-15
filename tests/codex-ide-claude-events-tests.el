@@ -205,6 +205,21 @@ JSON is parsed as codex-ide-protocol-receive.el does."
                   (message . ((content . (((type . "tool_result")
                                            (tool_use_id . "unknown")))))))))))
 
+(ert-deftest codex-ide-claude-events-compacting-starts-the-turn ()
+  (let ((state (codex-ide-claude-events-make-state "s1")))
+    (should-not (codex-ide-claude-events-translate
+                 state '((type . "system") (subtype . "status"))))
+    (should (equal (mapcar #'car (codex-ide-claude-events-translate
+                                  state '((type . "system")
+                                          (subtype . "status")
+                                          (status . "compacting")
+                                          (uuid . "u1"))))
+                   '(turn-started)))
+    ;; The init message that follows belongs to the same turn.
+    (should-not (codex-ide-claude-events-translate
+                 state '((type . "system") (subtype . "init")
+                         (session_id . "s1"))))))
+
 (provide 'codex-ide-claude-events-tests)
 
 ;;; codex-ide-claude-events-tests.el ends here

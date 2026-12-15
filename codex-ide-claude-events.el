@@ -293,6 +293,10 @@ Other user messages repeat what codex-ide sent."
   "Translate the system MESSAGE."
   (pcase (alist-get 'subtype message)
     ("init" (codex-ide-claude-events--init state message))
+    ("status"
+     ;; When the user asks to compact, this comes long before the init message.
+     (when (equal (alist-get 'status message) "compacting")
+       (codex-ide-claude-events--ensure-turn state message)))
     ("compact_boundary"
      (let ((item `((id . ,(alist-get 'uuid message))
                    (type . "contextCompaction"))))

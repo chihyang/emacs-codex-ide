@@ -30,6 +30,10 @@ Checked against 2.1.347 on 2026-12-15 by running it:
   `set_max_thinking_tokens`, `interrupt`, `get_usage`, `get_settings`,
   `get_context_usage`, `mcp_status`.
 - `system init` comes at the start of *every* turn, `result` at its end.
+- `--session-id UUID` sets the id, so it is known before the first turn.
+- Effort is set by `apply_flag_settings` with `effortLevel`.
+- `/compact` is sent as a prompt.  Its `status: compacting` comes first;
+  `init` comes only when it is done.
 - A user message sent during a turn steers it: Claude reads it after the
   running tool.
 - `interrupt` ends the turn with an error result whose `terminal_reason`
@@ -41,7 +45,7 @@ Checked against 2.1.347 on 2026-12-15 by running it:
   `~/.claude/projects/DIR/ID.jsonl`, a format I found no promise about.
 
 Not seen in a recording, so written from memory of the documentation:
-`api_retry` and `compact_boundary` messages.  Check them when they occur.
+`api_retry` messages.  Check them when they occur.
 
 ## Features
 
@@ -60,37 +64,46 @@ Not seen in a recording, so written from memory of the documentation:
 The answers were checked against real Claude, and the recorded sessions
 were rendered by the unchanged transcript.
 
-### 2. Transport: new files only
+### 2. Transport (`codex-ide-claude-protocol.el`, done 2026-12-15)
 
-- [ ] The command line, and the messages codex-ide sends
-- [ ] Control requests with callbacks, errors, and timeouts
-- [ ] Receiving: lines to events and requests, logging, non-JSON output
-- [ ] Keeping requests until answered; `control_cancel_request`, with which
+- [x] The command line, and the messages codex-ide sends
+- [x] Control requests with callbacks, errors, and timeouts
+- [x] Receiving: lines to events and requests, logging, non-JSON output
+- [x] Keeping requests until answered; `control_cancel_request`, with which
       Claude withdraws one
 
 ### 3. Choosing a backend: touches shared code
 
-- [ ] A backend slot in the session; Codex when not set
-- [ ] The functions listed in `codex-ide-protocol.el` act by backend
-- [ ] The same for answering requests and for starting turns
-- [ ] What each backend can do, so that commands Claude lacks say so
+- [x] Claude sessions are a subclass of `codex-ide-session`
+- [x] The functions listed in `codex-ide-protocol.el` that Claude supports
+      are generic, as are answering requests and starting turns
+- [x] Any other Codex request on a Claude session is an error that says so,
+      and Claude sessions are never used to ask Codex something
+- [ ] A chosen backend that stays in use until changed (after the
+      prototype, which has only `codex-ide-claude`)
+- [ ] Hide or disable in the menus what Claude lacks
 
 ### 4. Live sessions: first usable version
 
-- [ ] Start a Claude session in a project; stop it; notice it exiting
-- [ ] Send prompts, with Emacs context and images
-- [ ] Steer, queue, interrupt
-- [ ] Approvals, questions, plans
-- [ ] Log buffer
+- [x] Start a Claude session in a project (`codex-ide-claude`); stop it;
+      reset it; notice it exiting
+- [x] Send prompts, with Emacs context and images
+- [x] Steer, queue, interrupt, compact
+- [x] Approvals
+- [x] Questions and plans (shown and answered in live sessions, but the
+      question form itself was not filled in by hand)
+- [x] Log buffer
 
 ### 5. Settings
 
-- [ ] Model and effort, with the models Claude reports
+- [x] Model and effort of a session, with the models Claude reports;
+      defaults in `codex-ide-claude-model` and `codex-ide-claude-effort`
+- [ ] Changing those defaults from the menu
 - [ ] Permission mode, in place of approval policy, sandbox, and reviewer
-- [ ] Plan mode
+      (so far only the mode to start in, `codex-ide-claude-permission-mode`)
+- [x] Plan mode
 - [ ] Presets for each backend
-- [ ] Header and usage (a `rate_limit_event` has no plan name: keep the one
-      from `get_usage`)
+- [x] Header and usage
 - [ ] The Emacs MCP bridge, by `--mcp-config`
 
 ### 6. Polish in the views
@@ -101,6 +114,7 @@ Seen when rendering the recordings:
       `commandActions`
 - [ ] Claude writes its plan to a file first, so a plan shows twice
 - [ ] Plans show as raw markdown
+- [ ] A new file's change shows as `((type . add))`
 - [ ] "Codex" in messages about Claude sessions
 - [ ] Questions that allow several choices take one, or free text
 
@@ -133,9 +147,11 @@ not know.
   Claude Code itself does.  That mode also runs simple file commands, such
   as `touch`, without asking.
 
+- **Choosing the backend** (2026-12-15, by the user).  In the end, the user
+  chooses a backend and codex-ide keeps using it unless told otherwise.  For
+  the prototype there is only a command of its own, `codex-ide-claude`.
+
 ## Open questions
 
 - Does a running turn survive quitting Emacs?  Codex's daemon keeps it;
   Claude's process probably ends with Emacs.
-- How to pick the backend: a command of its own, an option, or a prefix
-  argument.  To settle before step 4.

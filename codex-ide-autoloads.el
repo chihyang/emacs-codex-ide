@@ -466,6 +466,11 @@ header, and generated buffer name.
 With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
 
 (fn &optional CHOOSE-DIRECTORY)" t)
+(autoload 'codex-ide-claude "codex-ide-claude"
+  "Start Claude Code in the current buffer's directory.
+With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
+
+(fn &optional CHOOSE-DIRECTORY)" t)
 (autoload 'codex-ide-continue "codex-ide-session"
   "Resume the most recent Codex session for the current directory." t)
 (autoload 'codex-ide-show-cli-info "codex-ide-session"

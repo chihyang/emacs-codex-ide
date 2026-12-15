@@ -1,0 +1,527 @@
+;;; codex-ide-claude-protocol.el --- Sessions backed by Claude Code -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026
+
+;;; Commentary:
+
+;; Talks to Claude Code for sessions of class `codex-ide-claude-session'.
+;; Each session has a `claude' process of its own, which reads and writes
+;; JSON lines.  This module:
+;;
+;; - builds its command line, from options and the session's settings;
+;; - sends prompts and control requests, such as setting the model;
+;; - receives what Claude sends, and passes it to the UI as session events
+;;   and requests, by the functions the UI registers in
+;;   codex-ide-protocol-receive.el;
+;; - implements, as methods, the operations of codex-ide-protocol.el that
+;;   Claude supports.  The others signal an error for a Claude session (see
+;;   `codex-ide--require-codex-backend').
+;;
+;; Claude Code logs in by itself; codex-ide never handles credentials.
+;;
+;; How messages translate is the work of codex-ide-claude-events.el and
+;; codex-ide-claude-requests.el.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'json)
+(require 'subr-x)
+(require 'codex-ide-claude-events)
+(require 'codex-ide-claude-payloads)
+(require 'codex-ide-claude-requests)
+(require 'codex-ide-config)
+(require 'codex-ide-core)
+(require 'codex-ide-log)
+(require 'codex-ide-plan)
+(require 'codex-ide-protocol)
+(require 'codex-ide-protocol-receive)
+(require 'codex-ide-protocol-requests)
+(require 'codex-ide-protocol-turn-config)
+
+(defvar codex-ide-request-timeout)
+
+;;;###autoload
+(defcustom codex-ide-claude-cli-path "claude"
+  "Path to the Claude Code executable."
+  :type 'string
+  :group 'codex-ide)
+
+;;;###autoload
+(defcustom codex-ide-claude-model nil
+  "Model for Claude sessions, such as \"opus\", or nil for Claude's default."
+  :type '(choice (const :tag "Claude's default" nil) string)
+  :group 'codex-ide)
+
+;;;###autoload
+(defcustom codex-ide-claude-effort nil
+  "Effort level for Claude sessions, or nil for Claude's default."
+  :type '(choice (const :tag "Claude's default" nil)
+                 (const "low") (const "medium") (const "high")
+                 (const "xhigh") (const "max"))
+  :group 'codex-ide)
+
+;;;###autoload
+(defcustom codex-ide-claude-permission-mode nil
+  "Permission mode Claude sessions start in.
+It says what Claude may do without asking.  When nil, Claude Code's own
+settings decide."
+  :type '(choice (const :tag "Claude Code's settings" nil)
+                 (const :tag "Ask" "manual")
+                 (const :tag "Accept edits" "acceptEdits")
+                 (const :tag "Plan" "plan")
+                 (const :tag "Auto" "auto")
+                 (const :tag "Deny instead of asking" "dontAsk"))
+  :group 'codex-ide)
+
+;;;###autoload
+(defcustom codex-ide-claude-cli-extra-flags ""
+  "Additional flags appended to the `claude' command."
+  :type 'string
+  :group 'codex-ide)
+
+(defclass codex-ide-claude-session (codex-ide-session)
+  ()
+  "A session backed by Claude Code.")
+
+(cl-defmethod codex-ide-session-backend ((_session codex-ide-claude-session))
+  "Claude sessions are backed by `claude'."
+  'claude)
+
+(cl-defmethod codex-ide--make-backend-session ((_backend (eql claude))
+                                               &rest initargs)
+  "Return a Claude session made with INITARGS."
+  (let ((session (apply #'make-instance 'codex-ide-claude-session initargs)))
+    ;; Claude lets us choose the id, so it is known before the first prompt.
+    (codex-ide--session-metadata-put
+     session :claude-state
+     (codex-ide-claude-events-make-state (codex-ide-claude--make-uuid)))
+    session))
+
+(defun codex-ide-claude--make-uuid ()
+  "Return a new random (version 4) UUID."
+  (let ((digits (lambda (count)
+                  (mapconcat (lambda (_) (format "%x" (random 16)))
+                             (number-sequence 1 count) ""))))
+    (format "%s-%s-4%s-%x%s-%s"
+            (funcall digits 8) (funcall digits 4) (funcall digits 3)
+            (+ 8 (random 4)) (funcall digits 3) (funcall digits 12))))
+
+(defun codex-ide-claude--state (session)
+  "Return the state for translating SESSION's messages."
+  (codex-ide--session-metadata-get session :claude-state))
+
+;;;; Settings
+
+(defconst codex-ide-claude--setting-variables
+  '((model . codex-ide-claude-model)
+    (reasoning-effort . codex-ide-claude-effort))
+  "The settings of codex-ide-config.el that Claude has, and their defaults.")
+
+(cl-defmethod codex-ide-config-session-variable
+  ((_session codex-ide-claude-session) key)
+  "Return the option with the default of KEY for Claude, or nil."
+  (alist-get key codex-ide-claude--setting-variables))
+
+(defun codex-ide-claude--setting (session key)
+  "Return SESSION's value for the setting KEY, or nil for Claude's default."
+  (let ((value (codex-ide-config-effective-value key session)))
+    (and (stringp value) (not (string-empty-p value)) value)))
+
+(defun codex-ide-claude--set-applied (session key value)
+  "Remember that SESSION's Claude uses VALUE for KEY."
+  (codex-ide--session-metadata-put
+   session :claude-applied
+   (plist-put (codex-ide--session-metadata-get session :claude-applied)
+              key value)))
+
+(defun codex-ide-claude--applied (session key)
+  "Return the value SESSION's Claude uses for KEY."
+  (plist-get (codex-ide--session-metadata-get session :claude-applied) key))
+
+(defun codex-ide-claude--apply-settings (session)
+  "Make SESSION's Claude use the settings chosen in codex-ide."
+  (let ((model (codex-ide-claude--setting session 'model))
+        (effort (codex-ide-claude--setting session 'reasoning-effort))
+        (mode (codex-ide-claude--applied session 'permission-mode))
+        (planning (codex-ide-plan-mode-p session)))
+    (unless (equal model (codex-ide-claude--applied session 'model))
+      (codex-ide-claude--control-sync
+       session "set_model" `((model . ,(or model "default"))))
+      (codex-ide-claude--set-applied session 'model model))
+    (unless (equal effort (codex-ide-claude--applied session 'effort))
+      (codex-ide-claude--control-sync
+       session "apply_flag_settings"
+       `((settings . ((effortLevel . ,effort)))))
+      (codex-ide-claude--set-applied session 'effort effort))
+    (unless (eq planning (equal mode "plan"))
+      (codex-ide-claude--control-sync
+       session "set_permission_mode"
+       `((mode . ,(if planning
+                      "plan"
+                    (or (codex-ide-claude--applied session 'normal-mode)
+                        "default"))))))))
+
+(defun codex-ide-claude--note-permission-mode (session mode)
+  "Remember that SESSION's Claude is in permission MODE."
+  (codex-ide-claude--set-applied session 'permission-mode mode)
+  (unless (equal mode "plan")
+    (codex-ide-claude--set-applied session 'normal-mode mode))
+  (codex-ide-plan-sync-from-server
+   session (if (equal mode "plan") 'plan 'default)))
+
+;;;; The process
+
+(cl-defmethod codex-ide--session-command ((session codex-ide-claude-session))
+  "Return the command that runs Claude Code for SESSION."
+  (let ((model (codex-ide-claude--setting session 'model))
+        (effort (codex-ide-claude--setting session 'reasoning-effort)))
+    (codex-ide-claude--set-applied session 'model model)
+    (codex-ide-claude--set-applied session 'effort effort)
+    (append
+     (list codex-ide-claude-cli-path
+           "-p"
+           "--input-format" "stream-json"
+           "--output-format" "stream-json"
+           "--verbose"
+           "--include-partial-messages"
+           "--permission-prompt-tool" "stdio"
+           "--session-id" (codex-ide-claude-events-state-thread-id
+                           (codex-ide-claude--state session)))
+     (and model (list "--model" model))
+     (and effort (list "--effort" effort))
+     (and codex-ide-claude-permission-mode
+          (list "--permission-mode" codex-ide-claude-permission-mode))
+     (unless (string-empty-p codex-ide-claude-cli-extra-flags)
+       (split-string-shell-command codex-ide-claude-cli-extra-flags)))))
+
+;;;; Sending
+
+(defun codex-ide-claude--send (session message)
+  "Send MESSAGE to SESSION's Claude as a JSON line."
+  (let ((process (codex-ide-session-process session))
+        (encoded (json-encode message)))
+    (unless (process-live-p process)
+      (error "Claude is not running"))
+    (codex-ide--log-incoming-json session "Sending: " encoded)
+    (process-send-string process (concat encoded "\n"))))
+
+(defun codex-ide-claude--control-async (session subtype params callback)
+  "Send SESSION's Claude the control request SUBTYPE with PARAMS.
+CALLBACK is called with the response and an error, as for
+`codex-ide--request-async'.  Return the request's id."
+  (let ((id (format "emacs-%d" (codex-ide--next-request-id session)))
+        (pending (codex-ide-session-pending-requests session)))
+    (puthash id
+             (lambda (response error)
+               (remhash id pending)
+               (funcall callback response error))
+             pending)
+    (codex-ide-claude--send
+     session `((type . "control_request")
+               (request_id . ,id)
+               (request . ((subtype . ,subtype) ,@params))))
+    id))
+
+(defun codex-ide-claude--control-sync (session subtype &optional params)
+  "Send SESSION's Claude the control request SUBTYPE with PARAMS.
+Wait for its response and return it, or signal its error."
+  (let* ((process (codex-ide-session-process session))
+         (deadline (+ (float-time) codex-ide-request-timeout))
+         done response failure
+         (id (codex-ide-claude--control-async
+              session subtype params
+              (lambda (result error)
+                (setq done t response result failure error)))))
+    (while (and (not done)
+                (process-live-p process)
+                (< (float-time) deadline))
+      (accept-process-output process 0.1))
+    (remhash id (codex-ide-session-pending-requests session))
+    (cond
+     (failure (error "Claude: %s" (codex-ide--request-error-message failure)))
+     (done response)
+     ((process-live-p process)
+      (error "Timed out waiting for Claude to answer %s" subtype))
+     ;; The sentinel has shown why in the session's buffer.
+     (t (error "Claude exited before answering %s" subtype)))))
+
+(defconst codex-ide-claude--image-types
+  '(("png" . "image/png") ("jpg" . "image/jpeg") ("jpeg" . "image/jpeg")
+    ("gif" . "image/gif") ("webp" . "image/webp"))
+  "Image file extensions and media types that Claude accepts.")
+
+(defun codex-ide-claude--image-block (path)
+  "Return the content block holding the image file PATH."
+  (let ((type (cdr (assoc (downcase (or (file-name-extension path) ""))
+                          codex-ide-claude--image-types))))
+    (unless type
+      (user-error "Claude does not accept this kind of image: %s" path))
+    `((type . "image")
+      (source . ((type . "base64")
+                 (media_type . ,type)
+                 (data . ,(with-temp-buffer
+                            (set-buffer-multibyte nil)
+                            (insert-file-contents-literally path)
+                            (base64-encode-region (point-min) (point-max) t)
+                            (buffer-string))))))))
+
+(defun codex-ide-claude--input-blocks (input)
+  "Return Claude's content blocks for codex-ide's user INPUT.
+INPUT is as `codex-ide--user-input-items' describes it."
+  (vconcat
+   (mapcar (lambda (part)
+             (pcase (plist-get part :type)
+               ('text `((type . "text") (text . ,(plist-get part :text))))
+               ('image (codex-ide-claude--image-block (plist-get part :path)))
+               (type (error "Claude does not accept input of type %s" type))))
+           input)))
+
+(defun codex-ide-claude--send-input (session input)
+  "Send the user INPUT to SESSION's Claude."
+  ;; Reading the images can fail, so do that before changing settings.
+  (let ((blocks (codex-ide-claude--input-blocks input)))
+    (codex-ide-claude--apply-settings session)
+    (codex-ide-claude--send
+     session `((type . "user")
+               (message . ((role . "user") (content . ,blocks)))))))
+
+;;;; Receiving
+
+(defun codex-ide-claude--handle-response (session response)
+  "Call the callback waiting for SESSION's control RESPONSE."
+  (when-let* ((callback (gethash (alist-get 'request_id response)
+                                 (codex-ide-session-pending-requests
+                                  session))))
+    (if (equal (alist-get 'subtype response) "error")
+        (funcall callback nil
+                 `((message . ,(or (alist-get 'error response)
+                                   "request failed"))))
+      (funcall callback (alist-get 'response response) nil))))
+
+(defun codex-ide-claude--handle-request (session id params)
+  "Pass SESSION's control request ID with PARAMS to the UI."
+  (if (not (equal (alist-get 'subtype params) "can_use_tool"))
+      (progn
+        (funcall codex-ide-protocol-receive-event-function
+                 session 'unsupported-request
+                 (list :name (alist-get 'subtype params)))
+        (codex-ide-claude--respond-error session id "Not supported"))
+    (let ((kind (codex-ide-claude-requests-kind params)))
+      (condition-case err
+          (let ((request (codex-ide-claude-requests-read params)))
+            (puthash id (cons kind params)
+                     (codex-ide-protocol-requests--pending session))
+            (funcall codex-ide-protocol-receive-request-function
+                     session kind id request))
+        (error
+         (codex-ide-log-message session "Could not show request %s: %s"
+                                id (error-message-string err))
+         (codex-ide-protocol-requests-fail
+          session id kind (error-message-string err)))))))
+
+(defun codex-ide-claude--ui-event (session event)
+  "Finish EVENT for SESSION with what the session remembers."
+  (when (eq (car event) 'rate-limits-updated)
+    ;; These reports leave out the plan, which get_usage gives.
+    (let ((limits (plist-get (cdr event) :rate-limits)))
+      (unless (plist-get limits :plan-type)
+        (plist-put limits :plan-type
+                   (plist-get (codex-ide--session-metadata-get
+                               session :rate-limits)
+                              :plan-type)))))
+  event)
+
+(defun codex-ide-claude--note-model (session)
+  "Make SESSION remember the model Claude reports, telling the UI if new."
+  (when-let* ((model (codex-ide-claude-events-state-model
+                      (codex-ide-claude--state session)))
+              ((not (equal model (codex-ide--session-metadata-get
+                                  session :model-name)))))
+    (codex-ide--session-metadata-put session :model-name model)
+    (funcall codex-ide-protocol-receive-event-function
+             session 'model-changed (list :model model))))
+
+(defun codex-ide-claude--handle-message (session message)
+  "Handle MESSAGE, which is neither a control request nor a response."
+  (let ((events (codex-ide-claude-events-translate
+                 (codex-ide-claude--state session) message)))
+    (when (equal (alist-get 'type message) "system")
+      (when-let* ((mode (alist-get 'permissionMode message)))
+        (codex-ide-claude--note-permission-mode session mode))
+      (codex-ide-claude--note-model session))
+    (dolist (event events)
+      (codex-ide-claude--ui-event session event)
+      (funcall codex-ide-protocol-receive-event-function
+               session (car event) (cdr event)))))
+
+(cl-defmethod codex-ide--process-message-1
+  ((session codex-ide-claude-session) line)
+  "Parse and handle LINE from SESSION's Claude."
+  (let ((message (ignore-errors
+                   (json-parse-string line
+                                      :object-type 'alist
+                                      :array-type 'list
+                                      :null-object nil
+                                      :false-object :json-false))))
+    (if (not (consp message))
+        (progn
+          (codex-ide--log-incoming-json session "Received non-JSON: " line)
+          (funcall codex-ide-protocol-receive-event-function
+                   session 'unparsed-output (list :text line)))
+      (let ((type (alist-get 'type message)))
+        (unless (and (equal type "stream_event")
+                     (not (bound-and-true-p codex-ide-log-stream-deltas)))
+          (codex-ide--log-incoming-json session "Received: " line))
+        (pcase type
+          ("control_response"
+           (codex-ide-claude--handle-response
+            session (alist-get 'response message)))
+          ("control_request"
+           (codex-ide-claude--handle-request
+            session (alist-get 'request_id message)
+            (alist-get 'request message)))
+          ("control_cancel_request"
+           ;; Claude no longer waits, such as after an interrupt.
+           (codex-ide-protocol-requests--take
+            session (alist-get 'request_id message)))
+          (_ (codex-ide-claude--handle-message session message)))))))
+
+;;;; Answering requests
+
+(defun codex-ide-claude--respond (session id response)
+  "Answer SESSION's control request ID with RESPONSE."
+  (codex-ide-claude--send
+   session `((type . "control_response")
+             (response . ((subtype . "success") (request_id . ,id)
+                          (response . ,response))))))
+
+(defun codex-ide-claude--respond-error (session id message)
+  "Answer SESSION's control request ID with the error MESSAGE."
+  (codex-ide-claude--send
+   session `((type . "control_response")
+             (response . ((subtype . "error") (request_id . ,id)
+                          (error . ,message))))))
+
+(cl-defmethod codex-ide-protocol-requests-answer
+  ((session codex-ide-claude-session) id value)
+  "Answer SESSION's request ID with VALUE, unless Claude withdrew it."
+  (let ((request (gethash id (codex-ide-protocol-requests--pending session))))
+    (if (null request)
+        (message "Claude no longer waits for this answer")
+      ;; Build the response first: if that fails, the request can still be
+      ;; answered.
+      (let ((response (codex-ide-claude-requests-response (cdr request) value)))
+        (codex-ide-protocol-requests--take session id)
+        (codex-ide-claude--respond session id response)))))
+
+(cl-defmethod codex-ide-protocol-requests-answer-text
+  ((_session codex-ide-claude-session) _id value)
+  "Return how VALUE reads in the log."
+  (if (symbolp value) (symbol-name value) (format "%S" value)))
+
+(cl-defmethod codex-ide-protocol-requests-cancel
+  ((session codex-ide-claude-session) id _kind)
+  "Refuse SESSION's request ID and stop the turn."
+  (when-let* ((request (codex-ide-protocol-requests--take session id)))
+    (codex-ide-claude--respond
+     session id (codex-ide-claude-requests-response (cdr request) 'cancel))))
+
+(cl-defmethod codex-ide-protocol-requests-fail
+  ((session codex-ide-claude-session) id _kind message)
+  "Refuse SESSION's request ID, which failed with MESSAGE."
+  (codex-ide-protocol-requests--take session id)
+  (codex-ide-claude--respond
+   session id `((behavior . "deny")
+                (message . ,(format "Emacs could not ask the user: %s"
+                                    message)))))
+
+;;;; Operations
+
+(defun codex-ide-claude--note-settings (session)
+  "Ask which model and effort SESSION's Claude uses, for the header line."
+  (codex-ide-claude--control-async
+   session "get_settings" nil
+   (lambda (response _error)
+     (when-let* ((applied (alist-get 'applied response)))
+       (codex-ide--session-metadata-put
+        session :reasoning-effort (alist-get 'effort applied))
+       (codex-ide--session-metadata-put
+        session :model-name (alist-get 'model applied))
+       (funcall codex-ide-protocol-receive-event-function
+                session 'model-changed
+                (list :model (alist-get 'model applied)))))))
+
+(cl-defmethod codex-ide--initialize-app-server
+  ((session codex-ide-claude-session))
+  "Greet SESSION's Claude, and remember what it offers."
+  (let ((response (codex-ide-claude--control-sync session "initialize")))
+    (codex-ide--session-metadata-put
+     session :claude-models (codex-ide-claude-payloads-models response))
+    (when-let* ((mode (alist-get 'current_permission_mode response)))
+      (codex-ide-claude--note-permission-mode session mode))
+    (codex-ide-claude--note-settings session)))
+
+(cl-defmethod codex-ide--start-thread
+  ((session codex-ide-claude-session) &optional _buffer)
+  "Return the id of SESSION's conversation, which Claude starts by itself."
+  (codex-ide-claude-events-state-thread-id (codex-ide-claude--state session)))
+
+(cl-defmethod codex-ide--unsubscribe-thread
+  ((_session codex-ide-claude-session) _thread-id)
+  "Do nothing: a Claude session reports only its own conversation."
+  nil)
+
+(cl-defmethod codex-ide--send-turn-start
+  ((session codex-ide-claude-session) _thread-id payload)
+  "Send PAYLOAD's input to SESSION's Claude as a new turn."
+  (codex-ide-claude--send-input session (alist-get 'input payload)))
+
+(cl-defmethod codex-ide--steer-turn
+  ((session codex-ide-claude-session) _thread-id _turn-id input)
+  "Send INPUT to SESSION's Claude, which reads it during the turn."
+  (codex-ide-claude--send-input session input))
+
+(cl-defmethod codex-ide--interrupt-turn
+  ((session codex-ide-claude-session) _turn-id)
+  "Interrupt SESSION's running turn."
+  (codex-ide-claude--control-sync session "interrupt"))
+
+(cl-defmethod codex-ide--start-thread-compaction
+  ((session codex-ide-claude-session) &optional _thread-id)
+  "Compact SESSION's conversation."
+  (codex-ide-claude--send-input session '((:type text :text "/compact"))))
+
+(cl-defmethod codex-ide--read-rate-limits
+  ((session codex-ide-claude-session) callback)
+  "Read the limits of SESSION's account, then call CALLBACK."
+  (codex-ide-claude--control-async
+   session "get_usage" nil
+   (lambda (response error)
+     (funcall callback (codex-ide-claude-payloads-usage response) error))))
+
+(cl-defmethod codex-ide--list-skills-async
+  ((_session codex-ide-claude-session) _force-reload callback)
+  "Call CALLBACK with no skills: Claude's are used as its slash commands."
+  (funcall callback (list :skills nil :errors nil) nil))
+
+(cl-defmethod codex-ide--backend-models ((session codex-ide-claude-session))
+  "Return the models SESSION's Claude offers, as Codex's model entries."
+  (let ((current (codex-ide--session-metadata-get session :reasoning-effort)))
+    (mapcar
+     (lambda (model)
+       (let ((efforts (plist-get model :efforts)))
+         `((model . ,(plist-get model :name))
+           (isDefault . ,(if (equal (plist-get model :name) "default")
+                             t :json-false))
+           (supportedReasoningEfforts
+            . ,(mapcar (lambda (effort) `((reasoningEffort . ,effort)))
+                       efforts))
+           ;; Claude does not report each model's default.
+           (defaultReasoningEffort
+            . ,(if (member current efforts) current (car efforts))))))
+     (codex-ide--session-metadata-get session :claude-models))))
+
+(provide 'codex-ide-claude-protocol)
+
+;;; codex-ide-claude-protocol.el ends here
