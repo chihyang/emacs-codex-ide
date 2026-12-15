@@ -249,8 +249,8 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
       (codex-ide--update-mode-line session))))
 
 (defun codex-ide-header--handle-session-event (event session &rest _payload)
-  "Refresh SESSION's header when collaboration mode EVENT changes."
-  (when (eq event 'collaboration-mode-changed)
+  "Refresh SESSION's header when EVENT changes its mode or permissions."
+  (when (memq event '(collaboration-mode-changed permissions-changed))
     (codex-ide--update-header-line session)))
 
 (add-hook 'codex-ide-session-event-hook

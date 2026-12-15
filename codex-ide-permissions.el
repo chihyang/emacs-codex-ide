@@ -161,7 +161,7 @@ SCOPE and SESSION are as in `codex-ide-config-apply-values'.  Signal a
       (codex-ide-permissions-settings-warning affected changes))
     (pcase scope
       ('this-session (list session))
-      ('all-sessions (cons nil (codex-ide-config--live-sessions)))
+      ('all-sessions (cons nil (codex-ide-config--live-sessions session)))
       (_ (list nil))))
    "Go on?"))
 

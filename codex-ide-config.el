@@ -230,31 +230,36 @@ It is nil when SESSION's backend has no such setting."
       value
     (format "%s" value)))
 
-(defun codex-ide-config--live-sessions ()
-  "Return all currently live non-query Codex sessions.
-Sessions of other backends have settings of their own."
+(defun codex-ide-config--backend (session)
+  "Return the backend whose settings SESSION has, Codex when it is nil."
+  (if session (codex-ide-session-backend session) 'codex))
+
+(defun codex-ide-config--live-sessions (&optional session)
+  "Return the live non-query sessions of SESSION's backend.
+Each backend has settings of its own, so a setting for all sessions is one
+for these.  A nil SESSION means Codex's."
   (codex-ide--cleanup-dead-sessions)
   (seq-filter
-   (lambda (session)
-     (and (codex-ide--live-session-p session)
-          (codex-ide--codex-session-p session)
-          (not (codex-ide--query-only-session-p session))))
+   (lambda (other)
+     (and (codex-ide--live-session-p other)
+          (eq (codex-ide-session-backend other)
+              (codex-ide-config--backend session))
+          (not (codex-ide--query-only-session-p other))))
    codex-ide--sessions))
 
-(defun codex-ide-config--global-values ()
-  "Return a plist of current global config values."
+(defun codex-ide-config--global-values (&optional session)
+  "Return a plist of the global config values of SESSION's backend."
   (let ((values nil))
     (dolist (key (codex-ide-config--keys))
-      (setq values
-            (plist-put values key
-                       (symbol-value (codex-ide-config--global-var key)))))
+      (when-let* ((variable (codex-ide-config-session-variable session key)))
+        (setq values (plist-put values key (symbol-value variable)))))
     values))
 
-(defun codex-ide-config--restore-global-values (values)
-  "Restore global config VALUES."
+(defun codex-ide-config--restore-global-values (values &optional session)
+  "Restore global config VALUES of SESSION's backend."
   (dolist (key (codex-ide-config--keys))
-    (set (codex-ide-config--global-var key)
-         (plist-get values key))))
+    (when-let* ((variable (codex-ide-config-session-variable session key)))
+      (set variable (plist-get values key)))))
 
 (defun codex-ide-config--affected-sessions (scope &optional session)
   "Return live sessions affected by config SCOPE and SESSION."
@@ -263,7 +268,7 @@ Sessions of other backends have settings of their own."
      (when session
        (list session)))
     ('all-sessions
-     (codex-ide-config--live-sessions))
+     (codex-ide-config--live-sessions session))
     (_ nil)))
 
 (defun codex-ide-config--snapshot-session (session)
@@ -276,9 +281,10 @@ Sessions of other backends have settings of their own."
 (defun codex-ide-config--snapshot (scope &optional session)
   "Return restorable config state for SCOPE and SESSION."
   (list :scope scope
+        :session session
         :time (current-time)
         :restore-globals (memq scope '(all-sessions future-sessions))
-        :globals (codex-ide-config--global-values)
+        :globals (codex-ide-config--global-values session)
         :sessions (mapcar #'codex-ide-config--snapshot-session
                           (codex-ide-config--affected-sessions scope session))))
 
@@ -595,11 +601,18 @@ Other backends than Codex report the effort they use by default."
   (codex-ide-config--refresh-session session key)
   1)
 
-(defun codex-ide-config-apply-to-all-sessions (key value)
-  "Apply config KEY VALUE to all live sessions and future sessions."
-  (set (codex-ide-config--global-var key) value)
+(defun codex-ide-config--set-default (key value session)
+  "Set the default of KEY for SESSION's backend to VALUE."
+  (when session
+    (codex-ide-config--require-setting session key))
+  (set (codex-ide-config-session-variable session key) value))
+
+(defun codex-ide-config-apply-to-all-sessions (key value &optional like)
+  "Apply config KEY VALUE to all live sessions and future sessions.
+They are those of the backend of the session LIKE, or Codex's."
+  (codex-ide-config--set-default key value like)
   (let ((count 0))
-    (dolist (session (codex-ide-config--live-sessions))
+    (dolist (session (codex-ide-config--live-sessions like))
       (setq count (1+ count))
       (if (or value (codex-ide-config--nil-is-value-p key))
           (codex-ide-config-set-session-value key value session)
@@ -607,9 +620,10 @@ Other backends than Codex report the effort they use by default."
       (codex-ide-config--refresh-session session key))
     count))
 
-(defun codex-ide-config-apply-future-sessions (key value)
-  "Apply config KEY VALUE only to future sessions."
-  (set (codex-ide-config--global-var key) value)
+(defun codex-ide-config-apply-future-sessions (key value &optional like)
+  "Apply config KEY VALUE only to future sessions.
+They are those of the backend of the session LIKE, or Codex's."
+  (codex-ide-config--set-default key value like)
   0)
 
 (defun codex-ide-config-apply (key value scope &optional session)
@@ -621,9 +635,9 @@ Other backends than Codex report the effort they use by default."
             ('this-session
              (codex-ide-config-apply-to-session key value session))
             ('all-sessions
-             (codex-ide-config-apply-to-all-sessions key value))
+             (codex-ide-config-apply-to-all-sessions key value session))
             ('future-sessions
-             (codex-ide-config-apply-future-sessions key value))
+             (codex-ide-config-apply-future-sessions key value session))
             (_
              (error "Unsupported Codex config scope: %S" scope)))))
     (codex-ide-config--push-history
@@ -638,7 +652,7 @@ Return the number of live sessions affected."
          (before (codex-ide-config--snapshot scope session))
          (count 0))
     ;; Apply all of VALUES or nothing.
-    (when (and session (eq scope 'this-session))
+    (when session
       (dolist (key (codex-ide-config--keys))
         (when (codex-ide-config--plist-member-p values key)
           (codex-ide-config--require-setting session key))))
@@ -652,10 +666,10 @@ Return the number of live sessions affected."
                        key (plist-get values key) session))
                      ('all-sessions
                       (codex-ide-config-apply-to-all-sessions
-                       key (plist-get values key)))
+                       key (plist-get values key) session))
                      ('future-sessions
                       (codex-ide-config-apply-future-sessions
-                       key (plist-get values key)))
+                       key (plist-get values key) session))
                      (_
                       (error "Unsupported Codex config scope: %S" scope)))))))
     (codex-ide-config--push-history
@@ -724,7 +738,9 @@ Return the number of live sessions affected."
   "Restore config state from SNAPSHOT, when the user confirms if it is dangerous."
   (codex-ide-permissions-confirm-snapshot snapshot)
   (when (plist-get snapshot :restore-globals)
-    (codex-ide-config--restore-global-values (plist-get snapshot :globals)))
+    (codex-ide-config--restore-global-values
+     (plist-get snapshot :globals)
+     (plist-get snapshot :session)))
   (dolist (entry (plist-get snapshot :sessions))
     (let ((session (plist-get entry :session)))
       (when (codex-ide-session-p session)
@@ -797,15 +813,12 @@ Return the number of live sessions affected."
 (defun codex-ide-config-read-scope (&optional session)
   "Read the target scope for a session-aware config change.
 When SESSION is nil and there are no live sessions, return `future-sessions'
-without prompting.  Settings of a session of another backend than Codex
-apply to that session alone, as the others would not know their values."
+without prompting."
   (let* ((session (or session (codex-ide--session-for-current-buffer)))
-         (live-sessions (codex-ide-config--live-sessions))
+         (live-sessions (codex-ide-config--live-sessions session))
          (completion-extra-properties
           codex-ide-config--completion-extra-properties))
     (cond
-     ((and session (not (codex-ide--codex-session-p session)))
-      'this-session)
      (session
       (cdr
        (assoc
@@ -905,7 +918,8 @@ SESSION defaults to the session associated with the current buffer."
          (scope (codex-ide-config-read-scope session))
          (count (codex-ide-config-apply key value scope session)))
     (message "%s"
-             (codex-ide-config-format-apply-message key value scope count))))
+             (codex-ide-config-format-apply-message
+              key value scope count session))))
 
 ;;;###autoload
 (defun codex-ide-set-model-and-reasoning-effort
@@ -938,11 +952,13 @@ the session associated with the current buffer.  Interactively, prompt for the
                 (list 'model model
                       'reasoning-effort reasoning-effort)
                 scope
-                count)))))
+                count
+                session)))))
 
-(defun codex-ide-config-format-apply-values-message (values scope count)
+(defun codex-ide-config-format-apply-values-message
+    (values scope count &optional session)
   "Return a user-facing message for config VALUES applied with SCOPE to COUNT.
-VALUES is a plist keyed by Codex config keys."
+VALUES is a plist keyed by config keys.  SESSION is the current session."
   (let* ((changes
           (delq
            nil
@@ -966,12 +982,15 @@ VALUES is a plist keyed by Codex config keys."
                      (if (= count 1) "" "s")))
             ('future-sessions "future sessions")
             (_ "the selected scope"))))
-    (format "Codex %s for %s."
+    (format "%s %s for %s."
+            (codex-ide--backend-name (codex-ide-config--backend session))
             (mapconcat #'identity changes "; ")
             scope-text)))
 
-(defun codex-ide-config-format-apply-message (key value scope count)
-  "Return a user-facing message for KEY VALUE applied with SCOPE to COUNT sessions."
+(defun codex-ide-config-format-apply-message
+    (key value scope count &optional session)
+  "Return a message for KEY VALUE applied with SCOPE to COUNT sessions.
+SESSION is the current session."
   (let* ((label (capitalize (codex-ide-config--label key)))
          (verb (if value "set to" "cleared for"))
          (live-session-note
@@ -992,7 +1011,8 @@ VALUES is a plist keyed by Codex config keys."
             ('future-sessions "future sessions")
             (_ "the selected scope"))))
     (concat
-     (format "Codex %s %s %s."
+     (format "%s %s %s %s."
+             (codex-ide--backend-name (codex-ide-config--backend session))
              label
              verb
              (if value

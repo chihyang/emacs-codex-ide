@@ -295,6 +295,16 @@ Other user messages repeat what codex-ide sent."
                            (alist-get 'tool_use_result message)))))))
        (copy-sequence content)))))
 
+(defun codex-ide-claude-events--denial-reason (message tool)
+  "Return why TOOL was refused, from Claude Code's MESSAGE to Claude.
+What follows the reason are instructions to Claude."
+  (let ((reason (string-trim
+                 (car (split-string (or message "")
+                                    "\\(?:IMPORTANT:\\|If you have other tasks\\)")))))
+    (if (string-empty-p reason)
+        (format "%s was not allowed" (or tool "An action"))
+      reason)))
+
 (defun codex-ide-claude-events--system (state message)
   "Translate the system MESSAGE."
   (pcase (alist-get 'subtype message)
@@ -309,6 +319,12 @@ Other user messages repeat what codex-ide sent."
        (list (codex-ide-claude-events--event state 'item-started :item item)
              (codex-ide-claude-events--event
               state 'item-completed :item item))))
+    ("permission_denied"
+     (list (codex-ide-claude-events--event
+            state 'action-denied
+            :text (codex-ide-claude-events--denial-reason
+                   (alist-get 'message message)
+                   (alist-get 'tool_name message)))))
     ("api_retry"
      (list (codex-ide-claude-events--error
             state

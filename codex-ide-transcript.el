@@ -6793,6 +6793,11 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		(format "%s notification" (codex-ide--agent-name session)))
                (codex-ide--append-notification-additional-details session details)
                (codex-ide--recover-from-session-error session classification)))))
+	('action-denied
+	 (codex-ide--append-to-buffer
+	  buffer
+	  (format "\n[%s]\n" (plist-get data :text))
+	  'warning))
 	('elicitation-completed
 	 (codex-ide-log-message
           session

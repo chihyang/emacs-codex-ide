@@ -327,6 +327,93 @@
       (should-not (equal (codex-ide-session-thread-id new)
                          (codex-ide-session-thread-id session))))))
 
+(defun codex-ide-claude-test--modes-sent (session)
+  "Return the permission modes set in SESSION's Claude, oldest first."
+  (cl-loop for request in (codex-ide-claude-test--sent-controls session)
+           when (equal (alist-get 'subtype request) "set_permission_mode")
+           collect (alist-get 'mode request)))
+
+(defun codex-ide-claude-test--level (session id)
+  "Return SESSION's permission level ID."
+  (seq-find (lambda (level) (equal (plist-get level :id) id))
+            (codex-ide-permissions-levels session)))
+
+(defun codex-ide-claude-test--report-mode (session mode)
+  "Make SESSION's Claude report that its permission mode is MODE."
+  (codex-ide-claude-test--receive
+   session `((type . "system") (subtype . "status")
+             (permissionMode . ,mode))))
+
+(ert-deftest codex-ide-claude-permissions-change-at-once ()
+  (codex-ide-claude-test-with-session session
+    (should (equal (codex-ide-permissions-label session) "Ask"))
+    (codex-ide-set-permissions (codex-ide-claude-test--level session "auto"))
+    (should (equal (codex-ide-claude-test--modes-sent session) '("auto")))
+    (should (equal (codex-ide-permissions-label session) "Auto"))
+    (should (string-match-p "Permissions: Auto"
+                            (substring-no-properties header-line-format)))
+    (should-not codex-ide-claude-permission-mode)
+    ;; Claude can change it too, such as when an edit is accepted.
+    (codex-ide-claude-test--report-mode session "acceptEdits")
+    (should (string-match-p "Permissions: Accept edits"
+                            (substring-no-properties header-line-format)))))
+
+(ert-deftest codex-ide-claude-permissions-chosen-while-planning-come-later ()
+  (codex-ide-claude-test-with-session session
+    (codex-ide-claude-test--report-mode session "plan")
+    (codex-ide-set-permissions (codex-ide-claude-test--level session "auto"))
+    (should-not (codex-ide-claude-test--modes-sent session))
+    (should (codex-ide-plan-mode-p session))
+    (should (equal (codex-ide-permissions-label session) "Auto"))
+    ;; Claude goes back to its mode from before.
+    (codex-ide-claude-test--report-mode session "default")
+    (should (equal (codex-ide-claude-test--modes-sent session) '("auto")))
+    (should-not (codex-ide-plan-mode-p session))
+    (should (equal (codex-ide-permissions-label session) "Auto"))
+    (codex-ide-claude-test--report-mode session "auto")
+    (should (= 1 (length (codex-ide-claude-test--modes-sent session))))))
+
+(ert-deftest codex-ide-claude-full-access-is-a-level-only-once-seen ()
+  (codex-ide-claude-test-with-session session
+    (should-not (codex-ide-claude-test--level session "bypassPermissions"))
+    (codex-ide-claude-test--report-mode session "bypassPermissions")
+    (should (equal (codex-ide-permissions-label session) "Full access"))
+    (should (plist-get (codex-ide-permissions-current session) :warning))))
+
+(ert-deftest codex-ide-claude-settings-for-all-leave-codex-alone ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-approval-policy "on-request")
+          (codex-ide-config-history nil))
+      (codex-ide-settings-change 'model :value "opus" :scope 'all-sessions)
+      (should (equal codex-ide-claude-model "opus"))
+      (should (equal (codex-ide-config-effective-value 'model session) "opus"))
+      (codex-ide-settings-change 'reasoning-effort :value "low"
+                                 :scope 'future-sessions)
+      (should (equal codex-ide-claude-effort "low"))
+      (should (equal codex-ide-model "gpt-test"))
+      (codex-ide-settings-change
+       'permissions :value (codex-ide-claude-test--level session "default")
+       :scope 'future-sessions)
+      (should (equal codex-ide-claude-permission-mode "manual"))
+      (should (equal codex-ide-approval-policy "on-request"))
+      ;; Undoing restores Claude's defaults, not Codex's.
+      (codex-ide-config-restore-last)
+      (should-not codex-ide-claude-effort)
+      (codex-ide-config-restore-last)
+      (should-not codex-ide-claude-model)
+      (should (equal codex-ide-model "gpt-test")))))
+
+(ert-deftest codex-ide-claude-has-only-its-own-settings ()
+  (codex-ide-claude-test-with-session session
+    (should (equal (seq-filter
+                    (lambda (key) (codex-ide-settings-supported-p key session))
+                    (cons 'permissions (codex-ide-config--keys)))
+                   '(permissions model reasoning-effort)))
+    (let ((message (cadr (should-error
+                          (codex-ide-settings-change 'fast :value "on")
+                          :type 'user-error))))
+      (should (string-match-p "Claude sessions have no fast" message)))))
+
 (ert-deftest codex-ide-claude-messages-name-claude ()
   (codex-ide-claude-test-with-session session
     (codex-ide-claude-test--init session)

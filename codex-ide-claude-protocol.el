@@ -34,6 +34,7 @@
 (require 'codex-ide-config)
 (require 'codex-ide-core)
 (require 'codex-ide-log)
+(require 'codex-ide-permissions)
 (require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-protocol-receive)
@@ -163,13 +164,98 @@ settings decide."
                     (or (codex-ide-claude--applied session 'normal-mode)
                         "default"))))))))
 
+;; Claude has one list of permission modes, and planning is one of them.  In
+;; codex-ide they are two things: Plan mode, and a permission level, which is
+;; the mode Claude has when it does not plan (`normal-mode').
+
+(defconst codex-ide-claude--permission-levels
+  '((:id "dontAsk"
+     :label "Don't ask"
+     :description "Refuses what you have not allowed already, without asking")
+    (:id "default"
+     :label "Ask"
+     :description "Asks you before it edits files or runs most commands")
+    (:id "acceptEdits"
+     :label "Accept edits"
+     :description "Edits the project's files without asking; asks for the rest")
+    (:id "auto"
+     :label "Auto"
+     :description "Claude Code reviews each action and blocks risky ones"))
+  "The permission levels of Claude sessions; their ids are Claude's modes.")
+
+(defconst codex-ide-claude--bypass-level
+  '(:id "bypassPermissions"
+    :label "Full access"
+    :description "No questions: can change anything you can"
+    :warning "Claude will run any command without asking, also outside the \
+project and on the network.")
+  "The level that Claude only accepts when it was started with a flag for it.")
+
+(cl-defmethod codex-ide-permissions-levels
+  ((session codex-ide-claude-session))
+  "Return the levels SESSION can have.
+Full access is one only if SESSION has had it."
+  (if (codex-ide-claude--applied session 'bypass-seen)
+      (append codex-ide-claude--permission-levels
+              (list codex-ide-claude--bypass-level))
+    codex-ide-claude--permission-levels))
+
+(cl-defmethod codex-ide-permissions-current
+  ((session codex-ide-claude-session))
+  "Return the level SESSION has, or will have when it stops planning."
+  (let ((mode (or (codex-ide-claude--applied session 'mode-after-plan)
+                  (codex-ide-claude--applied session 'normal-mode)
+                  "default")))
+    (seq-find (lambda (level) (equal (plist-get level :id) mode))
+              (codex-ide-permissions-levels session))))
+
+(cl-defmethod codex-ide-permissions-apply
+  ((session codex-ide-claude-session) level scope)
+  "Give LEVEL to the Claude sessions in SCOPE.
+SESSION is the current one.  A running turn gets it at once."
+  (let ((mode (plist-get level :id)))
+    (dolist (target (pcase scope
+                      ('this-session (list session))
+                      ('all-sessions (codex-ide-config--live-sessions
+                                      session))))
+      (codex-ide-claude--set-permission-mode target mode))
+    (unless (eq scope 'this-session)
+      (setq codex-ide-claude-permission-mode
+            (if (equal mode "default") "manual" mode)))
+    nil))
+
+(defun codex-ide-claude--set-permission-mode (session mode)
+  "Give SESSION's Claude the permission MODE, when it stops planning if it does."
+  (if (equal (codex-ide-claude--applied session 'permission-mode) "plan")
+      (progn
+        (codex-ide-claude--set-applied session 'mode-after-plan mode)
+        (codex-ide--run-session-event 'permissions-changed session))
+    (codex-ide-claude--control-sync
+     session "set_permission_mode" `((mode . ,mode)))
+    (codex-ide-claude--note-permission-mode session mode)))
+
 (defun codex-ide-claude--note-permission-mode (session mode)
   "Remember that SESSION's Claude is in permission MODE."
   (codex-ide-claude--set-applied session 'permission-mode mode)
+  (when (equal mode "bypassPermissions")
+    (codex-ide-claude--set-applied session 'bypass-seen t))
   (unless (equal mode "plan")
-    (codex-ide-claude--set-applied session 'normal-mode mode))
+    (let ((chosen (codex-ide-claude--applied session 'mode-after-plan)))
+      (codex-ide-claude--set-applied session 'mode-after-plan nil)
+      (codex-ide-claude--set-applied session 'normal-mode mode)
+      ;; Claude goes back to the mode it had before, but the user chose
+      ;; another one meanwhile.
+      (when (and chosen (not (equal chosen mode)))
+        (codex-ide-claude--control-async
+         session "set_permission_mode" `((mode . ,chosen))
+         (lambda (_response error)
+           (if error
+               (codex-ide-log-message
+                session "Could not set the permission mode: %S" error)
+             (codex-ide-claude--note-permission-mode session chosen)))))))
   (codex-ide-plan-sync-from-server
-   session (if (equal mode "plan") 'plan 'default)))
+   session (if (equal mode "plan") 'plan 'default))
+  (codex-ide--run-session-event 'permissions-changed session))
 
 ;;;; The process
 
@@ -441,6 +527,11 @@ INPUT is as `codex-ide--user-input-items' describes it."
       ;; Build the response first: if that fails, the request can still be
       ;; answered.
       (let ((response (codex-ide-claude-requests-response (cdr request) value)))
+        ;; An answer that sets a mode is newer than a choice made before it.
+        (when (seq-some (lambda (update)
+                          (equal (alist-get 'type update) "setMode"))
+                        (alist-get 'updatedPermissions response))
+          (codex-ide-claude--set-applied session 'mode-after-plan nil))
         (codex-ide-protocol-requests--take session id)
         (codex-ide-claude--respond session id response)))))
 

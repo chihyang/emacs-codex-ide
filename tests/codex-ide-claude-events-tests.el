@@ -133,6 +133,20 @@ JSON is parsed as codex-ide-protocol-receive.el does."
                    '(turn-started item-started message-delta item-completed)))
     (should (equal (plist-get (cdr (nth 2 events)) :delta) "Hello"))))
 
+(ert-deftest codex-ide-claude-events-denials-say-why ()
+  (cl-flet ((text (message)
+              (plist-get (cdar (codex-ide-claude-events-translate
+                                (codex-ide-claude-events-make-state "s")
+                                `((type . "system")
+                                  (subtype . "permission_denied")
+                                  (tool_name . "Bash")
+                                  (message . ,message))))
+                         :text)))
+    ;; The rest of the message is meant for Claude.
+    (should (equal (text "Denied because of X. IMPORTANT: You *may* not.")
+                   "Denied because of X."))
+    (should (equal (text nil) "Bash was not allowed"))))
+
 (ert-deftest codex-ide-claude-events-plan-is-shown ()
   (let* ((events (codex-ide-claude-events-tests--translate
                   (codex-ide-claude-events-tests--messages "plan")))

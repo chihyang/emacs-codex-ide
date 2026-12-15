@@ -52,7 +52,8 @@ SCOPE is as in `codex-ide-config-apply'.  SESSION defaults to the one of the
 current buffer.  A dangerous value has to be confirmed."
   (let ((session (or session (codex-ide--session-for-current-buffer))))
     (unless (codex-ide-settings-supported-p key session)
-      (user-error "This session has no %s setting"
+      (user-error "%s sessions have no %s setting"
+                  (codex-ide--agent-name session)
                   (codex-ide-settings-name key)))
     (if (eq key 'permissions)
         (codex-ide-settings--change-permissions value scope session)
@@ -63,7 +64,8 @@ current buffer.  A dangerous value has to be confirmed."
         (message "%s"
                  (codex-ide-config-format-apply-message
                   key value scope
-                  (codex-ide-config-apply key value scope session)))))))
+                  (codex-ide-config-apply key value scope session)
+                  session))))))
 
 (defun codex-ide-settings--change-permissions (level scope session)
   "Give LEVEL, or one the user chooses, to the sessions in SCOPE.

@@ -58,7 +58,7 @@
   "The question asked when Claude has finished a plan.")
 
 (defconst codex-ide-claude-requests--plan-options
-  '(("Yes" . "Ask before each edit")
+  '(("Yes" . "With the permissions this session had before")
     ("Yes, accept edits" . "Edit files without asking in this session")
     ("No" . "Keep planning"))
   "Answers to `codex-ide-claude-requests--plan-question', and their meaning.")

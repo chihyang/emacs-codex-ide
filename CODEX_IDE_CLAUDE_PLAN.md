@@ -39,6 +39,12 @@ Checked against 2.1.347 on 2026-12-15 by running it:
 - `interrupt` ends the turn with an error result whose `terminal_reason`
   starts with `aborted`; the process goes on.
 - Claude asks with `can_use_tool`.  An answer may leave out `updatedInput`.
+- `set_permission_mode` works at once, also during a turn.  Auto is refused
+  for models without it (`supportsAutoMode` in `initialize`), and
+  `bypassPermissions` unless `claude` was started with a flag for it.
+- What a mode refuses without asking comes as `system permission_denied`,
+  with the reason.
+- When a plan is approved, Claude goes back to the mode it had before.
 - Thinking arrives empty by default; only its size is reported.
 - Command output arrives when the command is done, not while it runs.
 - Nothing lists or reads sessions.  They are JSON lines files in
@@ -89,7 +95,8 @@ were rendered by the unchanged transcript.
       and Claude sessions are never used to ask Codex something
 - [ ] A chosen backend that stays in use until changed (after the
       prototype, which has only `codex-ide-claude`)
-- [ ] Hide or disable in the menus what Claude lacks
+- [x] The settings menu shows only what the session's agent has
+- [ ] Hide slash commands that Claude lacks, such as `/fast` and `/plugins`
 
 ### 4. Live sessions: first usable version
 
@@ -106,9 +113,10 @@ were rendered by the unchanged transcript.
 
 - [x] Model and effort of a session, with the models Claude reports;
       defaults in `codex-ide-claude-model` and `codex-ide-claude-effort`
-- [ ] Changing those defaults from the menu
-- [ ] Permission mode, in place of approval policy, sandbox, and reviewer
-      (so far only the mode to start in, `codex-ide-claude-permission-mode`)
+- [x] Changing those defaults from the menu: "all" and "future sessions"
+      mean those of the session's own agent
+- [x] Permission levels (`/permissions`), in place of approval policy,
+      sandbox, and reviewer: Don't ask, Ask, Accept edits, Auto
 - [x] Plan mode
 - [ ] Presets for each backend
 - [x] Header and usage
@@ -158,6 +166,11 @@ not know.
 - **Choosing the backend** (2026-12-15, by the user).  In the end, the user
   chooses a backend and codex-ide keeps using it unless told otherwise.  For
   the prototype there is only a command of its own, `codex-ide-claude`.
+
+- **Plan mode and permissions are two things** (2026-12-15).  Planning is what
+  the agent does; a permission level is who approves its actions.  Claude has
+  one list of modes for both, so its backend keeps them apart: a level chosen
+  while planning is used once planning ends.
 
 ## Open questions
 

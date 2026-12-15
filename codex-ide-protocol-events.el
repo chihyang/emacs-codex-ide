@@ -29,6 +29,8 @@
 ;;   turn-completed             (none)
 ;;   error                      :error-info, normalized by
 ;;                              `codex-ide--notification-error-info'
+;;   action-denied              :text, why; an action was refused without
+;;                              asking the user (only other backends)
 ;;   elicitation-completed      :elicitation-id; :completed-elicitation-id,
 ;;                              read inside a `completion' wrapper
 ;;

@@ -183,7 +183,7 @@
 				(rest (cdr (memq current available))))
 			   (setq codex-ide-agent-config-menu-scope
 				 (or (car rest) (car available))))
-			 (message "Codex config scope: %s"
+			 (message "Config scope: %s"
 				  (codex-ide--config-menu-scope-label)))
 
 (transient-define-suffix codex-ide--config-menu-apply-preset (&optional preset)
@@ -199,7 +199,7 @@
 					  (cdr preset) scope session)
 					 (codex-ide-config-apply-preset
 					  preset scope session))))
-			   (message "Applied Codex config preset %s to %s."
+			   (message "Applied config preset %s to %s."
 				    (car preset)
 				    (pcase scope
 				      ('this-session "this session")
