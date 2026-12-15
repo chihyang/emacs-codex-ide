@@ -43,6 +43,11 @@ Following summarizes the intended module structure:
 - `codex-ide-protocol-requests.el`: Codex's server requests (approvals, elicitations, questions): maps their methods to request kinds, keeps each request's params by id, reads what its prompt shows, and sends every answer. The transcript never sees params or builds JSON-RPC responses itself.
 - `codex-ide-protocol-payloads.el`: converters from Codex's payloads (token usage, rate limits, skills, plugins, collaboration modes) into the plain plists the UI reads, each documented in its commentary. It depends on no other `codex-ide-*.el` file.
 - `codex-ide-protocol-turn-config.el`: turn start (params and request) and backend bookkeeping run for each session event before the transcript handles it, in two phases: recording remembers the model and reasoning effort Codex reports and syncs plan mode; checking warns when the reported turn config differs from what was submitted.
+- `codex-ide-claude-*.el`: the Claude Code backend, in progress and not loaded by `codex-ide.el` yet; see `CODEX_IDE_CLAUDE_PLAN.md` for its features and their order. They are backend-side modules: they never require or call UI modules. So far they are pure translators, tested with recorded sessions in `tests/fixtures/claude/`:
+  - `codex-ide-claude-items.el`: Claude's tool calls and results as items of codex-ide's model.
+  - `codex-ide-claude-events.el`: Claude's messages as session events. Claude does not name turns and items as Codex does, so translating keeps a state for each session.
+  - `codex-ide-claude-requests.el`: Claude's permission requests as request kinds, and the user's answers as Claude's responses. An answer never allows more than its prompt shows.
+  - `codex-ide-claude-payloads.el`: Claude's usage, rate limits, and models as plain plists.
 - `codex-ide-items.el`: codex-ide's item model (Codex's `ThreadItem` schema adopted as its own) and the item kind classifier. Every backend delivers items in this model, translating when its own schema differs; views read items with `alist-get` and never parse a backend's own shapes.
 - `codex-ide-threads.el`: thread selection and thread list candidate formatting helpers.
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
