@@ -398,10 +398,115 @@
       (should (equal codex-ide-approval-policy "on-request"))
       ;; Undoing restores Claude's defaults, not Codex's.
       (codex-ide-config-restore-last)
+      (should-not codex-ide-claude-permission-mode)
+      (codex-ide-config-restore-last)
       (should-not codex-ide-claude-effort)
       (codex-ide-config-restore-last)
       (should-not codex-ide-claude-model)
       (should (equal codex-ide-model "gpt-test")))))
+
+(ert-deftest codex-ide-claude-permission-changes-can-be-undone ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-config-history nil))
+      (codex-ide-set-permissions (codex-ide-claude-test--level session "auto"))
+      (should (string-match-p
+               "this session  permissions=Auto (was Ask)"
+               (codex-ide-config-format-history-entry
+                (car codex-ide-config-history))))
+      ;; Choosing the level it has changes nothing.
+      (codex-ide-set-permissions (codex-ide-claude-test--level session "auto"))
+      (should (= 1 (length codex-ide-config-history)))
+      (codex-ide-config-restore-last)
+      (should-not codex-ide-config-history)
+      (should (equal (codex-ide-permissions-label session) "Ask"))
+      (should (equal (car (last (codex-ide-claude-test--modes-sent session)))
+                     "default"))
+      ;; New sessions' permissions too.
+      (codex-ide-settings-change
+       'permissions :value (codex-ide-claude-test--level session "auto")
+       :scope 'all-sessions)
+      (should (equal codex-ide-claude-permission-mode "auto"))
+      (codex-ide-config-restore-last)
+      (should-not codex-ide-claude-permission-mode)
+      (should (equal (codex-ide-permissions-label session) "Ask")))))
+
+(ert-deftest codex-ide-claude-menu-records-permission-changes ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-config-history nil)
+          (codex-ide-config--history-group nil))
+      (codex-ide-config-begin-history-group session)
+      (codex-ide-set-permissions (codex-ide-claude-test--level session "auto"))
+      (codex-ide-settings-change 'model :value "opus")
+      (codex-ide-config-commit-history-group)
+      (should (= 1 (length codex-ide-config-history)))
+      (should (string-match-p
+               "model=opus; permissions=Auto (was Ask)"
+               (codex-ide-config-format-history-entry
+                (car codex-ide-config-history))))
+      (codex-ide-config-restore-last)
+      (should (equal (codex-ide-permissions-label session) "Ask"))
+      (should-not (codex-ide-config-effective-value 'model session)))))
+
+(ert-deftest codex-ide-claude-undoing-a-setting-leaves-permissions-alone ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-config-history nil))
+      (codex-ide-claude-test--report-mode session "auto")
+      (codex-ide-settings-change 'model :value "opus")
+      (codex-ide-claude-test--report-mode session "default")
+      (codex-ide-config-restore-last)
+      (should-not (codex-ide-config-effective-value 'model session))
+      (should (equal (codex-ide-permissions-label session) "Ask")))))
+
+(ert-deftest codex-ide-claude-restoring-full-access-is-confirmed ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-config-history nil))
+      (codex-ide-claude-test--report-mode session "bypassPermissions")
+      (codex-ide-set-permissions
+       (codex-ide-claude-test--level session "default"))
+      (cl-letf (((symbol-function 'yes-or-no-p) #'ignore))
+        (should-error (codex-ide-config-restore-last) :type 'user-error))
+      (should (equal (codex-ide-permissions-label session) "Ask"))
+      ;; It can still be undone.
+      (should (= 1 (length codex-ide-config-history))))))
+
+(ert-deftest codex-ide-claude-settings-history-is-its-own ()
+  (codex-ide-claude-test-with-session session
+    (let ((codex-ide-config-history nil)
+          (codex-ide-config-history-limit 2)
+          (codex (codex-ide--create-process-session))
+          (message-of (lambda (command)
+                        (error-message-string
+                         (should-error (funcall command)
+                                       :type 'user-error)))))
+      (codex-ide-config-apply 'model "gpt-other" 'this-session codex)
+      (dolist (command '(codex-ide-config-restore-last
+                         codex-ide-config-read-history-entry))
+        (should (string-match-p "No Claude settings changes"
+                                (funcall message-of command))))
+      (should (= 1 (length codex-ide-config-history)))
+      ;; Many changes of one agent do not push out the other's.
+      (dolist (model '("opus" "sonnet" "haiku"))
+        (codex-ide-config-apply 'model model 'this-session session))
+      (should (= 3 (length codex-ide-config-history)))
+      (let ((offered nil))
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_prompt candidates &rest _)
+                     (setq offered (mapcar #'car candidates))
+                     (car offered))))
+          (codex-ide-config-read-history-entry)
+          (should (= 2 (length offered)))
+          (should-not (string-match-p "gpt" (string-join offered)))
+          (with-current-buffer (codex-ide-session-buffer codex)
+            (codex-ide-config-read-history-entry)
+            (should (= 1 (length offered)))
+            (codex-ide-config-restore-last)
+            (should (string-match-p
+                     "No Codex settings changes"
+                     (funcall message-of 'codex-ide-config-restore-last))))))
+      (should (equal (codex-ide-config-effective-value 'model codex)
+                     "gpt-test"))
+      (should (equal (codex-ide-config-effective-value 'model session)
+                     "haiku")))))
 
 (ert-deftest codex-ide-claude-has-only-its-own-settings ()
   (codex-ide-claude-test-with-session session

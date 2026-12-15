@@ -213,16 +213,55 @@ Full access is one only if SESSION has had it."
   ((session codex-ide-claude-session) level scope)
   "Give LEVEL to the Claude sessions in SCOPE.
 SESSION is the current one.  A running turn gets it at once."
-  (let ((mode (plist-get level :id)))
-    (dolist (target (pcase scope
-                      ('this-session (list session))
-                      ('all-sessions (codex-ide-config--live-sessions
-                                      session))))
-      (codex-ide-claude--set-permission-mode target mode))
-    (unless (eq scope 'this-session)
-      (setq codex-ide-claude-permission-mode
-            (if (equal mode "default") "manual" mode)))
+  (let ((mode (plist-get level :id))
+        (before (codex-ide-config--snapshot scope session)))
+    ;; Claude can refuse it for one session after others have it.
+    (unwind-protect
+        (progn
+          (dolist (target (pcase scope
+                            ('this-session (list session))
+                            ('all-sessions (codex-ide-config--live-sessions
+                                            session))))
+            (codex-ide-claude--set-permission-mode target mode))
+          (unless (eq scope 'this-session)
+            (setq codex-ide-claude-permission-mode
+                  (if (equal mode "default") "manual" mode))))
+      (let ((after (codex-ide-config--snapshot scope session)))
+        (unless (equal (codex-ide-config--snapshot-state before)
+                       (codex-ide-config--snapshot-state after))
+          (codex-ide-config--push-history before after))))
     nil))
+
+(cl-defmethod codex-ide-config-permissions-state
+  ((session codex-ide-claude-session) &optional default)
+  "Return SESSION's permission mode, or with DEFAULT that of new sessions."
+  (if default
+      (let ((mode codex-ide-claude-permission-mode))
+        (list :value mode
+              :label (cond
+                      ((null mode) "Claude Code's settings")
+                      ((plist-get (codex-ide-claude--permission-level
+                                   (if (equal mode "manual") "default" mode))
+                                  :label))
+                      (t mode))))
+    (let ((level (codex-ide-permissions-current session)))
+      (and level
+           (list :value (plist-get level :id)
+                 :label (plist-get level :label)
+                 :warning (plist-get level :warning))))))
+
+(cl-defmethod codex-ide-config-restore-permissions
+  ((session codex-ide-claude-session) state &optional default)
+  "Give SESSION, or with DEFAULT new sessions, the permission mode in STATE."
+  (let ((mode (plist-get state :value)))
+    (if default
+        (setq codex-ide-claude-permission-mode mode)
+      (codex-ide-claude--set-permission-mode session mode))))
+
+(defun codex-ide-claude--permission-level (mode)
+  "Return the permission level that is Claude's MODE, or nil."
+  (seq-find (lambda (level) (equal (plist-get level :id) mode))
+            codex-ide-claude--permission-levels))
 
 (defun codex-ide-claude--set-permission-mode (session mode)
   "Give SESSION's Claude the permission MODE, when it stops planning if it does."

@@ -23,6 +23,8 @@
                   (&optional context session))
 (declare-function codex-ide--reasoning-effort-options "codex-ide-protocol"
                   (&optional model session))
+(declare-function codex-ide-permissions-confirm "codex-ide-permissions"
+                  (warning question))
 
 (autoload 'codex-ide-permissions-confirm-snapshot "codex-ide-permissions")
 
@@ -112,12 +114,13 @@
   "Descriptor table for session-aware Codex IDE settings.")
 
 (defvar codex-ide-config-history-limit 30
-  "Maximum number of config snapshots retained in `codex-ide-config-history'.")
+  "Maximum number of entries of each backend in `codex-ide-config-history'.")
 
 (defvar codex-ide-config-history nil
   "Recent config snapshots available for restore.
 Each entry records the global and session-local state overwritten by one config
-apply operation.")
+apply operation.  It belongs to the backend of the session it was made in; see
+`codex-ide-config--history'.")
 
 (defvar codex-ide-config-presets
   '(("Max" . ( model "gpt-5.5"
@@ -271,9 +274,28 @@ for these.  A nil SESSION means Codex's."
      (codex-ide-config--live-sessions session))
     (_ nil)))
 
+;; Codex's permission levels are combinations of the settings here, so the
+;; history has them anyway.  A backend whose permissions are something else
+;; reports and restores them with these.
+
+(cl-defgeneric codex-ide-config-permissions-state (_session &optional _default)
+  "Return the permissions of SESSION for the history, or nil.
+With DEFAULT non-nil, return those new sessions of its backend start with.
+The value is a plist: :value is the backend's own, :label is its name to
+show, and :warning is what to confirm before it is restored, if anything.  It
+is nil when permissions are made of the settings."
+  nil)
+
+(cl-defgeneric codex-ide-config-restore-permissions
+    (_session _state &optional _default)
+  "Give SESSION the permissions STATE.
+STATE is from `codex-ide-config-permissions-state', as is DEFAULT."
+  nil)
+
 (defun codex-ide-config--snapshot-session (session)
   "Return restorable config state for SESSION."
   (list :session session
+        :permissions (codex-ide-config-permissions-state session)
         :overrides (copy-sequence
                     (or (codex-ide-config--session-overrides session)
                         '()))))
@@ -285,6 +307,7 @@ for these.  A nil SESSION means Codex's."
         :time (current-time)
         :restore-globals (memq scope '(all-sessions future-sessions))
         :globals (codex-ide-config--global-values session)
+        :permissions (codex-ide-config-permissions-state session t)
         :sessions (mapcar #'codex-ide-config--snapshot-session
                           (codex-ide-config--affected-sessions scope session))))
 
@@ -292,8 +315,10 @@ for these.  A nil SESSION means Codex's."
   "Return the comparable restorable state in SNAPSHOT."
   (list :restore-globals (plist-get snapshot :restore-globals)
         :globals (plist-get snapshot :globals)
+        :permissions (plist-get snapshot :permissions)
         :sessions (mapcar (lambda (entry)
                             (list :session (plist-get entry :session)
+                                  :permissions (plist-get entry :permissions)
                                   :overrides (plist-get entry :overrides)))
                           (plist-get snapshot :sessions))))
 
@@ -340,11 +365,62 @@ for these.  A nil SESSION means Codex's."
            :before before
            :after after))))
 
+(defun codex-ide-config--history-entry-backend (entry)
+  "Return the backend whose settings history ENTRY changed."
+  (codex-ide-config--backend
+   (plist-get (plist-get entry :before) :session)))
+
+(defun codex-ide-config--history (backend)
+  "Return the history entries of BACKEND, the newest first."
+  (seq-filter (lambda (entry)
+                (eq (codex-ide-config--history-entry-backend entry) backend))
+              codex-ide-config-history))
+
+(defun codex-ide-config--current-history ()
+  "Return the history entries of the current session's backend.
+Signal a `user-error' when there are none."
+  (let ((backend (codex-ide-config--backend
+                  (codex-ide--get-default-session-for-current-buffer))))
+    (or (codex-ide-config--history backend)
+        (user-error "No %s settings changes to restore"
+                    (codex-ide--backend-name backend)))))
+
 (defun codex-ide-config--push-history-entry (entry)
   "Push ENTRY onto `codex-ide-config-history' with limit trimming."
   (push entry codex-ide-config-history)
-  (setq codex-ide-config-history
-        (seq-take codex-ide-config-history codex-ide-config-history-limit)))
+  (dolist (old (nthcdr codex-ide-config-history-limit
+                       (codex-ide-config--history
+                        (codex-ide-config--history-entry-backend entry))))
+    (setq codex-ide-config-history (remq old codex-ide-config-history))))
+
+(defun codex-ide-config--history-permissions-changes (before after)
+  "Return what changed in permissions between the snapshots BEFORE and AFTER.
+Each element is (SESSION OLD NEW), where SESSION is nil for the default, and
+OLD and NEW are from `codex-ide-config-permissions-state'."
+  (let ((changes nil))
+    (dolist (entry (plist-get before :sessions))
+      (let* ((session (plist-get entry :session))
+             (old (plist-get entry :permissions))
+             (new (plist-get (codex-ide-config--snapshot-session-entry
+                              after session)
+                             :permissions)))
+        (when (and old new (not (equal old new)))
+          (push (list session old new) changes))))
+    (let ((old (plist-get before :permissions))
+          (new (plist-get after :permissions)))
+      (when (and old new (not (equal old new)))
+        (push (list nil old new) changes)))
+    (nreverse changes)))
+
+(defun codex-ide-config--history-permissions-values (before after)
+  "Return the change of permissions from BEFORE to AFTER to show.
+It is a list of one (permissions . TEXT), or nil."
+  (when-let* ((change (car (codex-ide-config--history-permissions-changes
+                            before after))))
+    (list (cons 'permissions
+                (format "%s (was %s)"
+                        (plist-get (nth 2 change) :label)
+                        (plist-get (nth 1 change) :label))))))
 
 (defun codex-ide-config--merge-change-plists (base changes)
   "Merge CHANGES into BASE and return the resulting plist."
@@ -466,7 +542,8 @@ The return value is (BOUND VALUE)."
                         (codex-ide-config--snapshot-session-effective-value
                          after changed-session key)))
                 changes))))
-    (nreverse changes)))
+    (nconc (nreverse changes)
+           (codex-ide-config--history-permissions-values before after))))
 
 (defun codex-ide-config--history-values-for-scope (snapshot scope)
   "Return the config values in SNAPSHOT relevant to SCOPE."
@@ -498,7 +575,9 @@ The return value is (BOUND VALUE)."
               (when (or (not (eq before-bound after-bound))
                         (not (equal before-value after-value)))
                 (push (cons key after-value) changes))))
-          (nreverse changes)))))
+          (nconc (nreverse changes)
+                 (codex-ide-config--history-permissions-values
+                  (plist-get entry :before) (plist-get entry :after)))))))
 
 (defun codex-ide-config--session-overrides (&optional session)
   "Return session-local config overrides for SESSION."
@@ -750,21 +829,41 @@ Return the number of live sessions affected."
         (dolist (key (codex-ide-config--keys))
           (codex-ide-config--refresh-session session key))))))
 
+(defun codex-ide-config--restore-entry (entry)
+  "Restore the state from before the change that history ENTRY records.
+Permissions are restored only where ENTRY changed them, so undoing another
+setting never loosens them."
+  (let* ((before (plist-get entry :before))
+         (changes (seq-filter
+                   (lambda (change)
+                     (or (null (car change))
+                         (codex-ide--live-session-p (car change))))
+                   (codex-ide-config--history-permissions-changes
+                    before (plist-get entry :after)))))
+    (dolist (change changes)
+      (when-let* ((warning (plist-get (nth 1 change) :warning)))
+        (codex-ide-permissions-confirm warning "Go on?")))
+    ;; First, because the agent can refuse them.
+    (pcase-dolist (`(,session ,old ,_new) changes)
+      (codex-ide-config-restore-permissions
+       (or session (plist-get before :session)) old (null session)))
+    (codex-ide-config--restore-snapshot before)))
+
 (defun codex-ide-config-restore-history-entry (entry)
   "Restore config state from history ENTRY."
   (interactive
    (list (codex-ide-config-read-history-entry)))
-  (codex-ide-config--restore-snapshot (plist-get entry :before))
+  (codex-ide-config--restore-entry entry)
   (message "Restored settings from before: %s"
            (codex-ide-config-format-history-entry entry)))
 
 (defun codex-ide-config-restore-last ()
-  "Restore the most recent config snapshot and remove it from history."
+  "Undo the last settings change and remove it from history.
+It is the last one of the current session's backend."
   (interactive)
-  (unless codex-ide-config-history
-    (user-error "No settings changes to restore"))
-  (let ((entry (pop codex-ide-config-history)))
-    (codex-ide-config--restore-snapshot (plist-get entry :before))
+  (let ((entry (car (codex-ide-config--current-history))))
+    (codex-ide-config--restore-entry entry)
+    (setq codex-ide-config-history (remq entry codex-ide-config-history))
     (message "Restored settings from before: %s"
              (codex-ide-config-format-history-entry entry))))
 
@@ -778,7 +877,9 @@ Return the number of live sessions affected."
               (mapconcat
                (lambda (change)
                  (format "%s=%s"
-                         (codex-ide-config--label (car change))
+                         (if (eq (car change) 'permissions)
+                             "permissions"
+                           (codex-ide-config--label (car change)))
                          (codex-ide-config-format-value (cdr change))))
                changes
                "; ")
@@ -795,14 +896,12 @@ Return the number of live sessions affected."
             summary)))
 
 (defun codex-ide-config-read-history-entry ()
-  "Read a config history entry from the minibuffer."
-  (unless codex-ide-config-history
-    (user-error "No settings changes to restore"))
+  "Read a config history entry of the current session's backend."
   (let* ((candidates
           (mapcar (lambda (entry)
                     (cons (codex-ide-config-format-history-entry entry)
                           entry))
-                  codex-ide-config-history))
+                  (codex-ide-config--current-history)))
          (completion-extra-properties
           codex-ide-config--completion-extra-properties))
     (cdr (assoc (completing-read "Restore config snapshot: "
