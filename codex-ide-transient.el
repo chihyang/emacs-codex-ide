@@ -29,6 +29,8 @@
 (declare-function codex-ide--session-for-current-buffer "codex-ide-core" ())
 (declare-function codex-ide-config-read-history-entry "codex-ide-config" ())
 (declare-function codex-ide-config-read-preset "codex-ide-config" ())
+(declare-function codex-ide-permissions-confirm-settings
+                  "codex-ide-permissions" (changes scope session))
 (declare-function codex-ide-config-apply-preset "codex-ide-config" (preset scope &optional session))
 (declare-function codex-ide-config-begin-history-group "codex-ide-config" (&optional session interaction-id))
 (declare-function codex-ide-config-commit-history-group "codex-ide-config" ())
@@ -188,7 +190,10 @@
   "Apply agent config KEY VALUE using the config menu's sticky scope."
   (let* ((session (or session (codex-ide--session-for-current-buffer)))
          (scope (codex-ide--config-menu-scope))
-         (count (codex-ide-config-apply key value scope session)))
+         (count (progn
+                  (codex-ide-permissions-confirm-settings
+                   (list key value) scope session)
+                  (codex-ide-config-apply key value scope session))))
     (message "%s"
              (codex-ide-config-format-apply-message key value scope count))))
 
@@ -199,10 +204,12 @@
 			 (interactive)
 			 (let* ((preset (or preset (codex-ide-config-read-preset)))
 				(scope (codex-ide--config-menu-scope))
-				(count (codex-ide-config-apply-preset
-					preset
-					scope
-					(codex-ide--session-for-current-buffer))))
+				(session (codex-ide--session-for-current-buffer))
+				(count (progn
+					 (codex-ide-permissions-confirm-settings
+					  (cdr preset) scope session)
+					 (codex-ide-config-apply-preset
+					  preset scope session))))
 			   (message "Applied Codex config preset %s to %s."
 				    (car preset)
 				    (pcase scope

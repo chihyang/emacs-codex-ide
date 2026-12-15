@@ -25,7 +25,9 @@
 ;;
 ;; The default implementation is Codex's, whose levels are combinations of the
 ;; approval policy, the approvals reviewer, and the sandbox mode.  Those can
-;; still be set one by one; a combination that is no level has no name.
+;; still be set one by one; a combination that is no level has no name.  Commands
+;; that change settings ask `codex-ide-permissions-confirm-settings' first, so
+;; a dangerous level is confirmed however it is reached.
 
 ;;; Code:
 
@@ -69,14 +71,33 @@ The :values of each are the settings it stands for, as in
   "Return the permission levels SESSION can have, the strictest first."
   codex-ide-permissions--codex-levels)
 
-(cl-defgeneric codex-ide-permissions-current (session)
-  "Return the permission level SESSION has, or nil when it has no name."
+(defun codex-ide-permissions--codex-level (session &optional changes)
+  "Return the level of SESSION's settings after CHANGES, a plist of settings.
+When SESSION is nil, use the settings of future sessions."
   (seq-find
    (lambda (level)
      (cl-loop for (key value) on (plist-get level :values) by #'cddr
               always (equal value
-                            (codex-ide-config-effective-value key session))))
-   (codex-ide-permissions-levels session)))
+                            (cond
+                             ((plist-member changes key)
+                              (plist-get changes key))
+                             (session
+                              (codex-ide-config-effective-value key session))
+                             (t (codex-ide-config--default-value key))))))
+   codex-ide-permissions--codex-levels))
+
+(cl-defgeneric codex-ide-permissions-current (session)
+  "Return the permission level SESSION has, or nil when it has no name."
+  (codex-ide-permissions--codex-level session))
+
+(cl-defgeneric codex-ide-permissions-settings-warning (session changes)
+  "Return the warning to confirm before SESSION gets the settings CHANGES.
+CHANGES is a plist as in `codex-ide-config-presets'.  Return nil when they
+are harmless or SESSION has such a level already.  A nil SESSION stands for
+future sessions."
+  (let ((level (codex-ide-permissions--codex-level session changes)))
+    (unless (eq level (codex-ide-permissions--codex-level session))
+      (plist-get level :warning))))
 
 (cl-defgeneric codex-ide-permissions-apply (session level)
   "Give SESSION the permission LEVEL.
@@ -117,6 +138,21 @@ Return non-nil when a running turn goes on with the level it had."
                   (complete-with-action action labels string predicate)))
               nil t nil nil
               (and (member current labels) current)))))
+
+(defun codex-ide-permissions-confirm-settings (changes scope session)
+  "Let the user confirm the settings CHANGES if they are dangerous.
+SCOPE and SESSION are as in `codex-ide-config-apply-values'.  Signal a
+`user-error' when the user declines."
+  (when-let* ((warning
+               (seq-some
+                (lambda (affected)
+                  (codex-ide-permissions-settings-warning affected changes))
+                (pcase scope
+                  ('this-session (list session))
+                  ('all-sessions (cons nil (codex-ide-config--live-sessions)))
+                  (_ (list nil))))))
+    (unless (yes-or-no-p (format "%s  Go on? " warning))
+      (user-error "Settings unchanged"))))
 
 ;;;###autoload
 (defun codex-ide-set-permissions (&optional level)

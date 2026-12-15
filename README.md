@@ -246,7 +246,8 @@ approves the rest.  It is also `M-x codex-ide-set-permissions`, and `A` in
 - A level stands for an approval policy, reviewer, and sandbox mode.  You
   can still set these one by one in the Agent configuration menu, also for
   future sessions; a combination that is none of the levels shows as
-  `Custom`.
+  `Custom`.  Settings or presets that amount to Full access, such as the
+  Danger preset, have to be confirmed too.
 - Permissions are independent of Plan mode: you can plan with any level.
 
 #### Plan mode

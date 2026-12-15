@@ -117,6 +117,35 @@
          (codex-ide-permissions-test--level session 'full-access))
         (should asked)))))
 
+(ert-deftest codex-ide-permissions-dangerous-settings-are-confirmed ()
+  (codex-ide-permissions-test--with-session
+    (let ((asked 0) answer
+          (codex-ide--sessions (list session))
+          (danger (assoc "Danger" codex-ide-config-presets)))
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (_prompt) (cl-incf asked) answer)))
+        (dolist (codex-ide-agent-config-menu-scope
+                 '(this-session all-sessions future-sessions))
+          (setq asked 0 answer nil)
+          (should-error (codex-ide--config-menu-apply-preset danger)
+                        :type 'user-error)
+          (should (= asked 1))
+          (should (equal codex-ide-sandbox-mode "workspace-write"))
+          (should (equal (codex-ide-permissions-label session) "Ask")))
+        (setq asked 0 answer t)
+        (let ((codex-ide-agent-config-menu-scope 'this-session))
+          ;; One by one: only the step that makes it dangerous is confirmed.
+          (codex-ide--config-menu-apply-agent-setting
+           'approval-policy "never" session)
+          (should (= asked 0))
+          (codex-ide--config-menu-apply-agent-setting
+           'sandbox-mode "danger-full-access" session)
+          (should (= asked 1))
+          (should (equal (codex-ide-permissions-label session) "Full access"))
+          ;; Other changes to a session that is there already are not.
+          (codex-ide--config-menu-apply-agent-setting 'fast "on" session)
+          (should (= asked 1)))))))
+
 (provide 'codex-ide-permissions-tests)
 
 ;;; codex-ide-permissions-tests.el ends here
