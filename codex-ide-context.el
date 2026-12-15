@@ -30,6 +30,7 @@
 (require 'subr-x)
 (require 'codex-ide-core)
 (require 'codex-ide-mention)
+(require 'codex-ide-shell-command)
 
 (defvar codex-ide-emacs-context-policy 'all
   "Which Emacs context blocks to include in submitted prompts.")
@@ -326,7 +327,8 @@ DETAIL, when non-nil, is applied to each image."
 LOCAL-IMAGES is a list of image file paths to include after the text input.
 IMAGE-DETAIL, when non-nil, is forwarded to each image.  The payload's
 `input' is user input, as `codex-ide--user-input-items' describes it.
-When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
+When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context, and
+the shell commands the user ran, which then wait for the next prompt."
   (let* ((context-payload
           (when (and (not suppress-context)
                      (codex-ide--emacs-context-policy-includes-p 'prompt))
@@ -342,13 +344,25 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
             (codex-ide--format-session-context)))
          (prompt-prefix (unless (codex-ide--leading-emacs-context-prefix-p prompt)
                           context-prefix))
-         (full-prompt (string-join (delq nil (list session-prefix prompt-prefix prompt))
+         (shell-context (unless suppress-context
+                          (codex-ide-shell-command-pending-context session)))
+         (full-prompt (string-join (delq nil (list session-prefix
+                                                   (alist-get 'formatted
+                                                              shell-context)
+                                                   prompt-prefix
+                                                   prompt))
                                    "\n\n"))
          (skill-input-items
           (codex-ide-mention-input-items
            (or prompt "")
            session)))
-    `((context-summary . ,(alist-get 'summary context-payload))
+    `((context-summary . ,(when (or context-payload shell-context)
+                            (string-join
+                             (delq nil
+                                   (list (alist-get 'summary context-payload)
+                                         (alist-get 'summary shell-context)))
+                             "  ")))
+      (included-shell-commands . ,(and shell-context t))
       (included-session-context . ,(and session-prefix t))
       (input . ,(append
                  (list (list :type 'text :text full-prompt))
@@ -356,6 +370,13 @@ When SUPPRESS-CONTEXT is non-nil, omit Emacs session and prompt context."
                   local-images
                   image-detail)
                  skill-input-items)))))
+
+(defun codex-ide--note-context-sent (session payload)
+  "Remember that the context included in PAYLOAD was sent in SESSION."
+  (when (alist-get 'included-session-context payload)
+    (codex-ide--session-metadata-put session :session-context-sent t))
+  (when (alist-get 'included-shell-commands payload)
+    (codex-ide-shell-command-forget session)))
 
 (cl-defun codex-ide--compose-turn-input
     (prompt &key local-images image-detail suppress-context)
@@ -385,6 +406,7 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to
       (setq changed nil)
       (dolist (tags `((,codex-ide--session-context-open-tag . ,codex-ide--session-context-close-tag)
                       (,codex-ide--prompt-context-open-tag . ,codex-ide--prompt-context-close-tag)
+                      (,codex-ide-shell-command-open-tag . ,codex-ide-shell-command-close-tag)
                       ("[Emacs context]" . "[/Emacs context]")))
         (let ((next (codex-ide--strip-leading-context-block
                      stripped
@@ -400,6 +422,7 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to
   (and (stringp text)
        (or (string-prefix-p codex-ide--session-context-open-tag text)
            (string-prefix-p codex-ide--prompt-context-open-tag text)
+           (string-prefix-p codex-ide-shell-command-open-tag text)
            (string-prefix-p "[Emacs context]" text))))
 
 (provide 'codex-ide-context)

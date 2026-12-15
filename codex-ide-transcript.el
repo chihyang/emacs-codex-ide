@@ -6855,8 +6855,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
     (codex-ide--set-session-model-name session model)
     (codex-ide--update-header-line session))
   (codex-ide--mark-session-prompt-submitted session)
-  (when (alist-get 'included-session-context payload)
-    (codex-ide--session-metadata-put session :session-context-sent t)))
+  (codex-ide--note-context-sent session payload))
 
 (defun codex-ide--submit-queued-prompt (session)
   "Submit SESSION's next queued prompt as a new turn."
@@ -7034,8 +7033,7 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the app-server input payload."
           (codex-ide--steer-turn
            session thread-id turn-id (alist-get 'input payload))
           (codex-ide--mark-session-prompt-submitted session)
-          (when (alist-get 'included-session-context payload)
-            (codex-ide--session-metadata-put session :session-context-sent t))
+          (codex-ide--note-context-sent session payload)
           (when pending-local-images
             (codex-ide--clear-pending-local-images session))
           (codex-ide--refresh-running-input-display session)
@@ -7084,8 +7082,7 @@ LOCAL-IMAGES and IMAGE-DETAIL are forwarded to the queued turn payload."
 	            effective-local-images))))
     (when pending-local-images
       (codex-ide--clear-pending-local-images session))
-    (when (alist-get 'included-session-context payload)
-      (codex-ide--session-metadata-put session :session-context-sent t))
+    (codex-ide--note-context-sent session payload)
     (when (eq (current-buffer) (codex-ide-session-buffer session))
       (codex-ide--replace-current-input session ""))
     (codex-ide--refresh-running-input-display session)
@@ -7245,18 +7242,6 @@ Return non-nil when PROMPT was a slash command."
          (codex-ide--reopen-input-after-submit-error session prompt err)
          (signal (car err) (cdr err)))))))
 
-(defun codex-ide--shell-command-result-detail (result)
-  "Return the transcript detail string for shell command RESULT."
-  (pcase (plist-get result :status)
-    ('success "Success")
-    ('interrupted "Interrupted")
-    ('error (format "Failed: %s"
-                    (error-message-string (plist-get result :error))))
-    (_ (if-let* ((exit-code (plist-get result :exit-code)))
-           (format "Failed with exit code %s" exit-code)
-         (format "Failed: %s" (or (plist-get result :signal)
-                                   "unknown process failure"))))))
-
 (defun codex-ide--append-shell-command-output (session output)
   "Append shell command OUTPUT to SESSION's transcript."
   (unless (string-empty-p output)
@@ -7272,6 +7257,8 @@ Return non-nil when PROMPT was a shell command."
     (let* ((command (codex-ide-shell-command-from-prompt prompt))
            (canonical-prompt (concat "! " command))
            (buffer (codex-ide-session-buffer session))
+           (directory (or (codex-ide-session-directory session)
+                          default-directory))
            prefix-position
            result)
       (unless (buffer-live-p buffer)
@@ -7294,16 +7281,15 @@ Return non-nil when PROMPT was a shell command."
          buffer "* Running shell-command\n" 'codex-ide-item-summary-face)
         (codex-ide--append-shell-command-detail buffer command))
       (setq result
-            (codex-ide-shell-command-execute
-             command
-             (or (codex-ide-session-directory session) default-directory)))
+            (codex-ide-shell-command-execute command directory))
+      (codex-ide-shell-command-remember session command directory result)
       (codex-ide--append-shell-command-output
        session
        (or (plist-get result :output) ""))
       (codex-ide--append-item-detail-text
        buffer
        (codex-ide--item-detail-line
-        (codex-ide--shell-command-result-detail result)))
+        (codex-ide-shell-command-result-detail result)))
       (codex-ide--append-agent-text buffer "\n")
       (codex-ide--restore-input-prompt-after-local-action session)
       (when (eq (plist-get result :status) 'interrupted)

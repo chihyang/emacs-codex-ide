@@ -582,6 +582,7 @@ Return nil when the Codex CLI is not available."
      :thread-id thread-id
      :action action)
     (codex-ide--session-metadata-put session :session-context-sent t)
+    (codex-ide-shell-command-forget session)
     (codex-ide-log-message session "%s thread %s" action thread-id)
     (unwind-protect
         (when thread-read

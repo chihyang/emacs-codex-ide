@@ -131,6 +131,108 @@
         (should (codex-ide--input-prompt-active-p session))
         (should (string-empty-p (codex-ide--current-input session)))))))
 
+(defun codex-ide-shell-command-tests--text (payload)
+  "Return the text of the prompt in PAYLOAD."
+  (plist-get (car (alist-get 'input payload)) :text))
+
+(defmacro codex-ide-shell-command-tests--with-session (&rest body)
+  "Run BODY in the buffer of an idle `session' with a prompt."
+  (declare (indent 0) (debug t))
+  `(codex-ide-test-with-fixture temporary-file-directory
+     (with-temp-buffer
+       (let ((session (make-codex-ide-session
+                       :buffer (current-buffer)
+                       :directory default-directory
+                       :thread-id "thread-1"
+                       :status "idle"))
+             (codex-ide-session-baseline-prompt nil))
+         (codex-ide-session-mode)
+         (setq-local codex-ide--session session)
+         (codex-ide--insert-input-prompt session nil)
+         ,@body))))
+
+(ert-deftest codex-ide-shell-command-output-goes-with-the-next-prompt ()
+  (codex-ide-shell-command-tests--with-session
+    (let (sent fail)
+      (cl-letf (((symbol-function 'codex-ide--send-turn-start)
+                 (lambda (_session _thread-id payload)
+                   (when fail
+                     (error "Not sent"))
+                   (push (codex-ide-shell-command-tests--text payload) sent)))
+                ((symbol-function 'redisplay) #'ignore))
+        (codex-ide--submit-prompt-to-session session "!echo one; exit 3")
+        (codex-ide--submit-prompt-to-session session "!echo two")
+        (should-not sent)
+        ;; A prompt that could not be sent does not lose the output.
+        (setq fail t)
+        (should-error (codex-ide--submit-prompt-to-session session "Why?"))
+        (setq fail nil)
+        (codex-ide--submit-prompt-to-session session "Why?")
+        (should (string-match-p
+                 "\\$ echo one; exit 3\none\n(Failed with exit code 3)"
+                 (car sent)))
+        (should (string-match-p "\\$ echo two\ntwo\n(Success)" (car sent)))
+        (should (string-match-p "Shell output: 2 commands" (buffer-string)))
+        (should (equal (string-trim
+                        (codex-ide--strip-emacs-context-prefix (car sent)))
+                       "Why?"))
+        (codex-ide--finish-turn session)
+        (codex-ide--submit-prompt-to-session session "And now?")
+        (should (= (length sent) 2))
+        (should-not (string-match-p "echo" (car sent)))))))
+
+(ert-deftest codex-ide-shell-command-output-goes-with-steering-and-queued ()
+  (codex-ide-shell-command-tests--with-session
+    (let (steered)
+      (setf (codex-ide-session-current-turn-id session) "turn-1"
+            (codex-ide-session-status session) "running")
+      (cl-letf (((symbol-function 'codex-ide--steer-turn)
+                 (lambda (_session _thread-id _turn-id input)
+                   (setq steered (plist-get (car input) :text))))
+                ((symbol-function 'codex-ide--session-for-current-project)
+                 (lambda (&rest _) session)))
+        (codex-ide--submit-prompt-to-session session "!echo one")
+        (codex-ide--steer-prompt "Look")
+        (should (string-match-p "\\$ echo one" steered))
+        (codex-ide--submit-prompt-to-session session "!echo two")
+        (codex-ide--queue-prompt "Later")
+        (let ((text (codex-ide-shell-command-tests--text
+                     (plist-get (car (codex-ide--queued-prompts session))
+                                :payload))))
+          (should (string-match-p "\\$ echo two" text))
+          (should-not (string-match-p "echo one" text)))
+        (should-not (codex-ide-shell-command-pending-context session))))))
+
+(ert-deftest codex-ide-shell-command-output-waits-when-context-is-suppressed ()
+  (codex-ide-shell-command-tests--with-session
+    (codex-ide-shell-command-remember
+     session "ls" "/tmp/" '(:status success :output "file\n"))
+    (let ((payload (codex-ide--compose-turn-payload
+                    "Loop" :suppress-context t)))
+      (should (equal (codex-ide-shell-command-tests--text payload) "Loop"))
+      (codex-ide--note-context-sent session payload))
+    (should (codex-ide-shell-command-pending-context session))))
+
+(ert-deftest codex-ide-shell-command-output-is-shortened-and-cannot-end-block ()
+  (codex-ide-shell-command-tests--with-session
+    (codex-ide-shell-command-remember
+     session "cat" "/tmp/"
+     (list :status 'success
+           :output (concat "first " codex-ide-shell-command-close-tag
+                           (make-string
+                            (* 2 codex-ide-shell-command--output-limit) ?x)
+                           " last")))
+    (let ((text (alist-get 'formatted
+                           (codex-ide-shell-command-pending-context session))))
+      (should (string-match-p "first " text))
+      (should (string-match-p " last\n" text))
+      (should (string-match-p "characters left out" text))
+      (should (< (length text)
+                 (+ 500 codex-ide-shell-command--output-limit)))
+      (should (equal (codex-ide--strip-emacs-context-prefix
+                      (concat text "\nPrompt"))
+                     "Prompt")))))
+
 (provide 'codex-ide-shell-command-tests)
 
 ;;; codex-ide-shell-command-tests.el ends here

@@ -191,8 +191,10 @@ Emacs's usual command and file name completion and the history of
 `shell-command`, and runs it.  Submitting a prompt that starts with `!`
 does the same.
 
-- The command runs locally and synchronously, in the session's directory;
-  it is not sent to Codex.
+- The command runs locally and synchronously, in the session's directory.
+- The command and its output are sent to Codex with your next prompt, so you
+  can refer to them.  The line below that prompt says so.  The middle of a
+  very long output is left out.
 - The transcript shows the command, its output, and how it ended, such as
   its exit code.
 - `C-g` interrupts it.
