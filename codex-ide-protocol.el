@@ -49,6 +49,7 @@
 ;;              `codex-ide--list-collaboration-modes',
 ;;              `codex-ide--read-rate-limits'
 ;;   Extensions `codex-ide--list-skills', `codex-ide--set-skill-enabled',
+;;              `codex-ide--backend-slash-commands',
 ;;              `codex-ide--list-plugins', `codex-ide--read-plugin',
 ;;              `codex-ide--install-plugin', `codex-ide--uninstall-plugin',
 ;;              `codex-ide--set-plugin-enabled' (most with -async variants)
@@ -676,6 +677,11 @@ They are as `codex-ide-protocol-payloads-collaboration-modes' returns them."
     (unless (or (vectorp data) (proper-list-p data))
       (error "App server returned invalid collaboration mode presets"))
     (codex-ide-protocol-payloads-collaboration-modes data)))
+
+(cl-defgeneric codex-ide--backend-slash-commands (_session)
+  "Return the commands the session's agent runs itself.
+Each is a plist (:name :description :argument-hint); the hint can be nil."
+  nil)
 
 (cl-defgeneric codex-ide--list-skills-async (session force-reload callback)
   "List available skills for SESSION asynchronously.

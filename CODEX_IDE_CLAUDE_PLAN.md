@@ -185,9 +185,12 @@ Steps, the first two from `main` with Codex unchanged:
 
 **Claude's other commands**, such as `/context` and `/usage`, are not skills.
 
-- [ ] Offer them after codex-ide's own in `/`, also listed by the backend.
+- [x] Offer them after codex-ide's own in `/`, also listed by the backend.
       Where names clash, codex-ide's wins.  `/clear` is left out at first: it
       moves to a new conversation with another id.
+- [x] Choosing one of them in `/` inserts it, so that arguments can be typed;
+      codex-ide's own commands take none and are still submitted at once.
+      Claude's hints cannot decide this: `/goal` has none.
 
 Claude's [command metadata](https://code.claude.com/docs/en/agent-sdk/typescript#slashcommand)
 marks native commands with `builtin`. The first turn's `skills` list

@@ -344,6 +344,30 @@
       (should submitted)
       (should (equal (codex-ide--current-input session) "/test")))))
 
+(ert-deftest codex-ide-session-mode-leading-slash-inserts-agent-command ()
+  (with-temp-buffer
+    (codex-ide-session-mode)
+    (let ((session (make-codex-ide-session
+                    :buffer (current-buffer)
+                    :status "idle"))
+          submitted hint)
+      (setq-local codex-ide--session session)
+      (codex-ide--insert-input-prompt session nil)
+      (goto-char (codex-ide-session-input-start-marker session))
+      (cl-letf (((symbol-function 'codex-ide-slash-command-read)
+                 (lambda (&optional _session) '("color" nil "Color." "[red]")))
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (setq hint (apply #'format format args))))
+                ((symbol-function 'codex-ide-submit)
+                 (lambda () (interactive) (setq submitted t))))
+        (codex-ide-session-mode-read-slash-command-or-insert-slash))
+      (should-not submitted)
+      (should (equal hint "/color [red]"))
+      ;; Arguments can be typed right away.
+      (insert "red")
+      (should (equal (codex-ide--current-input session) "/color red")))))
+
 (ert-deftest codex-ide-session-mode-slash-stays-literal-in-nonempty-prompt ()
   (with-temp-buffer
     (codex-ide-session-mode)

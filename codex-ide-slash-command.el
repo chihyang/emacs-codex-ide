@@ -26,6 +26,7 @@
 (autoload 'codex-ide-agents "codex-ide-agents" nil t)
 (autoload 'codex-ide-compact "codex-ide-compaction" nil t)
 (autoload 'codex-ide--fork-thread-id "codex-ide-protocol")
+(autoload 'codex-ide--backend-slash-commands "codex-ide-protocol")
 (autoload 'codex-ide--show-or-resume-thread "codex-ide-session")
 (autoload 'codex-ide-change-working-directory "codex-ide-session" nil t)
 (autoload 'codex-ide-subagents "codex-ide-subagents" nil t)
@@ -283,6 +284,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
   "Return slash command ENTRY's description."
   (nth 2 entry))
 
+(defun codex-ide-slash-command-entry-argument-hint (entry)
+  "Return the hint for the arguments of slash command ENTRY, or nil."
+  (nth 3 entry))
+
 (defconst codex-ide-slash-command--requirements
   '((codex-ide-compact . (:feature compact))
     (codex-ide-plugins . (:feature plugins))
@@ -306,12 +311,30 @@ Each element is (COMMAND . NEED), where NEED is (:feature FEATURE), as in
     (`(:setting ,key) (codex-ide-settings-supported-p key session))
     (_ t)))
 
+(defun codex-ide-slash-command--backend-entries (session)
+  "Return SESSION's native commands that do not collide with local names.
+Each is (NAME nil DESCRIPTION HINT): the agent runs it, not an Emacs command,
+and HINT describes its arguments, or is nil."
+  (delq nil
+        (mapcar (lambda (command)
+                  (let ((name (plist-get command :name)))
+                    (unless (codex-ide-slash-command-lookup name)
+                      (list name nil (plist-get command :description)
+                            (plist-get command :argument-hint)))))
+                (codex-ide--backend-slash-commands session))))
+
 (defun codex-ide-slash-command-names (&optional session)
   "Return the names of the slash commands that SESSION's backend supports."
   (mapcar #'codex-ide-slash-command--entry-name
-          (seq-filter (lambda (entry)
-                        (codex-ide-slash-command-supported-p entry session))
-                      codex-ide-slash-commands)))
+          (append (seq-filter (lambda (entry)
+                                (codex-ide-slash-command-supported-p
+                                 entry session))
+                              codex-ide-slash-commands)
+                  (codex-ide-slash-command--backend-entries session))))
+
+(defun codex-ide-slash-command--backend-entry (name session)
+  "Return SESSION's native command entry for NAME."
+  (assoc name (codex-ide-slash-command--backend-entries session)))
 
 (defun codex-ide-slash-command-lookup (name)
   "Return the slash command entry for NAME, or nil."
@@ -321,26 +344,34 @@ Each element is (COMMAND . NEED), where NEED is (:feature FEATURE), as in
 
 (defun codex-ide-slash-command-read (&optional session)
   "Read a slash command for SESSION with native minibuffer completion."
-  (let* ((names (codex-ide-slash-command-names session))
+  (let* ((backend-entries (codex-ide-slash-command--backend-entries session))
+         (names (codex-ide-slash-command-names session))
          (table
           (lambda (string predicate action)
             (if (eq action 'metadata)
                 `(metadata
                   (category . codex-slash-command)
+                  ,@(when backend-entries '((display-sort-function . identity)))
                   (annotation-function
                    . ,(lambda (name)
                         (when-let* ((entry
-                                    (codex-ide-slash-command-lookup name))
-                                   (description
-                                    (codex-ide-slash-command--entry-description
-                                     entry)))
-                          (concat "  " description)))))
+                                    (or (codex-ide-slash-command-lookup name)
+                                        (assoc name backend-entries)))
+                                   (details
+                                    (delq nil
+                                          (list
+                                           (codex-ide-slash-command-entry-argument-hint
+                                            entry)
+                                           (codex-ide-slash-command--entry-description
+                                            entry)))))
+                          (concat "  " (string-join details "  "))))))
               (complete-with-action action names string predicate))))
          (name (completing-read
                 (format "%s command: /"
                         (if session (codex-ide--agent-name session) "Codex"))
                 table nil t)))
-    (codex-ide-slash-command-lookup name)))
+    (or (codex-ide-slash-command-lookup name)
+        (assoc name backend-entries))))
 
 (defun codex-ide-slash-command--parse (prompt)
   "Parse PROMPT as a slash command.
@@ -348,9 +379,9 @@ Return nil when PROMPT does not begin with a slash after trimming outer
 whitespace.  Otherwise return a plist with :name, :display, and :extra."
   (let ((text (string-trim prompt)))
     (when (string-prefix-p "/" text)
-      (if (string-match "\\`/\\([^[:space:]]*\\)\\([[:space:]\n].*\\)?\\'" text)
+      (if (string-match "\\`/\\([^[:space:]]*\\)" text)
           (let ((name (match-string 1 text))
-                (extra (string-trim (or (match-string 2 text) ""))))
+                (extra (string-trim (substring text (match-end 0)))))
             (list :name name
                   :display (concat "/" name)
                   :extra extra))
@@ -372,8 +403,8 @@ whitespace.  Otherwise return a plist with :name, :display, and :extra."
            (codex-ide-slash-command-lookup name)))))
 
 (defun codex-ide-slash-command-resolve-prompt (prompt &optional session)
-  "Return the command entry for slash command PROMPT in SESSION.
-Return nil when PROMPT is not a slash command.  Signal a user error for
+  "Return the local command entry for slash command PROMPT in SESSION.
+Native commands pass through as user input.  Signal a user error for
 unrecognized slash commands, those SESSION's backend does not support, or
 unsupported arguments."
   (when-let* ((parsed (codex-ide-slash-command--parse prompt)))
@@ -383,12 +414,14 @@ unsupported arguments."
            (entry (and (not (string-empty-p name))
                        (codex-ide-slash-command-lookup name))))
       (unless entry
-        (user-error "Unrecognized command '%s'" display))
-      (unless (codex-ide-slash-command-supported-p entry session)
-        (user-error "%s sessions have no '%s' command"
-                    (codex-ide--agent-name session) display))
-      (unless (string-empty-p extra)
-        (user-error "Slash command '%s' does not accept arguments" display))
+        (unless (codex-ide-slash-command--backend-entry name session)
+          (user-error "Unrecognized command '%s'" display)))
+      (when entry
+        (unless (codex-ide-slash-command-supported-p entry session)
+          (user-error "%s sessions have no '%s' command"
+                      (codex-ide--agent-name session) display))
+        (unless (string-empty-p extra)
+          (user-error "Slash command '%s' does not accept arguments" display)))
       entry)))
 
 (defun codex-ide-slash-command-entry-command (entry)

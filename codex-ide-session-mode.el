@@ -326,17 +326,24 @@ a new project path.  Otherwise insert `@' normally."
       (self-insert-command 1))))
 
 (defun codex-ide-session-mode-read-slash-command-or-insert-slash ()
-  "Read and submit a command at an empty prompt, or insert `/' normally."
+  "Read a command at an empty prompt, or insert `/' normally.
+A command of codex-ide's own is submitted at once.  One that the agent runs
+may take arguments, so it is only inserted."
   (interactive)
   (let ((session (and (boundp 'codex-ide--session) codex-ide--session)))
     (if (and session
              (codex-ide--point-in-active-prompt-p session)
              (string-empty-p (codex-ide--current-input session)))
         (when-let* ((entry (codex-ide-slash-command-read session)))
-          (codex-ide--replace-current-input
-           session
-           (concat "/" (codex-ide-slash-command--entry-name entry)))
-          (codex-ide-submit))
+          (let ((text (concat "/" (codex-ide-slash-command--entry-name entry))))
+            (if (codex-ide-slash-command-entry-command entry)
+                (progn
+                  (codex-ide--replace-current-input session text)
+                  (codex-ide-submit))
+              (codex-ide--replace-current-input session (concat text " "))
+              (when-let* ((hint (codex-ide-slash-command-entry-argument-hint
+                                 entry)))
+                (message "%s %s" text hint)))))
       (self-insert-command 1))))
 
 (defun codex-ide-session-mode--focal-points ()

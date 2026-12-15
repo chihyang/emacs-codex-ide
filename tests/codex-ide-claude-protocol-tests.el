@@ -144,6 +144,22 @@
       (should (equal (mapcar (lambda (block) (alist-get 'text block)) content)
                      '("[Emacs context]\n\n" "/example:review src.el"))))))
 
+(ert-deftest codex-ide-claude-sends-a-command-after-images ()
+  (codex-ide-claude-test-with-session session
+    (cl-letf (((symbol-function 'codex-ide-claude--image-block)
+               (lambda (_path) '((type . "image")))))
+      (dolist (case '(("/context" "text" "image" "text")
+                      ;; No command, so the order stays.
+                      ("Hello" "text" "image")))
+        (should (equal (mapcar (lambda (block) (alist-get 'type block))
+                               (codex-ide-claude--input-blocks
+                                `((:type text :text ,(concat "Context\n\n"
+                                                             (car case))
+                                         :prompt-start 9)
+                                  (:type image :path "/tmp/a.png"))
+                                session))
+                       (cdr case)))))))
+
 (ert-deftest codex-ide-claude-refreshes-skills-on-command-changes ()
   (codex-ide-claude-test-with-session session
     (should (equal (codex-ide-mention--skill-names session) '("example:review")))
@@ -151,7 +167,35 @@
      session '((type . "system") (subtype . "commands_changed")
                (commands . [((name . "new:skill") (argumentHint . "<topic>"))
                             ((name . "usage") (builtin . t))])))
-    (should (equal (codex-ide-mention--skill-names session) '("new:skill")))))
+    (should (equal (codex-ide-mention--skill-names session) '("new:skill")))
+    (should (equal (car (last (codex-ide-slash-command-names session))) "usage"))
+    (should-not (member "context" (codex-ide-slash-command-names session)))))
+
+(ert-deftest codex-ide-claude-submits-native-slash-commands ()
+  (codex-ide-claude-test-with-session session
+    (let ((names (codex-ide-slash-command-names session)))
+      (should (equal (car (last names)) "context"))
+      (should (= 1 (cl-count "model" names :test #'equal)))
+      (should-not (member "clear" names))
+      (should-not (member "example:review" names)))
+    (should (eq (codex-ide-slash-command-entry-command
+                 (codex-ide-slash-command-resolve-prompt "/model" session))
+                'codex-ide-slash-command-set-model))
+    (codex-ide--replace-current-input session "/context")
+    (codex-ide-submit)
+    (let* ((message (car (last (codex-ide-claude-test--sent session))))
+           (content (alist-get 'content (alist-get 'message message))))
+      (should (equal (alist-get 'type message) "user"))
+      (should (equal (alist-get 'text (car content)) "/context")))))
+
+(ert-deftest codex-ide-claude-submits-slash-commands-with-arguments ()
+  (codex-ide-claude-test-with-session session
+    (codex-ide--replace-current-input session "/context all of it")
+    (codex-ide-submit)
+    (let* ((message (car (last (codex-ide-claude-test--sent session))))
+           (content (alist-get 'content (alist-get 'message message))))
+      (should (equal (alist-get 'text (car (last content)))
+                     "/context all of it")))))
 
 (ert-deftest codex-ide-claude-command-has-the-options ()
   (let ((codex-ide-claude-model "opus")

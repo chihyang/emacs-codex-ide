@@ -425,22 +425,27 @@ Wait for its response and return it, or signal its error."
 ;; Emacs context and images are read as usual; after it, they stop the command
 ;; from running or end up in its arguments.
 
-(defun codex-ide-claude--prompt-command (part input)
-  "Return the command that the prompt in text PART is for Claude, or nil.
+(defun codex-ide-claude--prompt-command (part input session)
+  "Return the command that the prompt in text PART is for SESSION, or nil.
 A skill of INPUT that starts the prompt becomes a command."
   (let ((prompt (string-trim-left
                  (substring (plist-get part :text)
                             (or (plist-get part :prompt-start) 0)))))
-    (when (string-match "\\`\\$\\([^[:space:]]+\\)" prompt)
-      (let ((name (match-string 1 prompt)))
-        (when (seq-some (lambda (item)
-                          (and (eq (plist-get item :type) 'skill)
-                               (equal (plist-get item :reference) name)))
-                        input)
-          (concat "/" (substring prompt 1)))))))
+    (when (string-match "\\`\\([$/]\\)\\([^[:space:]]+\\)" prompt)
+      (let ((sigil (match-string 1 prompt))
+            (name (match-string 2 prompt)))
+        (if (equal sigil "$")
+            (when (seq-some (lambda (item)
+                              (and (eq (plist-get item :type) 'skill)
+                                   (equal (plist-get item :reference) name)))
+                            input)
+              (concat "/" (substring prompt 1)))
+          (when (seq-some (lambda (entry) (equal (plist-get entry :name) name))
+                          (codex-ide--backend-slash-commands session))
+            prompt))))))
 
-(defun codex-ide-claude--input-blocks (input)
-  "Return Claude's content blocks for codex-ide's user INPUT.
+(defun codex-ide-claude--input-blocks (input &optional session)
+  "Return Claude's content blocks for codex-ide's user INPUT in SESSION.
 INPUT is as `codex-ide--user-input-items' describes it."
   (let (blocks command)
     (dolist (part input)
@@ -448,7 +453,7 @@ INPUT is as `codex-ide--user-input-items' describes it."
         ('text
          (let ((text (plist-get part :text)))
            (when-let* ((found (codex-ide-claude--prompt-command
-                               part input)))
+                               part input session)))
              (setq command found
                    text (substring text 0 (or (plist-get part :prompt-start)
                                               0))))
@@ -465,7 +470,7 @@ INPUT is as `codex-ide--user-input-items' describes it."
 (defun codex-ide-claude--send-input (session input)
   "Send the user INPUT to SESSION's Claude."
   ;; Reading the images can fail, so do that before changing settings.
-  (let ((blocks (codex-ide-claude--input-blocks input)))
+  (let ((blocks (codex-ide-claude--input-blocks input session)))
     (codex-ide-claude--apply-settings session)
     (codex-ide-claude--send
      session `((type . "user")
@@ -863,6 +868,13 @@ another DIRECTORY nor end at LAST-TURN-ID."
            (list :skills (codex-ide--session-metadata-get session :claude-skills)
                  :errors nil)
            nil))
+
+(cl-defmethod codex-ide--backend-slash-commands
+  ((session codex-ide-claude-session))
+  "Return Claude's native commands for SESSION."
+  (seq-remove (lambda (command)
+                (codex-ide-claude--command-skill-p session command))
+              (codex-ide--session-metadata-get session :claude-commands)))
 
 (cl-defmethod codex-ide--backend-models ((session codex-ide-claude-session))
   "Return the models SESSION's Claude offers, as Codex's model entries."
