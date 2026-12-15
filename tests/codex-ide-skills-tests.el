@@ -146,7 +146,7 @@
                (lambda (buffer &rest _) buffer)))
       (codex-ide-skills session)
       (unwind-protect
-          (with-current-buffer codex-ide-skills--buffer-name
+          (with-current-buffer "*Codex Skills*"
             (should
              (equal (mapcar #'car (append tabulated-list-format nil))
                     '("Availability" "Name" "Scope" "Description" "Location")))
@@ -156,7 +156,7 @@
             (should (string-match-p "Disabled" (buffer-string)))
             (should (string-match-p "disabled-skill" (buffer-string)))
             (should (string-match-p "Project" (buffer-string))))
-        (when-let* ((buffer (get-buffer codex-ide-skills--buffer-name)))
+        (when-let* ((buffer (get-buffer "*Codex Skills*")))
           (kill-buffer buffer))))))
 
 (ert-deftest codex-ide-skills-detail-renders-metadata-dependencies-and-source ()
@@ -184,7 +184,7 @@
           (cl-letf (((symbol-function 'pop-to-buffer)
                      (lambda (buffer &rest _) buffer)))
             (codex-ide-skills--show-detail 'skill skill))
-          (with-current-buffer codex-ide-skills--detail-buffer-name
+          (with-current-buffer "*Codex Skill Detail*"
             (let ((contents (buffer-string)))
               (should (derived-mode-p 'codex-ide-skills-detail-mode))
               (should (equal codex-ide-skills-detail--source-path source))
@@ -193,7 +193,7 @@
               (should (string-match-p "Default prompt: Run the workflow" contents))
               (should (string-match-p "calendar (mcp)" contents))
               (should (string-match-p "# Test instructions" contents)))))
-      (when-let* ((buffer (get-buffer codex-ide-skills--detail-buffer-name)))
+      (when-let* ((buffer (get-buffer "*Codex Skill Detail*")))
         (kill-buffer buffer))
       (delete-directory directory t))))
 

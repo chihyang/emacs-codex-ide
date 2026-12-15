@@ -1,4 +1,4 @@
-;;; codex-ide-skills.el --- Browse and manage Codex skills -*- lexical-binding: t; -*-
+;;; codex-ide-skills.el --- Browse and manage skills -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026
 
@@ -6,7 +6,8 @@
 
 ;;; Commentary:
 
-;; A package-menu-style browser for skills discovered by Codex app-server.
+;; A package-menu-style browser for the skills of one agent at a time, the
+;; same for every backend.  Codex's are opened with `codex-ide-skills'.
 ;; The browser shares list presentation with the agents view while keeping
 ;; skill discovery, details, and enablement operations in this module.
 
@@ -22,16 +23,25 @@
 (require 'codex-ide-help)
 (require 'codex-ide-utils)
 
-(defconst codex-ide-skills--buffer-name "*Codex Skills*")
-(defconst codex-ide-skills--detail-buffer-name "*Codex Skill Detail*")
-(defconst codex-ide-skills--operation-buffer-name
-  "*Codex Skills Operation*")
+(defvar-local codex-ide-skills--backend 'codex
+  "Backend whose skills the current buffer shows.")
+
+(defun codex-ide-skills--agent ()
+  "Return the name of the agent whose skills the current buffer shows."
+  (codex-ide--backend-name codex-ide-skills--backend))
+
+(defun codex-ide-skills--buffer-name (kind &optional backend)
+  "Return the name of the buffer of KIND, such as \"Skills\", for BACKEND.
+BACKEND defaults to the current buffer's."
+  (format "*%s %s*"
+          (codex-ide--backend-name (or backend codex-ide-skills--backend))
+          kind))
 
 (defvar-local codex-ide-skills--directory nil
   "Directory whose discovered skills are displayed in this buffer.")
 
 (defvar-local codex-ide-skills--session nil
-  "App-server session preferred for requests from this buffer.")
+  "Session preferred for requests from this buffer.")
 
 (defvar-local codex-ide-skills--items-by-id nil
   "Displayed skill and error records keyed by row id.")
@@ -114,8 +124,8 @@
             #'codex-ide-skills-visit-source)
 
 (define-derived-mode codex-ide-skills-mode codex-ide-session-list-mode
-  "Codex-Skills"
-  "Mode for browsing and managing Codex skills.
+  "Skills"
+  "Mode for browsing and managing an agent's skills.
 \\<codex-ide-skills-mode-map>\\[codex-ide-skills-filter-by-name] and the other `/' keys filter the list;
 \\[codex-ide-session-list-clear-filters] shows every skill again."
   (setq-local truncate-string-ellipsis "...")
@@ -127,8 +137,8 @@
   (codex-ide-skills--setup-events))
 
 (define-derived-mode codex-ide-skills-detail-mode special-mode
-  "Codex-Skill-Detail"
-  "Mode for inspecting a Codex skill or discovery error."
+  "Skill-Detail"
+  "Mode for inspecting a skill or discovery error."
   (codex-ide-disable-line-numbers))
 
 (defun codex-ide-skills--enabled-p (skill)
@@ -176,6 +186,7 @@
       "Plugin")
      ((and path (string-match-p "[/\\\\]\\.system[/\\\\]" path))
       "System")
+     (raw-name (capitalize raw-name))
      ((codex-ide-skills--path-within-p path cwd) "Project")
      ((codex-ide-skills--path-within-p path (expand-file-name "~/")) "User")
      (t "Unknown"))))
@@ -253,15 +264,14 @@
             'codex-ide-session-list-secondary-face)))))
 
 (defun codex-ide-skills--request-session ()
-  "Return a live app-server session for the current skills buffer."
+  "Return a session to ask about the current buffer's skills."
   (if (and (codex-ide-session-p codex-ide-skills--session)
-           (process-live-p (codex-ide-session-process
-                            codex-ide-skills--session)))
+           (codex-ide-session-process codex-ide-skills--session)
+           (codex-ide--live-session-p codex-ide-skills--session))
       codex-ide-skills--session
-    (codex-ide--prepare-session-operations)
     (setq codex-ide-skills--session
-          (codex-ide--ensure-query-session-for-thread-selection
-           codex-ide-skills--directory))))
+          (codex-ide--backend-query-session
+           codex-ide-skills--backend codex-ide-skills--directory))))
 
 (defun codex-ide-skills--entries ()
   "Return skills entries for the current browser."
@@ -285,7 +295,7 @@
   "Return the item record at point, or signal a user error."
   (or (and codex-ide-skills--items-by-id
            (gethash (tabulated-list-get-id) codex-ide-skills--items-by-id))
-      (user-error "No Codex skill or discovery error at point")))
+      (user-error "No skill or discovery error at point")))
 
 (defun codex-ide-skills--skill-at-point ()
   "Return the skill at point, or signal a user error."
@@ -323,7 +333,7 @@
   (if-let* ((path (codex-ide-skills--local-source-path item)))
       (progn
         (insert-text-button
-         "Open SKILL.md"
+         (format "Open %s" (file-name-nondirectory path))
          'follow-link t
          'help-echo path
          'action (lambda (_button) (find-file path)))
@@ -336,11 +346,14 @@
 
 (defun codex-ide-skills--show-detail (kind item)
   "Show detail for ITEM of KIND."
-  (let ((buffer (get-buffer-create codex-ide-skills--detail-buffer-name)))
+  (let ((buffer (get-buffer-create
+                 (codex-ide-skills--buffer-name "Skill Detail")))
+        (backend codex-ide-skills--backend))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
         (codex-ide-skills-detail-mode)
+        (setq codex-ide-skills--backend backend)
         (setq codex-ide-skills-detail--source-path
               (and (eq kind 'skill)
                    (codex-ide-skills--local-source-path item)))
@@ -493,7 +506,7 @@ skill, skip the row silently, as `package-menu-mode' does."
             (setq count (1+ count)))
           (tabulated-list-put-tag ">"))
         (forward-line 1)))
-    (message "Marked %d Codex %s matching %s"
+    (message "Marked %d %s matching %s"
              count (if (= count 1) "skill" "skills") label)))
 
 (defun codex-ide-skills--read-and-mark-column (column label)
@@ -602,11 +615,13 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
 
 (defun codex-ide-skills--show-failures (failures)
   "Show skill operation FAILURES in a diagnostic buffer."
-  (let ((buffer (get-buffer-create codex-ide-skills--operation-buffer-name)))
+  (let ((buffer (get-buffer-create
+                 (codex-ide-skills--buffer-name "Skills Operation")))
+        (agent (codex-ide-skills--agent)))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert "Codex skill operations failed\n\n")
+        (insert agent " skill operations failed\n\n")
         (dolist (failure failures)
           (insert "Skill: " (car failure) "\n"
                   "Error: " (error-message-string (cdr failure)) "\n\n"))
@@ -623,12 +638,13 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
                (id (nth 1 action))
                (skill (nth 2 action))
                (name (or (plist-get skill :name) "Unnamed skill"))
-               (path (codex-ide-skills--path skill)))
+               (target (or (plist-get skill :reference)
+                           (codex-ide-skills--path skill))))
           (condition-case err
               (progn
-                (unless path
+                (unless target
                   (error "Skill has no configurable path"))
-                (codex-ide--set-skill-enabled session path (eq kind 'enable))
+                (codex-ide--set-skill-enabled session target (eq kind 'enable))
                 (push id succeeded))
             (error (push (cons name err) failures)))))
       (when succeeded
@@ -644,7 +660,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
   (interactive)
   (let* ((marks (codex-ide-skills--marks))
          (actions (codex-ide-skills--actions marks)))
-    (unless marks (user-error "No Codex skills marked"))
+    (unless marks (user-error "No skills marked"))
     (unless actions (user-error "No E or D marks to execute"))
     (codex-ide-skills--execute-actions actions)))
 
@@ -695,7 +711,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
     (codex-ide-session-list-restore-marks marks)))
 
 (defun codex-ide-skills-refresh (&optional _ignore-auto _noconfirm)
-  "Force app-server to rescan skills and refresh the browser."
+  "Make the agent rescan its skills and refresh the browser."
   (interactive)
   (setq codex-ide-skills--force-reload t)
   (codex-ide-skills--refresh-list))
@@ -709,15 +725,18 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
                  (get-buffer-window buffer 'visible))
         (condition-case err
             (codex-ide-skills-refresh)
-          (error (message "Codex skills refresh failed: %s"
+          (error (message "%s skills refresh failed: %s"
+                          (codex-ide-skills--agent)
                           (error-message-string err))))))))
 
 (defun codex-ide-skills--handle-session-event (event session _payload)
   "Schedule a refresh when SESSION reports skills EVENT."
   (when (and (eq event 'skills-changed)
              (or (null session)
-                 (equal (codex-ide-session-directory session)
-                        codex-ide-skills--directory))
+                 (and (eq (codex-ide-session-backend session)
+                          codex-ide-skills--backend)
+                      (equal (codex-ide-session-directory session)
+                             codex-ide-skills--directory)))
              (not (timerp codex-ide-skills--refresh-timer)))
     (setq codex-ide-skills--refresh-timer
           (run-with-idle-timer
@@ -750,10 +769,17 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
 
 ;;;###autoload
 (defun codex-ide-skills (&optional session)
-  "Manage skills available to SESSION or the current project."
+  "Manage the skills of Codex in the current project.
+From Lisp, show those of SESSION's agent in its directory instead."
   (interactive)
   (setq session (or session
-                    (codex-ide--get-default-session-for-current-buffer)))
+                    (codex-ide--backend-session-for-current-buffer 'codex)))
+  (codex-ide-skills--open
+   (if session (codex-ide-session-backend session) 'codex)
+   session))
+
+(defun codex-ide-skills--open (backend &optional session)
+  "Manage the skills of BACKEND's agent for SESSION or the current project."
   (unless (codex-ide-session-supports-p session 'manage-skills)
     (user-error "%s sessions do not support managing skills"
                 (codex-ide--agent-name session)))
@@ -763,7 +789,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
                (codex-ide--get-working-directory))))
          (buffer
           (codex-ide-session-list--setup
-           codex-ide-skills--buffer-name
+           (codex-ide-skills--buffer-name "Skills" backend)
            #'codex-ide-skills-mode
            [("Availability" 14 t)
             ("Name" 24 t)
@@ -775,6 +801,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
            '("Name" . nil)
            (lambda ()
              (setq-local default-directory directory
+                         codex-ide-skills--backend backend
                          codex-ide-skills--directory directory
                          codex-ide-skills--session session)))))
     (pop-to-buffer buffer)))

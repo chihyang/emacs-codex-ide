@@ -45,7 +45,7 @@
 (autoload 'codex-ide-plugins "codex-ide-plugins"
   "Browse plugins available to SESSION or the current project." t)
 (autoload 'codex-ide-skills "codex-ide-skills"
-  "Browse skills available to SESSION or the current project." t)
+  "Manage the skills of Codex in the current project." t)
 (autoload 'codex-ide-sessions "codex-ide-agents"
   "Show the Codex sessions of the current directory." t)
 (autoload 'codex-ide-session-diff-open "codex-ide-diff-view"

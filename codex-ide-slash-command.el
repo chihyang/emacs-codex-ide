@@ -99,8 +99,8 @@
   "Default slash command entry for current-session status.")
 
 (defconst codex-ide-slash-command--skills-entry
-  '("skills" codex-ide-skills
-    "Browse and manage Codex skills.")
+  '("skills" codex-ide-slash-command-skills
+    "Browse and manage the skills of this session's agent.")
   "Default slash command entry for the skills browser.")
 
 (defconst codex-ide-slash-command--plugins-entry
@@ -273,6 +273,11 @@ symbol, and DESCRIPTION is shown in completion annotations."
         (message "Fork canceled")
         nil))))
 
+(defun codex-ide-slash-command-skills ()
+  "Manage the skills of the current session's agent."
+  (interactive)
+  (codex-ide-skills (codex-ide--session-for-current-buffer)))
+
 (defun codex-ide-slash-command--entry-name (entry)
   "Return slash command ENTRY's name."
   (nth 0 entry))
@@ -293,6 +298,7 @@ symbol, and DESCRIPTION is shown in completion annotations."
   '((codex-ide-compact . (:feature compact))
     (codex-ide-plugins . (:feature plugins))
     (codex-ide-skills . (:feature manage-skills))
+    (codex-ide-slash-command-skills . (:feature manage-skills))
     (codex-ide-subagents . (:feature subagents))
     (codex-ide-set-permissions . (:setting permissions))
     (codex-ide-slash-command-set-model . (:setting model))

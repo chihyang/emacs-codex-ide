@@ -201,8 +201,25 @@ also identifies bundled skills. ERT covers the handshake and command
 updates with a fake process. Real Claude ran a skill with an argument, and
 `/context`, sent after a block of editor context.
 
-**Managing skills: later.**  Claude reports names and descriptions, and no way
-was found yet to switch single skills on or off.  `/skills` stays Codex's.
+**Managing skills** (2026-12-15).  The browser is shared, and shows one agent
+at a time, named in the buffer's title.  For now each agent has a command of
+its own, as sessions do:
+
+- [x] `codex-ide-skills` always shows Codex's, also when called in a Claude
+      session.
+- [x] `/skills` shows those of the session's agent.
+- [x] `codex-ide-claude-skills` shows Claude's from anywhere, without a session.
+- [ ] Merge them once a default backend can be chosen (section 3)
+- [ ] Switching skills for one project only.  Now it is done for the user.
+
+Checked against 2.1.348 by running it:
+
+- `get_context_usage` reports the skills with their source, path, and plugin,
+  before any prompt.  It leaves out those only the user can run; `initialize`
+  has them.
+- `skillOverrides` in the settings switches a skill `off`.  Running sessions
+  notice.  It has no effect on a plugin's skills.  `update_settings` refuses
+  the key, so the settings file is changed.
 
 **Plugins: undecided, nothing is built until it is.**  Both agents can list,
 install, remove, enable, and disable plugins (Claude by `claude plugin`, with

@@ -471,6 +471,9 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
 With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
 
 (fn &optional CHOOSE-DIRECTORY)" t)
+(autoload 'codex-ide-claude-skills "codex-ide-claude"
+  "Manage Claude Code's skills for the current project.
+They are switched on and off for all projects." t)
 (autoload 'codex-ide-continue "codex-ide-session"
   "Resume the most recent Codex session for the current directory." t)
 (autoload 'codex-ide-show-cli-info "codex-ide-session"
@@ -774,7 +777,8 @@ LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes.
 ;;; Generated autoloads from codex-ide-skills.el
 
 (autoload 'codex-ide-skills "codex-ide-skills"
-  "Browse skills available to SESSION or the current project.
+  "Manage the skills of Codex in the current project.
+From Lisp, show those of SESSION's agent in its directory instead.
 
 (fn &optional SESSION)" t)
 (register-definition-prefixes "codex-ide-skills" '("codex-ide-skills-"))

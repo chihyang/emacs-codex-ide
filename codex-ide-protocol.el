@@ -496,7 +496,7 @@ codex-ide-protocol-payloads.el, and an error, as for
                (alist-get 'rateLimits result))
               error))))
 
-(defun codex-ide--list-skills (&optional session force-reload)
+(cl-defgeneric codex-ide--list-skills (session &optional force-reload)
   "List available skills using SESSION.
 When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
   (setq session (codex-ide--require-session session))
@@ -506,8 +506,10 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
     "skills/list"
     (codex-ide--skills-list-params session force-reload))))
 
-(defun codex-ide--set-skill-enabled (session path enabled)
-  "Set the skill at PATH to ENABLED through SESSION."
+(cl-defgeneric codex-ide--set-skill-enabled (session path enabled)
+  "Switch the skill PATH on or off for the user through SESSION.
+PATH is the skill's :reference, or its :path when it has none, as Codex's
+skills.  It is on when ENABLED is non-nil."
   (setq session (codex-ide--require-session session))
   (codex-ide--require-id path "skill path")
   (codex-ide--request-sync

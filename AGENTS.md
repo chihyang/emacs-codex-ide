@@ -44,14 +44,15 @@ Following summarizes the intended module structure:
 - `codex-ide-protocol-requests.el`: Codex's server requests (approvals, elicitations, questions): maps their methods to request kinds, keeps each request's params by id, reads what its prompt shows, and sends every answer. The transcript never sees params or builds JSON-RPC responses itself.
 - `codex-ide-protocol-payloads.el`: converters from Codex's payloads (token usage, rate limits, skills, plugins, collaboration modes) into the plain plists the UI reads, each documented in its commentary. It depends on no other `codex-ide-*.el` file.
 - `codex-ide-protocol-turn-config.el`: turn start (params and request) and backend bookkeeping run for each session event before the transcript handles it, in two phases: recording remembers the model and reasoning effort Codex reports and syncs plan mode; checking warns when the reported turn config differs from what was submitted.
-- `codex-ide-claude.el`: the command `codex-ide-claude`, which starts a session backed by Claude Code.
-- `codex-ide-claude-*.el`: the Claude Code backend, in progress; see `CODEX_IDE_CLAUDE_PLAN.md` for its features and their order. They are backend-side modules: they never require or call UI modules. All but the first and the store are pure translators, tested with recorded sessions in `tests/fixtures/claude/`:
+- `codex-ide-claude.el`: the commands `codex-ide-claude`, which starts a session backed by Claude Code, and `codex-ide-claude-skills`, which opens the shared skills browser for Claude.
+- `codex-ide-claude-*.el`: the Claude Code backend, in progress; see `CODEX_IDE_CLAUDE_PLAN.md` for its features and their order. They are backend-side modules: they never require or call UI modules. All but the first, the store, and the extensions are pure translators, tested with recorded sessions in `tests/fixtures/claude/`:
   - `codex-ide-claude-protocol.el`: runs `claude` for sessions of class `codex-ide-claude-session`, talks to it in JSON lines, and implements the backend operations as methods for that class.
   - `codex-ide-claude-items.el`: Claude's tool calls and results as items of codex-ide's model.
   - `codex-ide-claude-events.el`: Claude's messages as session events. Claude does not name turns and items as Codex does, so translating keeps a state for each session.
   - `codex-ide-claude-requests.el`: Claude's permission requests as request kinds, and the user's answers as Claude's responses. An answer never allows more than its prompt shows.
   - `codex-ide-claude-store.el`: reads, renames, and deletes the conversations Claude stores in its own files. Nothing else knows their format; unknown records are skipped. It never changes a session another Claude has open.
-  - `codex-ide-claude-payloads.el`: Claude's usage, rate limits, and models as plain plists.
+  - `codex-ide-claude-payloads.el`: Claude's usage, rate limits, models, and skills as plain plists.
+  - `codex-ide-claude-extensions.el`: lists Claude's skills by running `claude`, and writes the user's Claude settings to switch a skill on or off. It needs no running session.
 - `codex-ide-items.el`: codex-ide's item model (Codex's `ThreadItem` schema adopted as its own) and the item kind classifier. Every backend delivers items in this model, translating when its own schema differs; views read items with `alist-get` and never parse a backend's own shapes.
 - `codex-ide-threads.el`: thread selection and thread list candidate formatting helpers.
 - `codex-ide-session-mode.el`: major/minor modes, prompt-local navigation, and mode-specific buffer behavior for session buffers.
@@ -75,6 +76,7 @@ Following summarizes the intended module structure:
 - `codex-ide-thread-history.el`: rebuilds a thread's history for replay from `thread/read`. `codex-ide-rollout.el` parses Codex's rollout files and is only a fallback for app servers that leave items out of turns; prefer the protocol and do not extend it.
 - `codex-ide-session-graph-model.el`: the session graph data model, holding every raw thread, turn, and item. `codex-ide-session-graph-lanes.el` lays out a fork family's turns as lanes, purely, returning rows. `codex-ide-session-log.el` renders the magit-log-style session log and its entry pages and loads fork families through the protocol.
 - `codex-ide-agent-detail.el`: a session's detail page, including its parent, subagent, fork-source, and fork links.
+- `codex-ide-skills.el`: browser for the skills of one agent at a time, named in the buffer's title. It knows no backend: each buffer keeps its backend's symbol and asks through the protocol's generic functions.
 - `codex-ide-nav.el`, `codex-ide-section.el`, `codex-ide-session-list.el`, `codex-ide-session-buffer-list.el`, `codex-ide-debug-info.el`, `codex-ide-delete-session-thread.el`, `codex-ide-utils.el`: focused support modules whose names should continue to match their single responsibility.
 - `codex-ide-*.el`: if a new concern does not fit an existing file cleanly, prefer creating a new focused module over growing an unrelated one.
 - `bin/codex-ide-mcp-server.py`: standalone MCP proxy that talks to a running Emacs via `emacsclient` and forwards JSON tool calls into `codex-ide-mcp-bridge--json-tool-call`.

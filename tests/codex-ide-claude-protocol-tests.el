@@ -622,7 +622,7 @@
   (codex-ide-claude-test-with-session session
     (should (equal (seq-difference (codex-ide-slash-command-names)
                                    (codex-ide-slash-command-names session))
-                   '("fast" "plugins" "skills" "subagents")))
+                   '("fast" "plugins" "subagents")))
     (should (string-match-p
              "Claude sessions have no .*/plugins"
              (cadr (should-error

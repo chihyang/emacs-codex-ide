@@ -4,8 +4,8 @@
 
 ;;; Commentary:
 
-;; Converts what Claude Code reports about usage, limits, and models into
-;; the plists documented in codex-ide-protocol-payloads.el, which the UI
+;; Converts what Claude Code reports about usage, limits, models, and skills
+;; into the plists documented in codex-ide-protocol-payloads.el, which the UI
 ;; reads whichever backend they come from.  It depends on no other
 ;; codex-ide file.
 ;;
@@ -15,6 +15,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 
 (defun codex-ide-claude-payloads-request-tokens (usage)
@@ -102,6 +103,81 @@ Claude reports here how much of a window is used as a percentage."
                                           hint)
                      :builtin (eq (alist-get 'builtin command) t)))))
          commands)))
+
+;;;; Skills, as codex-ide-protocol-payloads.el documents them
+
+(defconst codex-ide-claude-payloads--skill-scopes
+  '(("userSettings" . "user") ("projectSettings" . "project")
+    ("localSettings" . "project") ("plugin" . "plugin")
+    ("syncedSkills" . "synced") ("built-in" . "system"))
+  "Where Claude has skills from, and codex-ide's names of these scopes.")
+
+(defun codex-ide-claude-payloads--skill-description (command)
+  "Return COMMAND's description without what Claude adds to say its origin."
+  (when-let* ((text (alist-get 'description command)))
+    (string-remove-suffix
+     (or (alist-get 'descriptionEnding command) "")
+     (if (string-match "\\`\\([^:]+\\):" (alist-get 'name command))
+         (string-remove-prefix
+          (format "(%s) " (match-string 1 (alist-get 'name command))) text)
+       text))))
+
+(defun codex-ide-claude-payloads--command-scope (command)
+  "Return the scope of the skill COMMAND, of which Claude reports no details."
+  (let ((ending (or (alist-get 'descriptionEnding command) "")))
+    (cond ((string-match-p ":" (alist-get 'name command)) "plugin")
+          ((string-match-p "project" ending) "project")
+          ((string-match-p "user" ending) "user")
+          ((string-match-p "sync" ending) "synced"))))
+
+(defun codex-ide-claude-payloads-skills (commands details off directory)
+  "Return the listing of the skills Claude has in DIRECTORY.
+COMMANDS are all those it reports, and DETAILS the `skillFrontmatter' of its
+context usage, which leaves out skills that only the user can run.  OFF are
+the names of the skills that are switched off."
+  (let ((by-name (make-hash-table :test #'equal))
+        (listed (make-hash-table :test #'equal))
+        (plugins (make-hash-table :test #'equal))
+        skills)
+    (cl-flet ((add (name command scope path plugin)
+                (puthash name t listed)
+                (push (list :name name
+                            :reference name
+                            :enabled (not (seq-intersection
+                                           (cons name
+                                                 (alist-get 'aliases command))
+                                           off))
+                            :description
+                            (and command
+                                 (codex-ide-claude-payloads--skill-description
+                                  command))
+                            :argument-hint
+                            (let ((hint (alist-get 'argumentHint command)))
+                              (and (stringp hint) (not (string-empty-p hint))
+                                   hint))
+                            :path path :scope scope :plugin-id plugin
+                            :cwd directory)
+                      skills)))
+      (dolist (command commands)
+        (puthash (alist-get 'name command) command by-name))
+      (dolist (detail details)
+        (let ((name (alist-get 'name detail))
+              (source (alist-get 'source detail)))
+          (when-let* ((plugin (alist-get 'pluginName detail)))
+            (puthash plugin (alist-get 'pluginId detail) plugins))
+          (add name (gethash name by-name)
+               (or (cdr (assoc source
+                               codex-ide-claude-payloads--skill-scopes))
+                   source)
+               (alist-get 'path detail) (alist-get 'pluginId detail))))
+      (dolist (command commands)
+        (let ((name (alist-get 'name command)))
+          (unless (or (gethash name listed)
+                      (eq (alist-get 'builtin command) t))
+            (add name command
+                 (codex-ide-claude-payloads--command-scope command) nil
+                 (gethash (car (split-string name ":")) plugins))))))
+    (list :skills (nreverse skills) :errors nil)))
 
 (provide 'codex-ide-claude-payloads)
 

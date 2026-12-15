@@ -117,7 +117,7 @@ settings decide."
 (cl-defmethod codex-ide-session-supports-p
   ((_session codex-ide-claude-session) feature)
   "Return non-nil when FEATURE is one that Claude sessions have."
-  (and (memq feature '(compact)) t))
+  (and (memq feature '(compact manage-skills)) t))
 
 ;;;; Settings
 

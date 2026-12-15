@@ -4,15 +4,19 @@
 
 ;;; Commentary:
 
-;; The command that starts a session backed by Claude Code.  The session is
-;; then used like a Codex one, with the same commands and keys.
+;; The commands for Claude Code: starting a session, which is then used like a
+;; Codex one, with the same commands and keys, and managing Claude's skills, in
+;; the same browser as Codex's.
 
 ;;; Code:
 
+(require 'codex-ide-claude-extensions)
 (require 'codex-ide-claude-protocol)
 (require 'codex-ide-claude-store)
 (require 'codex-ide-delete-session-thread)
 (require 'codex-ide-session)
+
+(autoload 'codex-ide-skills--open "codex-ide-skills")
 
 (cl-defmethod codex-ide--prepare-backend ((_backend (eql claude)))
   "Ensure that Claude Code can be run."
@@ -56,6 +60,14 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory."
                "Claude working directory: " default-directory nil t))
            default-directory)))
     (codex-ide--start-session 'new 'claude)))
+
+;;;###autoload
+(defun codex-ide-claude-skills ()
+  "Manage Claude Code's skills for the current project.
+They are switched on and off for all projects."
+  (interactive)
+  (codex-ide--prepare-backend 'claude)
+  (codex-ide-skills--open 'claude))
 
 (provide 'codex-ide-claude)
 

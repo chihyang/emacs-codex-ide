@@ -417,6 +417,12 @@ Session buffers of other backends are known by their mode only."
        (codex-ide-session-p codex-ide--session)
        codex-ide--session))
 
+(defun codex-ide--backend-session-for-current-buffer (backend)
+  "Return the session attached to the current buffer if it is BACKEND's."
+  (when-let* ((session (codex-ide--session-for-current-buffer)))
+    (and (eq (codex-ide-session-backend session) backend)
+         session)))
+
 (defun codex-ide--next-session-name-suffix (&optional directory)
   "Return the next available session name suffix for DIRECTORY.
 The first live session in a workspace uses no suffix."
