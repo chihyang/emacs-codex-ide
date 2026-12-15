@@ -96,7 +96,8 @@ were rendered by the unchanged transcript.
 - [ ] A chosen backend that stays in use until changed (after the
       prototype, which has only `codex-ide-claude`)
 - [x] The settings menu shows only what the session's agent has
-- [ ] Hide slash commands that Claude lacks, such as `/fast` and `/plugins`
+- [x] Only the slash commands that Claude supports are offered: no `/fast`,
+      `/plugins`, `/skills`, or `/subagents`
 
 ### 4. Live sessions: first usable version
 

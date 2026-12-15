@@ -519,6 +519,22 @@
                           :type 'user-error))))
       (should (string-match-p "Claude sessions have no fast" message)))))
 
+(ert-deftest codex-ide-claude-offers-the-slash-commands-it-supports ()
+  (codex-ide-claude-test-with-session session
+    (should (equal (seq-difference (codex-ide-slash-command-names)
+                                   (codex-ide-slash-command-names session))
+                   '("fast" "plugins" "skills" "subagents")))
+    (should (string-match-p
+             "Claude sessions have no .*/plugins"
+             (cadr (should-error
+                    (codex-ide-slash-command-resolve-prompt "/plugins" session)
+                    :type 'user-error))))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (prompt &rest _)
+                 (should (equal prompt "Claude command: /"))
+                 "model")))
+      (codex-ide-slash-command-read session))))
+
 (ert-deftest codex-ide-claude-messages-name-claude ()
   (codex-ide-claude-test-with-session session
     (codex-ide-claude-test--init session)

@@ -113,6 +113,11 @@ settings decide."
   "Return the state for translating SESSION's messages."
   (codex-ide--session-metadata-get session :claude-state))
 
+(cl-defmethod codex-ide-session-supports-p
+  ((_session codex-ide-claude-session) feature)
+  "Return non-nil when FEATURE is one that Claude sessions have."
+  (and (memq feature '(compact)) t))
+
 ;;;; Settings
 
 (defconst codex-ide-claude--setting-variables

@@ -53,7 +53,7 @@
 
 (defconst codex-ide-slash-command--agents-entry
   '("agents" codex-ide-agents
-    "Browse Codex sessions across all working directories.")
+    "Browse sessions across all working directories.")
   "Default slash command entry for the global agents browser.")
 
 (defconst codex-ide-slash-command--compact-entry
@@ -108,7 +108,7 @@
 
 (defcustom codex-ide-slash-commands
   `(,codex-ide-slash-command--agents-entry
-    ("buffers" codex-ide-session-buffer-list "List live Codex session buffers.")
+    ("buffers" codex-ide-session-buffer-list "List live session buffers.")
     ,codex-ide-slash-command--cd-entry
     ,codex-ide-slash-command--compact-entry
     ("diff" codex-ide-session-diff-open "Open the session diff view.")
@@ -123,7 +123,7 @@
     ,codex-ide-slash-command--plugins-entry
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
-    ("sessions" codex-ide-sessions "List this directory's Codex sessions.")
+    ("sessions" codex-ide-sessions "List this directory's sessions.")
     ,codex-ide-slash-command--settings-entry
     ,codex-ide-slash-command--skills-entry
     ,codex-ide-slash-command--status-entry
@@ -237,7 +237,8 @@ symbol, and DESCRIPTION is shown in completion annotations."
   (interactive)
   (let* ((session (codex-ide-slash-command--current-session))
          (mode (codex-ide-plan-toggle session)))
-    (message "Codex Plan mode %s for this session"
+    (message "%s Plan mode %s for this session"
+             (codex-ide--agent-name session)
              (if (eq mode 'plan) "enabled" "disabled"))
     mode))
 
@@ -247,21 +248,25 @@ symbol, and DESCRIPTION is shown in completion annotations."
   (interactive)
   (let* ((session (codex-ide-slash-command--current-session))
          (thread-id (codex-ide-session-thread-id session))
-         (recorded-directory (codex-ide-session-directory session)))
+         (recorded-directory (codex-ide-session-directory session))
+         (agent (codex-ide--agent-name session)))
     (unless (and (stringp thread-id) (not (string-empty-p thread-id)))
-      (user-error "Current Codex session has no thread to fork"))
+      (user-error "Current %s session has no thread to fork" agent))
     (unless (and (stringp recorded-directory)
                  (not (string-empty-p recorded-directory)))
-      (user-error "Cannot fork this Codex session; it has no working directory"))
+      (user-error "Cannot fork this %s session; it has no working directory"
+                  agent))
     (let ((directory (file-name-as-directory
                       (expand-file-name recorded-directory))))
       (unless (file-accessible-directory-p directory)
-        (user-error "Cannot fork this Codex session; directory is unavailable: %s"
+        (user-error "Cannot fork this %s session; directory is unavailable: %s"
+                    agent
                     (abbreviate-file-name directory)))
-      (if (yes-or-no-p (format "Fork Codex session %s? " thread-id))
+      (if (yes-or-no-p (format "Fork %s session %s? " agent thread-id))
           (let ((forked-id (codex-ide--fork-thread-id session thread-id)))
             (codex-ide--show-or-resume-thread forked-id directory)
-            (message "Forked Codex session %s as %s" thread-id forked-id)
+            (message "Forked %s session %s as %s"
+                     agent thread-id forked-id)
             forked-id)
         (message "Fork canceled")
         nil))))
@@ -331,7 +336,10 @@ Each element is (COMMAND . NEED), where NEED is (:feature FEATURE), as in
                                      entry)))
                           (concat "  " description)))))
               (complete-with-action action names string predicate))))
-         (name (completing-read "Codex command: /" table nil t)))
+         (name (completing-read
+                (format "%s command: /"
+                        (if session (codex-ide--agent-name session) "Codex"))
+                table nil t)))
     (codex-ide-slash-command-lookup name)))
 
 (defun codex-ide-slash-command--parse (prompt)
@@ -377,7 +385,8 @@ unsupported arguments."
       (unless entry
         (user-error "Unrecognized command '%s'" display))
       (unless (codex-ide-slash-command-supported-p entry session)
-        (user-error "This session has no '%s' command" display))
+        (user-error "%s sessions have no '%s' command"
+                    (codex-ide--agent-name session) display))
       (unless (string-empty-p extra)
         (user-error "Slash command '%s' does not accept arguments" display))
       entry)))
