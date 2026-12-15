@@ -7204,7 +7204,7 @@ restoration to the asynchronous turn they started."
 (defun codex-ide--submit-slash-command (session prompt)
   "Submit PROMPT as a slash command for SESSION when applicable.
 Return non-nil when PROMPT was a slash command."
-  (when-let* ((entry (codex-ide-slash-command-resolve-prompt prompt)))
+  (when-let* ((entry (codex-ide-slash-command-resolve-prompt prompt session)))
     (let ((buffer (codex-ide-session-buffer session)))
       (unless (buffer-live-p buffer)
         (user-error "Current Codex session buffer is no longer live"))

@@ -383,6 +383,17 @@ The first live session in a workspace uses no suffix."
       (setq suffix (if suffix (1+ suffix) 1)))
     suffix))
 
+(cl-defgeneric codex-ide-session-supports-p (_session _feature)
+  "Return non-nil when SESSION's backend has FEATURE.
+FEATURE is one of:
+  `compact'    compacting the conversation on request
+  `plugins'    browsing and managing plugins
+  `skills'     browsing and managing skills
+  `subagents'  listing a session's subagents as sessions of their own
+A nil SESSION stands for a new one.  Settings are not features; a backend
+says which it has with `codex-ide-config-session-variable'."
+  t)
+
 (defun codex-ide--live-session-p (session)
   "Return non-nil when SESSION is a live `codex-ide-session' object."
   (and (codex-ide-session-p session)

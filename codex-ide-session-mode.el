@@ -332,7 +332,7 @@ a new project path.  Otherwise insert `@' normally."
     (if (and session
              (codex-ide--point-in-active-prompt-p session)
              (string-empty-p (codex-ide--current-input session)))
-        (when-let* ((entry (codex-ide-slash-command-read)))
+        (when-let* ((entry (codex-ide-slash-command-read session)))
           (codex-ide--replace-current-input
            session
            (concat "/" (codex-ide-slash-command--entry-name entry)))

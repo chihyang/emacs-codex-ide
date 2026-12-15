@@ -337,7 +337,7 @@
       (codex-ide--insert-input-prompt session nil)
       (goto-char (codex-ide-session-input-start-marker session))
       (cl-letf (((symbol-function 'codex-ide-slash-command-read)
-                 (lambda () '("test" ignore "Test command.")))
+                 (lambda (&optional _session) '("test" ignore "Test command.")))
                 ((symbol-function 'codex-ide-submit)
                  (lambda () (interactive) (setq submitted t))))
         (codex-ide-session-mode-read-slash-command-or-insert-slash))

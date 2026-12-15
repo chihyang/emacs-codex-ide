@@ -9,10 +9,15 @@
 ;; This module owns the prompt slash-command registry, completion, and
 ;; dispatch helpers.  It intentionally does not own transcript mutation or
 ;; session mode setup; callers pass prompt/session state in at the boundary.
+;;
+;; The registry is the same for every backend.  What a command needs is in
+;; `codex-ide-slash-command--requirements', and the commands that need what
+;; the session's backend does not have are not offered there.
 
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 (require 'codex-ide-config)
 (require 'codex-ide-core)
@@ -33,6 +38,7 @@
 (autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
 (autoload 'codex-ide-set-permissions "codex-ide-settings" nil t)
 (autoload 'codex-ide-settings-change "codex-ide-settings")
+(autoload 'codex-ide-settings-supported-p "codex-ide-settings")
 (autoload 'codex-ide-agent-config-menu "codex-ide-transient" nil t)
 (autoload 'codex-ide-submit "codex-ide-transcript" nil t)
 
@@ -272,9 +278,35 @@ symbol, and DESCRIPTION is shown in completion annotations."
   "Return slash command ENTRY's description."
   (nth 2 entry))
 
-(defun codex-ide-slash-command-names ()
-  "Return registered slash command names."
-  (mapcar #'codex-ide-slash-command--entry-name codex-ide-slash-commands))
+(defconst codex-ide-slash-command--requirements
+  '((codex-ide-compact . (:feature compact))
+    (codex-ide-plugins . (:feature plugins))
+    (codex-ide-skills . (:feature skills))
+    (codex-ide-subagents . (:feature subagents))
+    (codex-ide-set-permissions . (:setting permissions))
+    (codex-ide-slash-command-set-model . (:setting model))
+    (codex-ide-slash-command-set-reasoning-effort
+     . (:setting reasoning-effort))
+    (codex-ide-slash-command-toggle-fast . (:setting fast)))
+  "What the commands of slash commands need from a session's backend.
+Each element is (COMMAND . NEED), where NEED is (:feature FEATURE), as in
+`codex-ide-session-supports-p', or (:setting KEY), as in
+`codex-ide-settings-supported-p'.  Other commands need nothing.")
+
+(defun codex-ide-slash-command-supported-p (entry &optional session)
+  "Return non-nil when SESSION's backend has what ENTRY's command needs."
+  (pcase (alist-get (codex-ide-slash-command--entry-command entry)
+                    codex-ide-slash-command--requirements)
+    (`(:feature ,feature) (codex-ide-session-supports-p session feature))
+    (`(:setting ,key) (codex-ide-settings-supported-p key session))
+    (_ t)))
+
+(defun codex-ide-slash-command-names (&optional session)
+  "Return the names of the slash commands that SESSION's backend supports."
+  (mapcar #'codex-ide-slash-command--entry-name
+          (seq-filter (lambda (entry)
+                        (codex-ide-slash-command-supported-p entry session))
+                      codex-ide-slash-commands)))
 
 (defun codex-ide-slash-command-lookup (name)
   "Return the slash command entry for NAME, or nil."
@@ -282,9 +314,9 @@ symbol, and DESCRIPTION is shown in completion annotations."
            :key #'codex-ide-slash-command--entry-name
            :test #'string=))
 
-(defun codex-ide-slash-command-read ()
-  "Read a registered slash command with native minibuffer completion."
-  (let* ((names (codex-ide-slash-command-names))
+(defun codex-ide-slash-command-read (&optional session)
+  "Read a slash command for SESSION with native minibuffer completion."
+  (let* ((names (codex-ide-slash-command-names session))
          (table
           (lambda (string predicate action)
             (if (eq action 'metadata)
@@ -331,10 +363,11 @@ whitespace.  Otherwise return a plist with :name, :display, and :extra."
            (string-empty-p extra)
            (codex-ide-slash-command-lookup name)))))
 
-(defun codex-ide-slash-command-resolve-prompt (prompt)
-  "Return the command entry for slash command PROMPT.
+(defun codex-ide-slash-command-resolve-prompt (prompt &optional session)
+  "Return the command entry for slash command PROMPT in SESSION.
 Return nil when PROMPT is not a slash command.  Signal a user error for
-unrecognized slash commands or unsupported arguments."
+unrecognized slash commands, those SESSION's backend does not support, or
+unsupported arguments."
   (when-let* ((parsed (codex-ide-slash-command--parse prompt)))
     (let* ((name (plist-get parsed :name))
            (display (plist-get parsed :display))
@@ -343,6 +376,8 @@ unrecognized slash commands or unsupported arguments."
                        (codex-ide-slash-command-lookup name))))
       (unless entry
         (user-error "Unrecognized command '%s'" display))
+      (unless (codex-ide-slash-command-supported-p entry session)
+        (user-error "This session has no '%s' command" display))
       (unless (string-empty-p extra)
         (user-error "Slash command '%s' does not accept arguments" display))
       entry)))

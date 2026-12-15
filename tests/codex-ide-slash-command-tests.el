@@ -199,6 +199,30 @@
     (should-error (codex-ide-slash-command-dispatch-prompt "/missing")
                   :type 'user-error)))
 
+(ert-deftest codex-ide-slash-command-offers-only-what-the-session-has ()
+  (let ((session (make-codex-ide-session))
+        (all (codex-ide-slash-command-names))
+        offered)
+    (should (equal (codex-ide-slash-command-names session) all))
+    (cl-letf (((symbol-function 'codex-ide-session-supports-p)
+               (lambda (_session feature) (not (eq feature 'plugins))))
+              ((symbol-function 'codex-ide-settings-supported-p)
+               (lambda (key &optional _session) (not (eq key 'fast))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt table &rest _)
+                 (setq offered (all-completions "" table))
+                 "model")))
+      (codex-ide-slash-command-read session)
+      (should (equal (seq-difference all offered) '("fast" "plugins")))
+      ;; They cannot be typed either, and are not taken for a prompt.
+      (dolist (prompt '("/fast" "/plugins"))
+        (should (string-match-p
+                 (concat "no ." prompt ". command")
+                 (cadr (should-error
+                        (codex-ide-slash-command-resolve-prompt prompt session)
+                        :type 'user-error)))))
+      (should (codex-ide-slash-command-resolve-prompt "/model" session)))))
+
 (ert-deftest codex-ide-slash-command-rejects-extra-arguments ()
   (let ((codex-ide-slash-commands
          '(("test" codex-ide-slash-command-test--command "Test command."))))
