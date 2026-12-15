@@ -740,6 +740,16 @@ current session or buffer.  There,
 (register-definition-prefixes "codex-ide-session-status" '("codex-ide-session-status--"))
 
 
+;;; Generated autoloads from codex-ide-permissions.el
+
+(autoload 'codex-ide-set-permissions "codex-ide-permissions"
+"Choose what the agent of the current session may do without asking.
+LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes.
+
+(fn &optional LEVEL)" t)
+(register-definition-prefixes "codex-ide-permissions" '("codex-ide-permissions-"))
+
+
 ;;; Generated autoloads from codex-ide-plan.el
 
 (register-definition-prefixes "codex-ide-plan" '("codex-ide-plan-"))

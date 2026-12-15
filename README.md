@@ -212,6 +212,7 @@ you can also type a command and submit it:
 | `/compact` | Ask the app server to compact the conversation context, keeping what later turns need |
 | `/cd` | Move the session to another working directory without losing the conversation |
 | `/fork` | Fork the session's complete stored history, after confirming |
+| `/permissions` | Choose what the agent may do without asking (see below) |
 | `/plan` | Toggle Plan mode (see below) |
 | `/status` | Show the session's status, including its collaboration mode |
 | `/skills` | Open the [skills browser](#skills-browser) |
@@ -226,6 +227,27 @@ Details:
   directory, generated name, and displayed project path.  It is also
   `M-x codex-ide-change-working-directory`.
 - `/fork` opens the new thread in the same working directory.
+
+#### Permissions
+
+`/permissions` sets what the agent of the current session may do, and who
+approves the rest.  It is also `M-x codex-ide-set-permissions`, and `A` in
+`codex-ide-menu`.
+
+| Level | What it means |
+| --- | --- |
+| Read-only | Codex reads files, and asks you before anything else |
+| Ask | Codex works in the project, in a sandbox, and asks you to go beyond it |
+| Auto | As Ask, but Codex's reviewer agent answers instead of you |
+| Full access | No sandbox and no questions |
+
+- The header shows the level, such as `Permissions: Ask`.  A turn that is
+  already running keeps the level it started with.
+- A level stands for an approval policy, reviewer, and sandbox mode.  You
+  can still set these one by one in the Agent configuration menu, also for
+  future sessions; a combination that is none of the levels shows as
+  `Custom`.
+- Permissions are independent of Plan mode: you can plan with any level.
 
 #### Plan mode
 

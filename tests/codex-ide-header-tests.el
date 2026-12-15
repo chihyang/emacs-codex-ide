@@ -22,7 +22,7 @@
           (with-current-buffer buffer
             (should
              (equal (substring-no-properties header-line-format)
-                    " Focus: none | Mode: Default"))))
+                    " Focus: none | Mode: Default | Permissions: Ask"))))
       (kill-buffer buffer))))
 
 (ert-deftest codex-ide-header-line-refreshes-when-collaboration-mode-changes ()
@@ -39,7 +39,7 @@
           (with-current-buffer buffer
             (should
              (equal (substring-no-properties header-line-format)
-                    " Focus: none | Mode: Plan"))))
+                    " Focus: none | Mode: Plan | Permissions: Ask"))))
       (kill-buffer buffer))))
 
 (provide 'codex-ide-header-tests)

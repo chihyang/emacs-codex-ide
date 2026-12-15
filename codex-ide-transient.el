@@ -483,6 +483,8 @@
 			    :if codex-ide--in-session-buffer-p)
 			   ("Q" "Queue next turn" codex-ide-queue
 			    :if codex-ide--in-session-buffer-p)
+			   ("A" "Permissions" codex-ide-set-permissions
+			    :if codex-ide--in-session-buffer-p)
 			   ("c" "Continue most recent" codex-ide-continue)
 			   ("s" "Start new" codex-ide)
 			   ("r" "Reset current session" codex-ide-reset-current-session

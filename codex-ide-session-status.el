@@ -10,6 +10,7 @@
 (require 'codex-ide-config)
 (require 'codex-ide-core)
 (require 'codex-ide-header)
+(require 'codex-ide-permissions)
 (require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-websocket)
@@ -68,6 +69,7 @@
       (format "Collaboration mode: %s" (codex-ide-plan-mode session))
       (format "Fast mode: %s"
               (codex-ide-config-effective-value 'fast session))
+      (format "Permissions: %s" (codex-ide-permissions-label session))
       (format "Approval: %s"
               (codex-ide-config-effective-value 'approval-policy session))
       (format "Approvals reviewer: %s"

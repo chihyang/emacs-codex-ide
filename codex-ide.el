@@ -322,6 +322,7 @@ thread-list limit."
 (require 'codex-ide-plan)
 (require 'codex-ide-approvals-data)
 (require 'codex-ide-config)
+(require 'codex-ide-permissions)
 (require 'codex-ide-errors)
 (require 'codex-ide-window)
 (require 'codex-ide-log)

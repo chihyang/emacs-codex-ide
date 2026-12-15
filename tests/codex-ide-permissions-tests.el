@@ -1,0 +1,99 @@
+;;; codex-ide-permissions-tests.el --- Tests for codex-ide-permissions -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; Choosing a session's permission level.
+
+;;; Code:
+
+(require 'ert)
+(require 'codex-ide)
+(require 'codex-ide-test-fixtures)
+
+(defmacro codex-ide-permissions-test--with-session (&rest body)
+  "Run BODY in the buffer of a `session' with the settings of Ask."
+  (declare (indent 0) (debug t))
+  `(codex-ide-test-with-fixture temporary-file-directory
+     (with-temp-buffer
+       (let ((session (make-codex-ide-session :buffer (current-buffer)
+                                              :directory default-directory
+                                              :status "idle"))
+             (codex-ide-approval-policy "on-request")
+             (codex-ide-approvals-reviewer "user")
+             (codex-ide-sandbox-mode "workspace-write")
+             (codex-ide-config-history nil))
+         (setq-local codex-ide--session session)
+         ,@body))))
+
+(defun codex-ide-permissions-test--level (session id)
+  "Return SESSION's permission level ID."
+  (seq-find (lambda (level) (eq (plist-get level :id) id))
+            (codex-ide-permissions-levels session)))
+
+(ert-deftest codex-ide-permissions-levels-are-recognized-when-applied ()
+  (codex-ide-permissions-test--with-session
+    (should (equal (codex-ide-permissions-label session) "Ask"))
+    ;; In both directions, so that no level leaves settings of another.
+    (dolist (level (append (codex-ide-permissions-levels session)
+                           (reverse (codex-ide-permissions-levels session))))
+      (codex-ide-permissions-apply session level)
+      (should (eq (codex-ide-permissions-current session) level)))
+    ;; Other sessions keep theirs.
+    (should (equal codex-ide-sandbox-mode "workspace-write"))))
+
+(ert-deftest codex-ide-permissions-are-sent-with-the-next-turn ()
+  (codex-ide-permissions-test--with-session
+    (codex-ide-permissions-apply
+     session (codex-ide-permissions-test--level session 'auto))
+    (should (equal (codex-ide-config-effective-value 'approvals-reviewer
+                                                     session)
+                   "auto_review"))
+    (codex-ide-permissions-apply
+     session (codex-ide-permissions-test--level session 'full-access))
+    (should (equal (alist-get 'type
+                              (codex-ide--turn-start-sandbox-policy session))
+                   "dangerFullAccess"))))
+
+(ert-deftest codex-ide-permissions-other-combinations-are-custom ()
+  (codex-ide-permissions-test--with-session
+    (codex-ide-config-apply 'approval-policy "untrusted" 'this-session session)
+    (should-not (codex-ide-permissions-current session))
+    (should (equal (codex-ide-permissions-label session) "Custom"))))
+
+(ert-deftest codex-ide-permissions-change-is-one-history-entry ()
+  (codex-ide-permissions-test--with-session
+    (codex-ide-permissions-apply
+     session (codex-ide-permissions-test--level session 'full-access))
+    (should (= (length codex-ide-config-history) 1))
+    (codex-ide-config-restore-last)
+    (should (equal (codex-ide-permissions-label session) "Ask"))))
+
+(ert-deftest codex-ide-set-permissions-reads-a-described-level ()
+  (codex-ide-permissions-test--with-session
+    (let (default said)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt table &rest args)
+                   (setq default (nth 4 args))
+                   (should (equal (all-completions "" table)
+                                  '("Read-only" "Ask" "Auto" "Full access")))
+                   (let ((annotate (alist-get 'annotation-function
+                                              (cdr (funcall table "" nil
+                                                            'metadata)))))
+                     (should (string-match-p "reviewer"
+                                             (funcall annotate "Auto"))))
+                   "Auto"))
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (setq said (apply #'format format args)))))
+        (call-interactively #'codex-ide-set-permissions)
+        (should (equal default "Ask"))
+        (should (string-prefix-p "Permissions for this session: Auto" said))
+        (should (string-match-p "Permissions: Auto"
+                                (substring-no-properties header-line-format)))
+        (setf (codex-ide-session-current-turn-id session) "turn-1")
+        (call-interactively #'codex-ide-set-permissions)
+        (should (string-match-p "from the next turn" said))))))
+
+(provide 'codex-ide-permissions-tests)
+
+;;; codex-ide-permissions-tests.el ends here

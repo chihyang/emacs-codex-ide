@@ -14,6 +14,7 @@
 
 (require 'subr-x)
 (require 'codex-ide-core)
+(require 'codex-ide-permissions)
 (require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-renderer)
@@ -237,6 +238,8 @@ When RAW-HEADER is non-nil, escape percent signs for `header-line-format'."
                         (list
                          focus
                          collaboration-mode-summary
+                         (format "Permissions: %s"
+                                 (codex-ide-permissions-label session))
                          model-summary
                          rate-limit-summary
                          token-context-summary))

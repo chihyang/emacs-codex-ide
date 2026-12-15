@@ -31,6 +31,7 @@
 (autoload 'codex-ide-skills "codex-ide-skills" nil t)
 (autoload 'codex-ide-plugins "codex-ide-plugins" nil t)
 (autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
+(autoload 'codex-ide-set-permissions "codex-ide-permissions" nil t)
 (autoload 'codex-ide-submit "codex-ide-transcript" nil t)
 
 (defgroup codex-ide-slash-command nil
@@ -67,6 +68,11 @@
     "Toggle Plan mode for this session.")
   "Default slash command entry for Plan mode.")
 
+(defconst codex-ide-slash-command--permissions-entry
+  '("permissions" codex-ide-set-permissions
+    "Choose what this session's agent may do without asking.")
+  "Default slash command entry for the permission level.")
+
 (defconst codex-ide-slash-command--subagents-entry
   '("subagents" codex-ide-subagents
     "Switch among this session's subagents.")
@@ -99,6 +105,7 @@
     ,codex-ide-slash-command--loop-entry
     ("model" codex-ide-slash-command-set-model
      "Set the model and reasoning effort for this session.")
+    ,codex-ide-slash-command--permissions-entry
     ,codex-ide-slash-command--plan-entry
     ,codex-ide-slash-command--plugins-entry
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
@@ -146,6 +153,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--plan-entry))))
+    (unless (assoc "permissions" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--permissions-entry))))
     (unless (assoc "status" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
