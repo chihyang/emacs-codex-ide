@@ -223,6 +223,30 @@
       (should (equal (alist-get 'text (car (last content)))
                      "/context all of it")))))
 
+(ert-deftest codex-ide-claude-reloads-plugins-again-after-the-turn ()
+  (codex-ide-claude-test-with-session session
+    (cl-flet ((requests ()
+                (seq-filter (lambda (message)
+                              (equal (alist-get 'subtype
+                                                (alist-get 'request message))
+                                     "reload_plugins"))
+                            (codex-ide-claude-test--sent session))))
+      (let ((codex-ide-claude-test--silent '("reload_plugins")))
+        (codex-ide-claude--reload-plugins-everywhere)
+        (should (= (length (requests)) 1))
+        (codex-ide-claude-test--receive
+         session `((type . "control_response")
+                   (response . ((subtype . "error")
+                                (request_id
+                                 . ,(alist-get 'request_id (car (requests))))
+                                (error . "busy")))))
+        (codex-ide-claude-test--receive
+         session '((type . "result") (subtype . "success")))
+        (should (= (length (requests)) 2))
+        (codex-ide-claude-test--receive
+         session '((type . "result") (subtype . "success")))
+        (should (= (length (requests)) 2))))))
+
 (ert-deftest codex-ide-claude-command-has-the-options ()
   (let ((codex-ide-claude-model "opus")
         (codex-ide-claude-effort "high")
@@ -405,7 +429,7 @@
 (ert-deftest codex-ide-claude-sessions-never-run-codex-requests ()
   (codex-ide-claude-test-with-session session
     (let ((count (length (codex-ide-claude-test--sent session))))
-      (should-error (codex-ide--list-plugins session) :type 'user-error)
+      (should-error (codex-ide--read-plugin session nil nil) :type 'user-error)
       (should-error (codex-ide--request-async session "x" nil #'ignore)
                     :type 'user-error)
       (should (= count (length (codex-ide-claude-test--sent session)))))
@@ -622,11 +646,11 @@
   (codex-ide-claude-test-with-session session
     (should (equal (seq-difference (codex-ide-slash-command-names)
                                    (codex-ide-slash-command-names session))
-                   '("fast" "plugins" "subagents")))
+                   '("fast" "subagents")))
     (should (string-match-p
-             "Claude sessions have no .*/plugins"
+             "Claude sessions have no .*/subagents"
              (cadr (should-error
-                    (codex-ide-slash-command-resolve-prompt "/plugins" session)
+                    (codex-ide-slash-command-resolve-prompt "/subagents" session)
                     :type 'user-error))))
     (cl-letf (((symbol-function 'completing-read)
                (lambda (prompt &rest _)

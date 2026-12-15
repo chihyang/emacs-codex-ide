@@ -104,8 +104,8 @@
   "Default slash command entry for the skills browser.")
 
 (defconst codex-ide-slash-command--plugins-entry
-  '("plugins" codex-ide-plugins
-    "Browse and manage Codex plugins.")
+  '("plugins" codex-ide-slash-command-plugins
+    "Browse and manage the plugins of this session's agent.")
   "Default slash command entry for the plugins browser.")
 
 (defcustom codex-ide-slash-commands
@@ -278,6 +278,11 @@ symbol, and DESCRIPTION is shown in completion annotations."
   (interactive)
   (codex-ide-skills (codex-ide--session-for-current-buffer)))
 
+(defun codex-ide-slash-command-plugins ()
+  "Browse the plugins of the current session's agent."
+  (interactive)
+  (codex-ide-plugins (codex-ide--session-for-current-buffer)))
+
 (defun codex-ide-slash-command--entry-name (entry)
   "Return slash command ENTRY's name."
   (nth 0 entry))
@@ -298,6 +303,7 @@ symbol, and DESCRIPTION is shown in completion annotations."
   '((codex-ide-compact . (:feature compact))
     (codex-ide-plugins . (:feature plugins))
     (codex-ide-skills . (:feature manage-skills))
+    (codex-ide-slash-command-plugins . (:feature plugins))
     (codex-ide-slash-command-skills . (:feature manage-skills))
     (codex-ide-subagents . (:feature subagents))
     (codex-ide-set-permissions . (:setting permissions))

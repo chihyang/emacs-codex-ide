@@ -343,14 +343,14 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (with-current-buffer detail-buffer
         (should (string-match-p "Alpha" (buffer-string)))
         (should (string-match-p "alpha description" (buffer-string)))
-        (should (string-match-p "Loading skills" (buffer-string))))
+        (should (string-match-p "Loading what" (buffer-string))))
       (funcall callback
                (list :summary plugin :description "Full detail")
                nil)
       (with-current-buffer detail-buffer
         (should (string-match-p "Alpha" (buffer-string)))
         (should (string-match-p "Full detail" (buffer-string)))
-        (should-not (string-match-p "Loading skills" (buffer-string))))
+        (should-not (string-match-p "Loading what" (buffer-string))))
       (kill-buffer detail-buffer))))
 
 (ert-deftest codex-ide-plugins-detail-shows-readable-source-and-marketplace ()
@@ -502,7 +502,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
 (ert-deftest codex-ide-plugins-reuses-loaded-buffer-without-refetching ()
   (let* ((directory (codex-ide--normalize-directory "/tmp/project"))
          (session (make-codex-ide-session :directory directory))
-         (buffer (get-buffer-create codex-ide-plugins--buffer-name))
+         (buffer (get-buffer-create "*Codex Plugins*"))
          started)
     (unwind-protect
         (progn
@@ -715,7 +715,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                     (codex-ide-plugins-test--plugin "bravo" "bravo@test" nil nil)
                     (codex-ide-plugins-test--plugin "alpha" "alpha@test" t nil))
                    nil)
-          (with-current-buffer codex-ide-plugins--buffer-name
+          (with-current-buffer "*Codex Plugins*"
             (should (equal tabulated-list-sort-key '("Installed" . t)))
             (let (ids)
               (goto-char (point-min))
@@ -731,8 +731,8 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
             (should (equal (mapcar #'car codex-ide-plugins--entries-cache)
                            '("alpha@test" "bravo@test"
                              "charlie@test" "delta@test")))))
-      (when (get-buffer codex-ide-plugins--buffer-name)
-        (kill-buffer codex-ide-plugins--buffer-name)))))
+      (when (get-buffer "*Codex Plugins*")
+        (kill-buffer "*Codex Plugins*")))))
 
 ;;; Plugin commands outside the plugin list
 
@@ -790,7 +790,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
       (setq codex-ide-plugins--loaded-p t)
       (let ((buffer (current-buffer)))
         (cl-letf (((symbol-function 'codex-ide-plugins--browser-buffer)
-                   (lambda () buffer))
+                   (lambda (&optional _backend) buffer))
                   ((symbol-function 'codex-ide--list-plugins)
                    (lambda (&rest _) (setq requested 'list) nil))
                   ((symbol-function 'codex-ide--installed-plugins)
@@ -829,7 +829,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                     'codex-ide-plugins--refresh-completion-caches)
                    #'ignore)
                   ((symbol-function 'codex-ide-plugins--browser-buffer)
-                   (lambda () buffer))
+                   (lambda (&optional _backend) buffer))
                   ((symbol-function 'message)
                    (lambda (format &rest args)
                      (push (apply #'format-message format args) messages))))
@@ -857,7 +857,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
               ((symbol-function 'codex-ide-plugins-detail--apply-actions)
                (lambda (&rest _) (setq refreshed t)))
               ((symbol-function 'codex-ide-plugins--show-failures)
-               (lambda (failures hint) (setq shown (list failures hint)))))
+               (lambda (failures _backend &optional hint) (setq shown (list failures hint)))))
       (codex-ide-plugin-install plugin))
     (should-not refreshed)
     (should (equal shown '((("A" . ((message . "denied")))) nil)))))

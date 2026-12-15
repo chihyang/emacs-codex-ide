@@ -5,8 +5,8 @@
 ;;; Commentary:
 
 ;; The commands for Claude Code: starting a session, which is then used like a
-;; Codex one, with the same commands and keys, and managing Claude's skills, in
-;; the same browser as Codex's.
+;; Codex one, with the same commands and keys, and managing Claude's skills and
+;; plugins, in the same browsers as Codex's.
 
 ;;; Code:
 
@@ -16,6 +16,7 @@
 (require 'codex-ide-delete-session-thread)
 (require 'codex-ide-session)
 
+(autoload 'codex-ide-plugins--open "codex-ide-plugins")
 (autoload 'codex-ide-skills--open "codex-ide-skills")
 
 (cl-defmethod codex-ide--prepare-backend ((_backend (eql claude)))
@@ -68,6 +69,14 @@ They are switched on and off for all projects."
   (interactive)
   (codex-ide--prepare-backend 'claude)
   (codex-ide-skills--open 'claude))
+
+;;;###autoload
+(defun codex-ide-claude-plugins ()
+  "Browse Claude Code's plugins for the current project.
+They are installed for all projects."
+  (interactive)
+  (codex-ide--prepare-backend 'claude)
+  (codex-ide-plugins--open 'claude))
 
 (provide 'codex-ide-claude)
 

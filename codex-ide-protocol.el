@@ -535,7 +535,7 @@ error, as request callbacks do."
   (lambda (result error)
     (funcall callback (and (not error) (funcall converter result)) error)))
 
-(defun codex-ide--list-plugins (&optional session force-refetch)
+(cl-defgeneric codex-ide--list-plugins (session &optional force-refetch)
   "List available plugins using SESSION.
 When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.  The
 listing is as `codex-ide-protocol-payloads-plugins' returns it."
@@ -545,7 +545,7 @@ listing is as `codex-ide-protocol-payloads-plugins' returns it."
     session "plugin/list"
     (codex-ide--plugin-list-params session force-refetch))))
 
-(defun codex-ide--list-plugins-async (session force-refetch callback)
+(cl-defgeneric codex-ide--list-plugins-async (session force-refetch callback)
   "List available plugins for SESSION asynchronously.
 When FORCE-REFETCH is non-nil, refresh remote marketplace catalogs.
 CALLBACK is called with the listing, as `codex-ide--list-plugins' returns
@@ -565,7 +565,7 @@ it, and an error."
         `((cwds . [,directory]))
       (make-hash-table))))
 
-(defun codex-ide--installed-plugins (&optional session)
+(cl-defgeneric codex-ide--installed-plugins (session)
   "List installed plugins for SESSION and wait for the response.
 The listing is as `codex-ide-protocol-payloads-plugins' returns it."
   (setq session (codex-ide--require-session session))
@@ -574,7 +574,7 @@ The listing is as `codex-ide-protocol-payloads-plugins' returns it."
     session "plugin/installed"
     (codex-ide--installed-plugins-params session))))
 
-(defun codex-ide--installed-plugins-async (session callback)
+(cl-defgeneric codex-ide--installed-plugins-async (session callback)
   "List installed plugins for SESSION asynchronously via CALLBACK.
 CALLBACK is called with the listing, as `codex-ide--installed-plugins'
 returns it, and an error.  The response is small, so this is a cheap way to
@@ -605,7 +605,7 @@ The detail is as `codex-ide-protocol-payloads-plugin-detail' returns it."
     session "plugin/read"
     (codex-ide--plugin-location-params plugin marketplace))))
 
-(defun codex-ide--read-plugin-async (session plugin marketplace callback)
+(cl-defgeneric codex-ide--read-plugin-async (session plugin marketplace callback)
   "Read details for PLUGIN in MARKETPLACE asynchronously via CALLBACK.
 CALLBACK receives the detail, as `codex-ide--read-plugin' returns it, and
 an error."
@@ -621,7 +621,7 @@ an error."
    session "plugin/install"
    (codex-ide--plugin-location-params plugin marketplace)))
 
-(defun codex-ide--install-plugin-async (session plugin marketplace callback)
+(cl-defgeneric codex-ide--install-plugin-async (session plugin marketplace callback)
   "Install PLUGIN from MARKETPLACE asynchronously via CALLBACK."
   (codex-ide--request-async
    session "plugin/install"
@@ -634,7 +634,7 @@ an error."
   (codex-ide--request-sync
    session "plugin/uninstall" `((pluginId . ,plugin-id))))
 
-(defun codex-ide--uninstall-plugin-async (session plugin-id callback)
+(cl-defgeneric codex-ide--uninstall-plugin-async (session plugin-id callback)
   "Uninstall PLUGIN-ID asynchronously via CALLBACK."
   (codex-ide--require-id plugin-id "plugin id")
   (codex-ide--request-async
@@ -658,7 +658,7 @@ an error."
              (alist-get 'overriddenMetadata response)))
     response))
 
-(defun codex-ide--set-plugin-enabled-async
+(cl-defgeneric codex-ide--set-plugin-enabled-async
     (session plugin-id enabled callback)
   "Set PLUGIN-ID to ENABLED asynchronously via CALLBACK."
   (codex-ide--request-async

@@ -1,4 +1,4 @@
-;;; codex-ide-plugins.el --- Browse and manage Codex plugins -*- lexical-binding: t; -*-
+;;; codex-ide-plugins.el --- Browse and manage plugins -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026
 
@@ -6,7 +6,8 @@
 
 ;;; Commentary:
 
-;; A package-menu-style browser for plugins advertised by Codex app-server.
+;; A package-menu-style browser for the plugins of one agent at a time, the
+;; same for every backend.  Codex's are opened with `codex-ide-plugins'.
 
 ;;; Code:
 
@@ -19,9 +20,24 @@
 (require 'codex-ide-help)
 (require 'codex-ide-utils)
 
-(defconst codex-ide-plugins--buffer-name "*Codex Plugins*")
-(defconst codex-ide-plugins--detail-buffer-name "*Codex Plugin Detail*")
-(defconst codex-ide-plugins--operation-buffer-name "*Codex Plugin Operations*")
+(defvar-local codex-ide-plugins--backend nil
+  "Backend whose plugins a plugin list or detail buffer shows.")
+
+(defun codex-ide-plugins--current-backend ()
+  "Return the backend whose plugins commands in the current buffer concern."
+  (or codex-ide-plugins--backend 'codex))
+
+(defun codex-ide-plugins--agent ()
+  "Return the name of the agent that commands in the current buffer concern."
+  (codex-ide--backend-name (codex-ide-plugins--current-backend)))
+
+(defun codex-ide-plugins--buffer-name (kind &optional backend)
+  "Return the name of the buffer of KIND, such as \"Plugins\", for BACKEND.
+BACKEND defaults to `codex-ide-plugins--current-backend'."
+  (format "*%s %s*"
+          (codex-ide--backend-name
+           (or backend (codex-ide-plugins--current-backend)))
+          kind))
 
 (defvar-local codex-ide-plugins--directory nil)
 (defvar-local codex-ide-plugins--session nil)
@@ -115,8 +131,8 @@
 (define-key codex-ide-plugins-mode-map (kbd "/") codex-ide-plugins-filter-map)
 
 (define-derived-mode codex-ide-plugins-mode codex-ide-session-list-mode
-  "Codex-Plugins"
-  "Mode for browsing and managing Codex plugins.
+  "Plugins"
+  "Mode for browsing and managing an agent's plugins.
 \\<codex-ide-plugins-mode-map>\\[codex-ide-plugins-filter-by-name] and the other `/' keys filter the list;
 \\[codex-ide-session-list-clear-filters] shows every plugin again."
   (setq-local truncate-string-ellipsis "...")
@@ -128,8 +144,8 @@
                 (:eval (codex-ide-plugins--mode-line-status)))))
 
 (define-derived-mode codex-ide-plugins-detail-mode special-mode
-  "Codex-Plugin-Detail"
-  "Mode for inspecting a Codex plugin or marketplace error."
+  "Plugin-Detail"
+  "Mode for inspecting a plugin or marketplace error."
   (setq-local revert-buffer-function #'codex-ide-plugins-detail--revert)
   (codex-ide-disable-line-numbers))
 
@@ -165,7 +181,7 @@ these rules."
   (let ((installed (codex-ide-plugins--installed-p plugin)))
     (pcase kind
       ('install (and (not installed) (codex-ide-plugins--available-p plugin)))
-      ('remove installed)
+      ('remove (and installed (not (plist-get plugin :built-in))))
       ('enable (and installed (not (codex-ide-plugins--enabled-p plugin))))
       ('disable (and installed (codex-ide-plugins--enabled-p plugin)))
       ('describe t))))
@@ -265,19 +281,20 @@ these rules."
    (or (and session (codex-ide-session-directory session))
        (codex-ide--get-working-directory))))
 
-(defun codex-ide-plugins--live-session (session directory)
-  "Return SESSION when its process is live, else a query session for DIRECTORY."
+(defun codex-ide-plugins--live-session (session directory backend)
+  "Return SESSION when it is live, else one to ask BACKEND about DIRECTORY."
   (if (and (codex-ide-session-p session)
-           (process-live-p (codex-ide-session-process session)))
+           (codex-ide-session-process session)
+           (codex-ide--live-session-p session))
       session
-    (codex-ide--prepare-session-operations)
-    (codex-ide--ensure-query-session-for-thread-selection directory)))
+    (codex-ide--backend-query-session backend directory)))
 
 (defun codex-ide-plugins--request-session ()
-  "Return a live app-server session for the current plugins buffer."
+  "Return a session to ask about the current buffer's plugins."
   (setq codex-ide-plugins--session
         (codex-ide-plugins--live-session codex-ide-plugins--session
-                                         codex-ide-plugins--directory)))
+                                         codex-ide-plugins--directory
+                                         (codex-ide-plugins--current-backend))))
 
 (defun codex-ide-plugins--status-entry (state description &optional face)
   "Return a placeholder row showing STATE and DESCRIPTION with FACE."
@@ -446,7 +463,8 @@ RESULT and ERROR come from `plugin/list'."
             (progn
               (setq codex-ide-plugins--load-error
                     (codex-ide-plugins--error-message error))
-              (message "Codex plugin catalog failed: %s"
+              (message "%s plugin catalog failed: %s"
+                       (codex-ide-plugins--agent)
                        codex-ide-plugins--load-error))
           (progn
             (codex-ide-plugins--reset-items)
@@ -456,7 +474,7 @@ RESULT and ERROR come from `plugin/list'."
             (codex-ide-plugins--sort-cache-by-name)
             (setq codex-ide-plugins--loaded-p t)
             (let ((count (codex-ide-plugins--plugin-count)))
-              (message "Loaded %d Codex %s" count
+              (message "Loaded %d %s %s" count (codex-ide-plugins--agent)
                        (if (= count 1) "plugin" "plugins")))))
         (codex-ide-plugins--refresh-list)))))
 
@@ -494,7 +512,7 @@ replaces it."
   "Return the item record at point, or signal a user error."
   (or (and codex-ide-plugins--items-by-id
            (gethash (tabulated-list-get-id) codex-ide-plugins--items-by-id))
-      (user-error "No Codex plugin or marketplace error at point")))
+      (user-error "No plugin or marketplace error at point")))
 
 (defun codex-ide-plugins--plugin-at-point ()
   "Return the plugin at point, or signal a user error."
@@ -550,9 +568,10 @@ PLUGIN, such as Install or Uninstall for the installed status."
 The detail view is refreshed once the operation succeeds."
   (let ((kind (button-get button 'codex-ide-plugin-operation))
         (plugin (button-get button 'codex-ide-plugin)))
-    (when (y-or-n-p (format "%s Codex plugin %s? "
+    (when (y-or-n-p (format "%s %s plugin %s? "
                             (capitalize
                              (codex-ide-plugins--operation-label kind 0))
+                            (codex-ide-plugins--agent)
                             (codex-ide-plugins--display-name plugin)))
       (codex-ide-plugins--run-command
        kind plugin codex-ide-plugins-detail--session))))
@@ -588,6 +607,8 @@ the plugin's skills, apps, MCP servers, and hooks.  DETAIL is as
     (codex-ide-plugins--insert-field
      "Installed version" (plist-get summary :local-version))
     (codex-ide-plugins--insert-field
+     "Installed for" (plist-get item :scope))
+    (codex-ide-plugins--insert-field
      "Source" (plist-get summary :source-label))
     (codex-ide-plugins--insert-field "Category" (plist-get summary :category))
     (codex-ide-plugins--insert-field
@@ -596,6 +617,7 @@ the plugin's skills, apps, MCP servers, and hooks.  DETAIL is as
     (when detail
       (codex-ide-plugins--insert-names "Skills" (plist-get detail :skills))
       (codex-ide-plugins--insert-names "Apps" (plist-get detail :apps))
+      (codex-ide-plugins--insert-names "Agents" (plist-get detail :agents))
       (codex-ide-plugins--insert-names
        "MCP servers" (plist-get detail :mcp-servers))
       (codex-ide-plugins--insert-names "Hooks" (plist-get detail :hooks)))))
@@ -610,7 +632,7 @@ the plugin's skills, apps, MCP servers, and hooks.  DETAIL is as
      codex-ide-plugins-detail--item codex-ide-plugins-detail--response)
     (cond
      (loading
-      (insert "\n" (propertize "Loading skills, apps, MCP servers, and hooks..."
+      (insert "\n" (propertize "Loading what the plugin contains..."
                                 'face 'shadow)
               "\n"))
      (codex-ide-plugins-detail--error
@@ -641,9 +663,10 @@ skills, apps, MCP servers, and hooks from `plugin/read'."
         (codex-ide-plugins-detail--fetch-state))
     (user-error "Nothing to reload")))
 
-(defun codex-ide-plugins-detail--apply-actions (actions)
-  "Show the outcome of the successful ACTIONS in an open detail view."
-  (let ((buffer (get-buffer codex-ide-plugins--detail-buffer-name)))
+(defun codex-ide-plugins-detail--apply-actions (actions backend)
+  "Show the outcome of the successful ACTIONS in BACKEND's open detail view."
+  (let ((buffer (get-buffer (codex-ide-plugins--buffer-name
+                             "Plugin Detail" backend))))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (when-let* ((item codex-ide-plugins-detail--item)
@@ -681,12 +704,17 @@ skills, apps, MCP servers, and hooks from `plugin/read'."
 A plugin's catalog record is shown at once; its skills, apps, MCP servers,
 and hooks follow when `plugin/read' answers.  SESSION defaults to the plugin
 list's session."
-  (let ((buffer (get-buffer-create codex-ide-plugins--detail-buffer-name)))
+  (let* ((backend (if session
+                      (codex-ide-session-backend session)
+                    (codex-ide-plugins--current-backend)))
+         (buffer (get-buffer-create (codex-ide-plugins--buffer-name
+                                     "Plugin Detail" backend))))
     (if (eq kind 'error)
         (with-current-buffer buffer
           (let ((inhibit-read-only t))
             (erase-buffer)
             (codex-ide-plugins-detail-mode)
+            (setq codex-ide-plugins--backend backend)
             (insert (propertize "Plugin marketplace error"
                                 'face '(:height 1.25 :weight bold)) "\n\n")
             (codex-ide-plugins--insert-field
@@ -698,7 +726,8 @@ list's session."
             (token (list 'plugin-read (float-time))))
         (with-current-buffer buffer
           (codex-ide-plugins-detail-mode)
-          (setq codex-ide-plugins-detail--request-token token
+          (setq codex-ide-plugins--backend backend
+                codex-ide-plugins-detail--request-token token
                 codex-ide-plugins-detail--item item
                 codex-ide-plugins-detail--session session)
           (codex-ide-plugins-detail--redisplay)
@@ -830,7 +859,7 @@ Only advances when the plugin is not installed or not enabled."
             (setq count (1+ count)))
           (tabulated-list-put-tag ">"))
         (forward-line 1)))
-    (message "Marked %d Codex %s matching %s"
+    (message "Marked %d %s matching %s"
              count (if (= count 1) "plugin" "plugins") label)))
 
 (defun codex-ide-plugins--read-and-mark-column (column label)
@@ -936,13 +965,15 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
                (process-live-p (codex-ide-session-process session)))
       (codex-ide-mention-refresh-skill-cache-after-change session))))
 
-(defun codex-ide-plugins--show-failures (failures &optional hint)
-  "Show plugin operation FAILURES in a diagnostic buffer, ending with HINT."
-  (let ((buffer (get-buffer-create codex-ide-plugins--operation-buffer-name)))
+(defun codex-ide-plugins--show-failures (failures backend &optional hint)
+  "Show FAILURES of operations on BACKEND's plugins, ending with HINT."
+  (let ((buffer (get-buffer-create (codex-ide-plugins--buffer-name
+                                    "Plugin Operations" backend))))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert "Codex plugin operations failed\n\n")
+        (insert (codex-ide--backend-name backend)
+                " plugin operations failed\n\n")
         (dolist (failure failures)
           (insert "Plugin: " (car failure) "\n"
                   "Error: " (codex-ide-plugins--error-message
@@ -1015,26 +1046,28 @@ succeeded and the (NAME . ERROR) failures, both in action order."
                   (run (cdr remaining))))))))
       (run actions))))
 
-(defun codex-ide-plugins--after-actions (succeeded failures buffer hint)
-  "Show the outcome of plugin operations and report FAILURES.
+(defun codex-ide-plugins--after-actions
+    (succeeded failures backend buffer hint)
+  "Show the outcome of operations on BACKEND's plugins and report FAILURES.
 SUCCEEDED lists the actions that succeeded.  The rows of their plugins are
 updated in the plugin list BUFFER when it is non-nil, and an open detail
 view of one of them is updated as well.  HINT ends the failure report."
   (when succeeded
     (codex-ide-plugins--refresh-completion-caches)
-    (codex-ide-plugins-detail--apply-actions succeeded)
+    (codex-ide-plugins-detail--apply-actions succeeded backend)
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (codex-ide-plugins--apply-actions succeeded))))
   (when failures
-    (codex-ide-plugins--show-failures failures hint)))
+    (codex-ide-plugins--show-failures failures backend hint)))
 
 (defun codex-ide-plugins--execute-actions (actions)
   "Confirm and execute plugin ACTIONS asynchronously in order."
   (when (codex-ide-plugins--confirm-actions actions)
     (when codex-ide-plugins--operation-p
-      (user-error "Codex plugin operations are already running"))
+      (user-error "Plugin operations are already running"))
     (let ((session (codex-ide-plugins--request-session))
+          (backend (codex-ide-plugins--current-backend))
           (buffer (current-buffer)))
       (setq codex-ide-plugins--operation-p t)
       (codex-ide-plugins--run-actions
@@ -1047,7 +1080,7 @@ view of one of them is updated as well.  HINT ends the failure report."
                (codex-ide-plugins--clear-marks
                 (mapcar #'cadr succeeded)))))
          (codex-ide-plugins--after-actions
-          succeeded failures buffer
+          succeeded failures backend buffer
           "Failed rows remain marked. Refresh with g and retry."))))))
 
 (defun codex-ide-plugins-execute-marks ()
@@ -1055,7 +1088,7 @@ view of one of them is updated as well.  HINT ends the failure report."
   (interactive)
   (let* ((marks (codex-ide-plugins--marks))
          (actions (codex-ide-plugins--actions marks)))
-    (unless marks (user-error "No Codex plugins marked"))
+    (unless marks (user-error "No plugins marked"))
     (unless actions (user-error "No I, R, E, or D marks to execute"))
     (codex-ide-plugins--execute-actions actions)))
 
@@ -1198,11 +1231,11 @@ When NOCONFIRM is non-nil, refresh without asking."
   (interactive "P")
   (cond
    (codex-ide-plugins--loading-p
-    (message "Codex plugin catalogs are already loading"))
+    (message "Plugin catalogs are already loading"))
    ((or noconfirm
         (y-or-n-p (if force-refetch
-                      "Refetch remote Codex plugin catalogs? "
-                    "Refresh Codex plugin list? ")))
+                      "Refetch remote plugin catalogs? "
+                    "Refresh plugin list? ")))
     (codex-ide-plugins--start-load force-refetch))))
 
 (defun codex-ide-plugins--revert-buffer (&optional _ignore-auto noconfirm)
@@ -1213,11 +1246,23 @@ is not treated as a request to bypass remote catalog caches."
 
 ;;;###autoload
 (defun codex-ide-plugins (&optional session)
-  "Browse plugins available to SESSION or the current project."
+  "Browse the plugins of Codex in the current project.
+From Lisp, show those of SESSION's agent in its directory instead."
   (interactive)
-  (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
+  (setq session (or session
+                    (codex-ide--backend-session-for-current-buffer 'codex)))
+  (codex-ide-plugins--open
+   (if session (codex-ide-session-backend session) 'codex)
+   session))
+
+(defun codex-ide-plugins--open (backend &optional session)
+  "Browse the plugins of BACKEND's agent for SESSION or the current project."
+  (unless (codex-ide-session-supports-p session 'plugins)
+    (user-error "%s sessions do not support plugins"
+                (codex-ide--agent-name session)))
   (let* ((directory (codex-ide-plugins--session-directory session))
-         (existing (get-buffer codex-ide-plugins--buffer-name))
+         (name (codex-ide-plugins--buffer-name "Plugins" backend))
+         (existing (get-buffer name))
          (buffer
           (if (and (buffer-live-p existing)
                    (with-current-buffer existing
@@ -1225,7 +1270,7 @@ is not treated as a request to bypass remote catalog caches."
                           (equal codex-ide-plugins--directory directory))))
               existing
             (codex-ide-session-list--setup
-             codex-ide-plugins--buffer-name
+             name
              #'codex-ide-plugins-mode
              [("Name"        26 t)
               ("Version"     14 t)
@@ -1240,6 +1285,7 @@ is not treated as a request to bypass remote catalog caches."
              '("Installed" . t)
              (lambda ()
                (setq-local default-directory directory
+                           codex-ide-plugins--backend backend
                            codex-ide-plugins--directory directory
                            codex-ide-plugins--session session
                            codex-ide-plugins--entries-cache nil
@@ -1256,9 +1302,11 @@ is not treated as a request to bypass remote catalog caches."
 
 ;;; Plugin commands outside the plugin list
 
-(defun codex-ide-plugins--browser-buffer ()
-  "Return the plugin list buffer when it shows a loaded catalog."
-  (let ((buffer (get-buffer codex-ide-plugins--buffer-name)))
+(defun codex-ide-plugins--browser-buffer (&optional backend)
+  "Return BACKEND's plugin list buffer when it shows a loaded catalog.
+BACKEND defaults to `codex-ide-plugins--current-backend'."
+  (let ((buffer (get-buffer (codex-ide-plugins--buffer-name
+                             "Plugins" backend))))
     (and (buffer-live-p buffer)
          (with-current-buffer buffer
            (and (derived-mode-p 'codex-ide-plugins-mode)
@@ -1291,13 +1339,14 @@ has loaded, else read Codex's cached catalog."
       (plist-get (codex-ide--installed-plugins session) :plugins)
     (or (codex-ide-plugins--browser-plugins directory)
         (progn
-          (message "Loading Codex plugin catalog...")
+          (message "Loading %s plugin catalog..." (codex-ide-plugins--agent))
           ;; The catalog is tens of megabytes; see `--start-load'.
           (codex-ide--with-deferred-gc t
             (let ((codex-ide-request-timeout
                    (max codex-ide-request-timeout 120)))
               (prog1 (plist-get (codex-ide--list-plugins session) :plugins)
-                (message "Loading Codex plugin catalog...done"))))))))
+                (message "Loading %s plugin catalog...done"
+                         (codex-ide-plugins--agent)))))))))
 
 (defun codex-ide-plugins--completion-alist (plugins)
   "Return completion candidates for PLUGINS as (STRING . PLUGIN), by name.
@@ -1349,9 +1398,10 @@ DEFAULT, a plugin record, is offered as the default when it is a candidate."
          (verb (codex-ide-plugins--operation-label kind 0))
          (default (car (rassq default candidates))))
     (unless candidates
-      (user-error "No Codex plugins to %s" verb))
+      (user-error "No %s plugins to %s" (codex-ide-plugins--agent) verb))
     (cdr (assoc (completing-read
-                 (format-prompt "%s Codex plugin" default (capitalize verb))
+                 (format-prompt "%s %s plugin" default (capitalize verb)
+                                (codex-ide-plugins--agent))
                  (lambda (string predicate action)
                    (if (eq action 'metadata)
                        `(metadata (category . codex-plugin)
@@ -1365,7 +1415,7 @@ DEFAULT, a plugin record, is offered as the default when it is a candidate."
 Ids and names are looked up in the plugins fetched with SESSION for
 DIRECTORY."
   (cond
-   ((null plugin) (user-error "No Codex plugin given"))
+   ((null plugin) (user-error "No plugin given"))
    ((stringp plugin)
     (codex-ide-plugins--find-plugin
      kind plugin
@@ -1383,19 +1433,25 @@ DIRECTORY."
                           plugins)))
     (cond
      ((null plugin)
-      (user-error "No Codex plugin %s to %s" id-or-name
+      (user-error "No %s plugin %s to %s" (codex-ide-plugins--agent) id-or-name
                   (codex-ide-plugins--operation-label kind 0)))
      ((not (codex-ide-plugins--action-applies-p kind plugin))
-      (user-error "Cannot %s Codex plugin %s in its current state"
+      (user-error "Cannot %s plugin %s in its current state"
                   (codex-ide-plugins--operation-label kind 0) id-or-name))
      (t plugin))))
 
 (defun codex-ide-plugins--command-session (session)
   "Return (LIVE-SESSION . DIRECTORY) for SESSION or the current buffer."
   (let* ((session (or session
-                      (codex-ide--get-default-session-for-current-buffer)))
+                      (codex-ide--backend-session-for-current-buffer
+                       (codex-ide-plugins--current-backend))))
          (directory (codex-ide-plugins--session-directory session)))
-    (cons (codex-ide-plugins--live-session session directory) directory)))
+    (cons (codex-ide-plugins--live-session
+           session directory
+           (if session
+               (codex-ide-session-backend session)
+             (codex-ide-plugins--current-backend)))
+          directory)))
 
 (defun codex-ide-plugins--command-args (kind)
   "Read interactive arguments for the standalone operation KIND command."
@@ -1413,59 +1469,66 @@ open plugin list are updated afterwards, as after executing marks."
                 (codex-ide-plugins--command-session session))
                (plugin (codex-ide-plugins--resolve-plugin
                         kind plugin session directory))
-               (name (codex-ide-plugins--display-name plugin)))
-    (message "%s Codex plugin %s..."
-             (codex-ide-plugins--operation-label kind 1) name)
+               (name (codex-ide-plugins--display-name plugin))
+               (backend (codex-ide-session-backend session))
+               (agent (codex-ide--backend-name backend)))
+    (message "%s %s plugin %s..."
+             (codex-ide-plugins--operation-label kind 1) agent name)
     (codex-ide-plugins--run-actions
      session (list (list kind (plist-get plugin :id) plugin))
      (lambda (succeeded failures)
        (codex-ide-plugins--after-actions
-        succeeded failures (codex-ide-plugins--browser-buffer) nil)
+        succeeded failures backend
+        (codex-ide-plugins--browser-buffer backend) nil)
        (when succeeded
-         (message "%s Codex plugin %s"
-                  (codex-ide-plugins--operation-label kind 2) name))))))
+         (message "%s %s plugin %s"
+                  (codex-ide-plugins--operation-label kind 2) agent name))))))
 
 ;;;###autoload
 (defun codex-ide-plugin-install (plugin &optional session)
-  "Install Codex PLUGIN, read with completion over installable plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project."
+  "Install PLUGIN, read with completion over installable plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given."
   (interactive (codex-ide-plugins--command-args 'install))
   (codex-ide-plugins--run-command 'install plugin session))
 
 ;;;###autoload
 (defun codex-ide-plugin-uninstall (plugin &optional session)
-  "Uninstall Codex PLUGIN, read with completion over installed plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project."
+  "Uninstall PLUGIN, read with completion over installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given."
   (interactive (codex-ide-plugins--command-args 'remove))
   (codex-ide-plugins--run-command 'remove plugin session))
 
 ;;;###autoload
 (defun codex-ide-plugin-enable (plugin &optional session)
-  "Enable Codex PLUGIN, read with completion over disabled installed plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project."
+  "Enable PLUGIN, read with completion over disabled installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given."
   (interactive (codex-ide-plugins--command-args 'enable))
   (codex-ide-plugins--run-command 'enable plugin session))
 
 ;;;###autoload
 (defun codex-ide-plugin-disable (plugin &optional session)
-  "Disable Codex PLUGIN, read with completion over enabled plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project."
+  "Disable PLUGIN, read with completion over enabled plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given."
   (interactive (codex-ide-plugins--command-args 'disable))
   (codex-ide-plugins--run-command 'disable plugin session))
 
 ;;;###autoload
 (defun codex-ide-describe-plugin (plugin &optional session)
-  "Describe Codex PLUGIN, read with completion like `describe-package'.
+  "Describe PLUGIN, read with completion like `describe-package'.
 Candidates are installed plugins and plugins that may be installed; with a
 prefix argument, every catalog plugin is offered, including unavailable ones.
 In the plugin list, the plugin at point is the default.  The description
 appears at once from the catalog, and its skills, apps, MCP servers, and
 hooks follow from `plugin/read'.  From Lisp, PLUGIN may be a plugin id or
-name.  SESSION defaults as for `codex-ide-plugin-install'."
+name.  SESSION is as for `codex-ide-plugin-install'."
   (interactive
    (pcase-let ((`(,session . ,directory)
                 (codex-ide-plugins--command-session nil)))

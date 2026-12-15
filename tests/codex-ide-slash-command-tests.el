@@ -53,7 +53,7 @@
               'codex-ide-slash-command-toggle-plan))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "plugins"))
-              'codex-ide-plugins))
+              'codex-ide-slash-command-plugins))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "sessions"))
               'codex-ide-sessions))

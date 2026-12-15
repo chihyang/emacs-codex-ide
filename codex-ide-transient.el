@@ -43,7 +43,7 @@
 (autoload 'codex-ide-agents "codex-ide-agents"
   "Show Codex sessions across all working directories." t)
 (autoload 'codex-ide-plugins "codex-ide-plugins"
-  "Browse plugins available to SESSION or the current project." t)
+  "Browse the plugins of Codex in the current project." t)
 (autoload 'codex-ide-skills "codex-ide-skills"
   "Manage the skills of Codex in the current project." t)
 (autoload 'codex-ide-sessions "codex-ide-agents"

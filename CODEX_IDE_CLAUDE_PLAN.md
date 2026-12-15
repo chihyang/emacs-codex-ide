@@ -201,37 +201,34 @@ also identifies bundled skills. ERT covers the handshake and command
 updates with a fake process. Real Claude ran a skill with an argument, and
 `/context`, sent after a block of editor context.
 
-**Managing skills** (2026-12-15).  The browser is shared, and shows one agent
-at a time, named in the buffer's title.  For now each agent has a command of
-its own, as sessions do:
+**Managing skills and plugins** (2026-12-15).  The browsers are shared, and
+show one agent at a time, named in the buffer's title.  For now each agent has
+commands of its own, as sessions do:
 
-- [x] `codex-ide-skills` always shows Codex's, also when called in a Claude
-      session.
-- [x] `/skills` shows those of the session's agent.
-- [x] `codex-ide-claude-skills` shows Claude's from anywhere, without a session.
+- [x] `codex-ide-skills` and `codex-ide-plugins` always show Codex's, also when
+      called in a Claude session.
+- [x] `/skills` and `/plugins` show those of the session's agent.
+- [x] `codex-ide-claude-skills` and `codex-ide-claude-plugins` show Claude's
+      from anywhere, without a session.
 - [ ] Merge them once a default backend can be chosen (section 3)
-- [ ] Switching skills for one project only.  Now it is done for the user.
+- [ ] Choosing a scope: installing plugins, or switching skills, for one
+      project only.  Now both are done for the user.
+- [ ] Plugins that run a command to install: Claude wants it shown to and
+      accepted by the user, so codex-ide refuses them for now.
 
 Checked against 2.1.348 by running it:
 
+- `claude plugin list --available --json` lists the installed plugins and all
+  others; the other `claude plugin` commands answer with `--json` too, except
+  `details`.
 - `get_context_usage` reports the skills with their source, path, and plugin,
   before any prompt.  It leaves out those only the user can run; `initialize`
   has them.
 - `skillOverrides` in the settings switches a skill `off`.  Running sessions
   notice.  It has no effect on a plugin's skills.  `update_settings` refuses
   the key, so the settings file is changed.
-
-**Plugins: undecided, nothing is built until it is.**  Both agents can list,
-install, remove, enable, and disable plugins (Claude by `claude plugin`, with
-a list in JSON).  Decided so far: the two agents' plugins are never shown
-together in one list.  To decide:
-
-- Is it one browser that shows the plugins of one agent at a time, named in
-  its title, or something else?
-- Which agent's, when it is opened outside a session?
-- How are Claude's install scopes (user, project, local) shown and chosen?
-- A running Claude uses a change only after `/reload-plugins`.  Does codex-ide
-  send that by itself, or offer it?
+- `reload_plugins` applies plugin changes to a running session.  With
+  `refuse_if_busy` it refuses during a turn.
 
 ### 10. Extras of Claude Code's terminal UI (to investigate)
 

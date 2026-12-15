@@ -1,17 +1,21 @@
-;;; codex-ide-claude-extensions.el --- Claude Code's skills -*- lexical-binding: t; -*-
+;;; codex-ide-claude-extensions.el --- Claude Code's skills and plugins -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026
 
 ;;; Commentary:
 
-;; Lists Claude Code's skills and switches them on and off, as methods of the
-;; operations in codex-ide-protocol.el.  They need no running session:
+;; Lists Claude Code's skills and plugins and changes them, as methods of the
+;; operations in codex-ide-protocol.el.  None of them needs a running session:
 ;;
+;; - Plugins are managed with `claude plugin', which answers in JSON.
 ;; - Skills are reported by a `claude' that is started for it and gets no
 ;;   prompt, so listing costs nothing.  It runs no hooks.
 ;; - Claude has no command to switch a skill on or off.  It reads that from
 ;;   `skillOverrides' in its settings, so codex-ide changes the user's
 ;;   settings file.  Running sessions notice by themselves.
+;;
+;; Running sessions are told to reload their plugins after a change, those
+;; with a running turn when it ends.
 
 ;;; Code:
 
@@ -90,6 +94,153 @@ Return the result, or signal the error."
   (ignore-errors
     (json-parse-string text :object-type 'alist :array-type 'list
                        :null-object nil :false-object :json-false)))
+
+;;;; Plugins
+
+(defun codex-ide-claude-extensions--plugin-command
+    (session arguments callback)
+  "Run `claude plugin' with ARGUMENTS in SESSION's directory.
+CALLBACK is called with the JSON it prints, or its text when it is no JSON,
+and an error."
+  (codex-ide-claude-extensions--run
+   (codex-ide-session-directory session) (cons "plugin" arguments) nil
+   (lambda (status output errors)
+     (let ((value (codex-ide-claude-extensions--parse output)))
+       (if (eql status 0)
+           (funcall callback (or value output) nil)
+         (funcall callback nil
+                  `((message
+                     . ,(or (alist-get 'message value)
+                            (seq-find (lambda (text)
+                                        (not (string-empty-p text)))
+                                      (mapcar #'string-trim
+                                              (list errors output)))
+                            (format "claude exited with status %s"
+                                    status))))))))))
+
+(defun codex-ide-claude-extensions--describe (plugin)
+  "Return the installed PLUGIN with the description from its own files.
+Claude does not list it."
+  (let ((file (and (alist-get 'installPath plugin)
+                   (expand-file-name ".claude-plugin/plugin.json"
+                                     (alist-get 'installPath plugin)))))
+    (if-let* (((and file (file-readable-p file)))
+              (description
+               (alist-get 'description
+                          (codex-ide-claude-extensions--parse
+                           (with-temp-buffer
+                             (insert-file-contents file)
+                             (buffer-string))))))
+        (cons (cons 'description description) plugin)
+      plugin)))
+
+(defun codex-ide-claude-extensions--list (session available callback)
+  "List SESSION's installed plugins, and with AVAILABLE all others.
+CALLBACK is called with the converted listing and an error."
+  (codex-ide-claude-extensions--plugin-command
+   session `("list" "--json" ,@(and available '("--available")))
+   (lambda (result error)
+     (cond
+      (error (funcall callback nil error))
+      ((stringp result)
+       (funcall callback nil
+                '((message . "Claude did not answer with a plugin list"))))
+      (t
+       (funcall callback
+                (codex-ide-claude-payloads-plugins
+                 (mapcar #'codex-ide-claude-extensions--describe
+                         (if available (alist-get 'installed result) result))
+                 (and available (alist-get 'available result)))
+                nil))))))
+
+(cl-defmethod codex-ide--list-plugins-async
+  ((session codex-ide-claude-session) force-refetch callback)
+  "List all plugins of SESSION's marketplaces, then call CALLBACK.
+When FORCE-REFETCH is non-nil, update the marketplaces first."
+  (if (not force-refetch)
+      (codex-ide-claude-extensions--list session t callback)
+    (codex-ide-claude-extensions--plugin-command
+     session '("marketplace" "update")
+     (lambda (_result error)
+       (if error
+           (funcall callback nil error)
+         (codex-ide-claude-extensions--list session t callback))))))
+
+(cl-defmethod codex-ide--list-plugins
+  ((session codex-ide-claude-session) &optional force-refetch)
+  "List all plugins of SESSION's marketplaces, updated with FORCE-REFETCH."
+  (codex-ide-claude-extensions--await
+   (lambda (callback)
+     (codex-ide--list-plugins-async session force-refetch callback))))
+
+(cl-defmethod codex-ide--installed-plugins-async
+  ((session codex-ide-claude-session) callback)
+  "List SESSION's installed plugins, then call CALLBACK."
+  (codex-ide-claude-extensions--list session nil callback))
+
+(cl-defmethod codex-ide--installed-plugins
+  ((session codex-ide-claude-session))
+  "List SESSION's installed plugins."
+  (codex-ide-claude-extensions--await
+   (lambda (callback) (codex-ide--installed-plugins-async session callback))))
+
+(cl-defmethod codex-ide--read-plugin-async
+  ((session codex-ide-claude-session) plugin _marketplace callback)
+  "Read what PLUGIN contains, then call CALLBACK.
+Claude only tells it for installed plugins."
+  (if (not (plist-get plugin :installed))
+      (funcall callback (codex-ide-claude-payloads-plugin-detail plugin nil)
+               nil)
+    (codex-ide-claude-extensions--plugin-command
+     session (list "details" "--" (plist-get plugin :id))
+     (lambda (result error)
+       (funcall callback
+                (and (not error)
+                     (codex-ide-claude-payloads-plugin-detail
+                      plugin (and (stringp result) result)))
+                error)))))
+
+(defun codex-ide-claude-extensions--change-plugin
+    (session arguments id callback)
+  "Run `claude plugin' with ARGUMENTS for the plugin ID, then call CALLBACK.
+When that works, let the running sessions of Claude reload their plugins."
+  (codex-ide-claude-extensions--plugin-command
+   session (append arguments (list "--json" "--" id))
+   (lambda (result error)
+     (unless error
+       (codex-ide-claude--reload-plugins-everywhere))
+     (funcall callback result error))))
+
+(cl-defmethod codex-ide--install-plugin-async
+  ((session codex-ide-claude-session) plugin _marketplace callback)
+  "Install PLUGIN for the user, then call CALLBACK.
+A plugin that is installed by running a command of its marketplace is
+refused, as Claude wants the user to see and accept that command."
+  (codex-ide-claude-extensions--change-plugin
+   session '("install" "--scope" "user") (plist-get plugin :id) callback))
+
+(cl-defmethod codex-ide--uninstall-plugin-async
+  ((session codex-ide-claude-session) plugin-id callback)
+  "Uninstall PLUGIN-ID where it is installed, then call CALLBACK."
+  ;; Claude assumes the user's scope unless told otherwise.
+  (codex-ide--installed-plugins-async
+   session
+   (lambda (listing error)
+     (if error
+         (funcall callback nil error)
+       (let ((plugin (seq-find (lambda (plugin)
+                                 (equal (plist-get plugin :id) plugin-id))
+                               (plist-get listing :plugins))))
+         (codex-ide-claude-extensions--change-plugin
+          session
+          (list "uninstall" "--scope" (or (plist-get plugin :scope) "user"))
+          plugin-id callback))))))
+
+(cl-defmethod codex-ide--set-plugin-enabled-async
+  ((session codex-ide-claude-session) plugin-id enabled callback)
+  "Enable PLUGIN-ID, or disable it unless ENABLED, then call CALLBACK."
+  (codex-ide-claude-extensions--change-plugin
+   session (list (if enabled "enable" "disable")) plugin-id callback))
 
 ;;;; Skills
 

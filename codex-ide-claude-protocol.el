@@ -117,7 +117,7 @@ settings decide."
 (cl-defmethod codex-ide-session-supports-p
   ((_session codex-ide-claude-session) feature)
   "Return non-nil when FEATURE is one that Claude sessions have."
-  (and (memq feature '(compact manage-skills)) t))
+  (and (memq feature '(compact plugins manage-skills)) t))
 
 ;;;; Settings
 
@@ -548,7 +548,11 @@ INPUT is as `codex-ide--user-input-items' describes it."
     (dolist (event events)
       (codex-ide-claude--ui-event session event)
       (funcall codex-ide-protocol-receive-event-function
-               session (car event) (cdr event)))))
+               session (car event) (cdr event)))
+    (when (and (equal (alist-get 'type message) "result")
+               (codex-ide--session-metadata-get session
+                                                :claude-plugins-changed))
+      (codex-ide-claude--reload-plugins session 'last))))
 
 (cl-defmethod codex-ide--process-message-1
   ((session codex-ide-claude-session) line)
@@ -829,6 +833,30 @@ another DIRECTORY nor end at LAST-TURN-ID."
                (codex-ide-claude-payloads-commands
                 (alist-get 'commands payload))))
   (codex-ide-claude--refresh-skills session))
+
+(defun codex-ide-claude--reload-plugins (session &optional last)
+  "Let SESSION's Claude load its plugins again.
+It refuses while a turn runs; then try again when the turn ends, unless this
+is the LAST attempt."
+  (codex-ide--session-metadata-put session :claude-plugins-changed nil)
+  (codex-ide-claude--control-async
+   session "reload_plugins" '((refuse_if_busy . t))
+   (lambda (response error)
+     (if (not error)
+         (when (assq 'commands response)
+           (codex-ide-claude--note-commands session response))
+       (codex-ide--session-metadata-put
+        session :claude-plugins-changed (not last))
+       (codex-ide-log-message session "Plugins were not reloaded: %s"
+                              (codex-ide--request-error-message error))))))
+
+(defun codex-ide-claude--reload-plugins-everywhere ()
+  "Let every running Claude load its plugins again."
+  (dolist (session codex-ide--sessions)
+    (when (and (codex-ide-claude-session-p session)
+               (codex-ide-session-process session)
+               (process-live-p (codex-ide-session-process session)))
+      (codex-ide-claude--reload-plugins session))))
 
 (defun codex-ide-claude--command-skill-p (session command)
   "Return whether COMMAND is a skill in SESSION."

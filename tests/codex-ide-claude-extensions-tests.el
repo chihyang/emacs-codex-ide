@@ -1,4 +1,4 @@
-;;; codex-ide-claude-extensions-tests.el --- Tests for Claude's skills -*- lexical-binding: t; -*-
+;;; codex-ide-claude-extensions-tests.el --- Tests for Claude's skills and plugins -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 
@@ -9,6 +9,7 @@
 (require 'ert)
 (require 'codex-ide)
 (require 'codex-ide-claude)
+(require 'codex-ide-plugins)
 (require 'codex-ide-skills)
 
 (defmacro codex-ide-claude-extensions-test--with (outputs &rest body)
@@ -43,8 +44,23 @@ the newest first, and `home' and `project', two new directories."
            ,@body)
        (delete-directory home t)
        (delete-directory project t)
-       (when (get-buffer "*Claude Skills*")
-         (kill-buffer "*Claude Skills*")))))
+       (dolist (name '("*Claude Skills*" "*Claude Plugins*"
+                       "*Claude Plugin Detail*"))
+         (when (get-buffer name) (kill-buffer name))))))
+
+(defun codex-ide-claude-extensions-test--plugin-list ()
+  "Return what `claude plugin list --json --available' prints."
+  (json-encode
+   '((installed
+      . [((id . "tool@market") (version . "1.0") (scope . "project")
+          (enabled . t))
+         ((id . "verbs@builtin") (version . "unknown") (scope . "user")
+          (enabled . :json-false) (displayName . "Spinner verbs")
+          (summary . "Words"))])
+     (available
+      . [((pluginId . "new@market") (name . "new") (description . "New one")
+          (marketplaceName . "market") (version . "2.0")
+          (source . ((source . "url") (url . "https://example.org/x"))))]))))
 
 (defun codex-ide-claude-extensions-test--skills ()
   "Return what `claude' prints when it is asked for its skills."
@@ -86,6 +102,95 @@ the newest first, and `home' and `project', two new directories."
 (defun codex-ide-claude-extensions-test--read (file)
   "Return the text of FILE."
   (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(ert-deftest codex-ide-claude-extensions-lists-plugins ()
+  (codex-ide-claude-extensions-test--with
+      `(("list" 0 ,(codex-ide-claude-extensions-test--plugin-list) ""))
+    (let ((plugins (plist-get (codex-ide--list-plugins session) :plugins)))
+      (should (equal (mapcar (lambda (plugin) (plist-get plugin :id)) plugins)
+                     '("tool@market" "verbs@builtin" "new@market")))
+      (pcase-let ((`(,tool ,verbs ,new) plugins))
+        (should (equal (plist-get tool :name) "tool"))
+        (should (plist-get tool :enabled))
+        (should (equal (plist-get tool :scope) "project"))
+        (should (plist-get verbs :installed))
+        (should-not (plist-get verbs :enabled))
+        (should-not (plist-get verbs :version))
+        ;; What Claude brings along can be disabled, but not removed.
+        (should (codex-ide-plugins--action-applies-p 'enable verbs))
+        (should-not (codex-ide-plugins--action-applies-p 'remove verbs))
+        (should (codex-ide-plugins--action-applies-p 'remove tool))
+        (should (codex-ide-plugins--action-applies-p 'install new))
+        (should (equal (plist-get new :source-label)
+                       "https://example.org/x"))))))
+
+(ert-deftest codex-ide-claude-plugins-opens-a-list-of-its-own ()
+  (codex-ide-claude-extensions-test--with
+      `(("list" 0 ,(codex-ide-claude-extensions-test--plugin-list) ""))
+    (let ((default-directory project))
+      (codex-ide-claude-plugins)
+      (should (equal (buffer-name) "*Claude Plugins*"))
+      (should (eq codex-ide-plugins--backend 'claude))
+      (should (string-match-p "Spinner verbs" (buffer-string)))
+      ;; Commands used here concern Claude's plugins too.
+      (should (codex-ide-claude-session-p
+               (car (codex-ide-plugins--command-session nil)))))))
+
+(ert-deftest codex-ide-claude-extensions-changes-plugins ()
+  (codex-ide-claude-extensions-test--with
+      `(("list" 0 ,(json-encode '[((id . "tool@market") (scope . "project"))])
+         "")
+        ("install" 0 "{\"outcome\":\"ok\"}" "")
+        ("uninstall" 0 "{\"outcome\":\"ok\"}" "")
+        ("disable" 1 "{\"message\":\"is already disabled\"}" "also this"))
+    (let (reloads result)
+      (cl-letf (((symbol-function 'codex-ide-claude--reload-plugins-everywhere)
+                 (lambda () (push t reloads))))
+        (codex-ide--install-plugin-async session '(:id "new@market") nil
+                                         (lambda (&rest args)
+                                           (setq result args)))
+        (should-not (cadr result))
+        (should (equal (car calls) '("plugin" "install" "--scope" "user"
+                                     "--json" "--" "new@market")))
+        (codex-ide--uninstall-plugin-async session "tool@market" #'ignore)
+        (should (equal (car calls) '("plugin" "uninstall" "--scope" "project"
+                                     "--json" "--" "tool@market")))
+        (should (= (length reloads) 2))
+        (codex-ide--set-plugin-enabled-async
+         session "tool@market" nil (lambda (&rest args) (setq result args)))
+        (should (equal (codex-ide--request-error-message (cadr result))
+                       "is already disabled"))
+        (should (= (length reloads) 2))))))
+
+(ert-deftest codex-ide-claude-extensions-reads-what-a-plugin-contains ()
+  (codex-ide-claude-extensions-test--with
+      '(("details" 0 "codex 1.0.6
+  Description: Use Codex.
+  Source: codex@market
+
+Component inventory
+  Skills (2)  review, status
+  Agents (1)  rescue
+  Hooks (2)  SessionStart, Stop  (harness-only — no model context cost)
+  MCP servers (0)
+" ""))
+    (let (detail)
+      (codex-ide--read-plugin-async
+       session '(:id "codex@market" :installed t) nil
+       (lambda (result _error) (setq detail result)))
+      (should (equal (plist-get detail :skills) '("review" "status")))
+      (should (equal (plist-get detail :agents) '("rescue")))
+      (should (equal (plist-get detail :hooks) '("SessionStart" "Stop")))
+      (should-not (plist-get detail :mcp-servers))
+      (should (equal (plist-get detail :description) "Use Codex."))
+      ;; Claude tells nothing about those that are not installed.
+      (setq calls nil)
+      (codex-ide--read-plugin-async session '(:id "new@market") nil
+                                    (lambda (result _error)
+                                      (setq detail result)))
+      (should-not calls)
+      (should (equal (plist-get (plist-get detail :summary) :id)
+                     "new@market")))))
 
 (ert-deftest codex-ide-claude-skills-shows-sources-and-what-is-off ()
   (codex-ide-claude-extensions-test--with
@@ -162,26 +267,51 @@ the newest first, and `home' and `project', two new directories."
       (should-error (codex-ide--set-skill-enabled session "mine" t)))))
 
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()
-  (codex-ide-claude-extensions-test--with '(("-p" 1 "" "Not logged in\n"))
+  (codex-ide-claude-extensions-test--with '(("-p" 1 "" "Not logged in\n")
+                                            ("list" 1 "" "No network\n"))
     (should (string-match-p "Not logged in"
                             (cadr (should-error
-                                   (codex-ide--list-skills session)))))))
+                                   (codex-ide--list-skills session)))))
+    (should (string-match-p "No network"
+                            (cadr (should-error
+                                   (codex-ide--list-plugins session)))))))
 
-(ert-deftest codex-ide-skills-keeps-to-codex-but-slash-command-follows-session ()
+(ert-deftest codex-ide-browsers-keep-to-codex-but-slash-commands-follow-session ()
   (let (opened)
     (cl-letf (((symbol-function 'codex-ide-skills--open)
-               (lambda (&rest args) (setq opened args))))
+               (lambda (&rest args) (push args opened)))
+              ((symbol-function 'codex-ide-plugins--open)
+               (lambda (&rest args) (push args opened))))
       (with-temp-buffer
         (codex-ide-skills)
-        (should (equal opened '(codex nil)))
-        (dolist (backend '(claude codex))
-          (let ((session (codex-ide--make-backend-session backend)))
-            (setq-local codex-ide--session session)
-            (codex-ide-skills)
-            (should (equal opened
-                           (list 'codex (and (eq backend 'codex) session))))
-            (codex-ide-slash-command-skills)
-            (should (equal opened (list backend session)))))))))
+        (codex-ide-plugins)
+        (should (equal opened '((codex nil) (codex nil))))
+        (setq opened nil)
+        (let ((session (codex-ide--make-backend-session 'claude)))
+          (setq-local codex-ide--session session)
+          (codex-ide-skills)
+          (codex-ide-plugins)
+          (should (equal opened '((codex nil) (codex nil))))
+          (setq opened nil)
+          (codex-ide-slash-command-skills)
+          (codex-ide-slash-command-plugins)
+          (should (equal opened `((claude ,session) (claude ,session)))))
+        (setq opened nil)
+        (let ((session (codex-ide--make-backend-session 'codex)))
+          (setq-local codex-ide--session session)
+          (codex-ide-skills)
+          (codex-ide-plugins)
+          (should (equal opened `((codex ,session) (codex ,session)))))))))
+
+(ert-deftest codex-ide-plugin-commands-keep-to-codex-outside-plugin-buffers ()
+  (cl-letf (((symbol-function 'codex-ide--backend-query-session)
+             (lambda (backend &rest _) backend)))
+    (with-temp-buffer
+      (setq-local codex-ide--session
+                  (codex-ide--make-backend-session 'claude))
+      (should (eq (car (codex-ide-plugins--command-session nil)) 'codex))
+      (setq codex-ide-plugins--backend 'claude)
+      (should (eq (car (codex-ide-plugins--command-session nil)) 'claude)))))
 
 (provide 'codex-ide-claude-extensions-tests)
 

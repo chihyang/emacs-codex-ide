@@ -28,14 +28,16 @@
 ;;   PLUGIN:     (:id :name :display-name :short-description
 ;;               :long-description :description :version :local-version
 ;;               :installed :enabled :available :remote-id :source-label
-;;               :category :developer :website :marketplace), :available
-;;               being nil when an admin or install policy forbids it,
-;;               :marketplace being (:name :path :display-name).
+;;               :category :developer :website :marketplace :scope
+;;               :built-in), :available being nil when an admin or install
+;;               policy forbids it, :marketplace being (:name :path
+;;               :display-name).  The last two are nil for Codex: where the
+;;               plugin is installed, and whether it cannot be removed.
 ;;   ERROR:      (:path :message :text), :text being the message, or the
 ;;               error printed when it has none.
 ;; Plugin detail: (:summary PLUGIN :marketplace-name :description :skills
-;;               :apps :mcp-servers :hooks), the last four being lists of
-;;               display strings.
+;;               :apps :agents :mcp-servers :hooks), the last five being
+;;               lists of display strings; Codex has no :agents.
 ;; Collaboration modes: a list of presets, each (:name :mode :model
 ;;               :reasoning-effort), :mode being `plan', `default', or nil
 ;;               when Codex leaves it out.

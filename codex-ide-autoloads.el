@@ -474,6 +474,9 @@ With prefix argument CHOOSE-DIRECTORY, prompt for the working directory.
 (autoload 'codex-ide-claude-skills "codex-ide-claude"
   "Manage Claude Code's skills for the current project.
 They are switched on and off for all projects." t)
+(autoload 'codex-ide-claude-plugins "codex-ide-claude"
+  "Browse Claude Code's plugins for the current project.
+They are installed for all projects." t)
 (autoload 'codex-ide-continue "codex-ide-session"
   "Resume the most recent Codex session for the current directory." t)
 (autoload 'codex-ide-show-cli-info "codex-ide-session"
@@ -787,41 +790,46 @@ From Lisp, show those of SESSION's agent in its directory instead.
 ;;; Generated autoloads from codex-ide-plugins.el
 
 (autoload 'codex-ide-plugins "codex-ide-plugins"
-  "Browse plugins available to SESSION or the current project.
+  "Browse the plugins of Codex in the current project.
+From Lisp, show those of SESSION's agent in its directory instead.
 
 (fn &optional SESSION)" t)
 (autoload 'codex-ide-plugin-install "codex-ide-plugins"
-  "Install Codex PLUGIN, read with completion over installable plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project.
+  "Install PLUGIN, read with completion over installable plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given.
 
 (fn PLUGIN &optional SESSION)" t)
 (autoload 'codex-ide-plugin-uninstall "codex-ide-plugins"
-  "Uninstall Codex PLUGIN, read with completion over installed plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project.
+  "Uninstall PLUGIN, read with completion over installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given.
 
 (fn PLUGIN &optional SESSION)" t)
 (autoload 'codex-ide-plugin-enable "codex-ide-plugins"
-  "Enable Codex PLUGIN, read with completion over disabled installed plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project.
+  "Enable PLUGIN, read with completion over disabled installed plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given.
 
 (fn PLUGIN &optional SESSION)" t)
 (autoload 'codex-ide-plugin-disable "codex-ide-plugins"
-  "Disable Codex PLUGIN, read with completion over enabled plugins.
-From Lisp, PLUGIN may be a plugin id or name.  SESSION defaults to the
-current buffer's session or a background session for its project.
+  "Disable PLUGIN, read with completion over enabled plugins.
+From Lisp, PLUGIN may be a plugin id or name.  The plugin is
+Codex's, or in a plugin list or detail buffer, that buffer's agent's.  From
+Lisp, it is SESSION's agent's when SESSION is given.
 
 (fn PLUGIN &optional SESSION)" t)
 (autoload 'codex-ide-describe-plugin "codex-ide-plugins"
-  "Describe Codex PLUGIN, read with completion like `describe-package'.
+  "Describe PLUGIN, read with completion like `describe-package'.
 Candidates are installed plugins and plugins that may be installed; with a
 prefix argument, every catalog plugin is offered, including unavailable ones.
 In the plugin list, the plugin at point is the default.  The description
 appears at once from the catalog, and its skills, apps, MCP servers, and
 hooks follow from `plugin/read'.  From Lisp, PLUGIN may be a plugin id or
-name.  SESSION defaults as for `codex-ide-plugin-install'.
+name.  SESSION is as for `codex-ide-plugin-install'.
 
 (fn PLUGIN &optional SESSION)" t)
 (register-definition-prefixes "codex-ide-plugins" '("codex-ide-plugins-"))

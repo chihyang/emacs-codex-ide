@@ -4,9 +4,9 @@
 
 ;;; Commentary:
 
-;; Converts what Claude Code reports about usage, limits, models, and skills
-;; into the plists documented in codex-ide-protocol-payloads.el, which the UI
-;; reads whichever backend they come from.  It depends on no other
+;; Converts what Claude Code reports about usage, limits, models, skills, and
+;; plugins into the plists documented in codex-ide-protocol-payloads.el, which
+;; the UI reads whichever backend they come from.  It depends on no other
 ;; codex-ide file.
 ;;
 ;; Models:  a list of (:name :display-name :description :efforts), :efforts
@@ -104,7 +104,7 @@ Claude reports here how much of a window is used as a percentage."
                      :builtin (eq (alist-get 'builtin command) t)))))
          commands)))
 
-;;;; Skills, as codex-ide-protocol-payloads.el documents them
+;;;; Skills and plugins, as codex-ide-protocol-payloads.el documents them
 
 (defconst codex-ide-claude-payloads--skill-scopes
   '(("userSettings" . "user") ("projectSettings" . "project")
@@ -178,6 +178,72 @@ the names of the skills that are switched off."
                  (codex-ide-claude-payloads--command-scope command) nil
                  (gethash (car (split-string name ":")) plugins))))))
     (list :skills (nreverse skills) :errors nil)))
+
+(defun codex-ide-claude-payloads--plugin-source (source)
+  "Return where a plugin with Claude's SOURCE comes from, to show the user."
+  (if (stringp source)
+      source
+    (or (alist-get 'url source) (alist-get 'repo source)
+        (alist-get 'package source) (alist-get 'path source))))
+
+(defun codex-ide-claude-payloads--plugin (plugin installed)
+  "Convert Claude's PLUGIN, which is INSTALLED or only available."
+  (let* ((id (or (alist-get 'id plugin) (alist-get 'pluginId plugin)))
+         (at (string-match "@[^@]*\\'" id))
+         (market (if at (substring id (1+ at)) ""))
+         (version (alist-get 'version plugin))
+         (version (and (not (equal version "unknown")) version)))
+    (list :id id
+          :name (substring id 0 at)
+          :display-name (alist-get 'displayName plugin)
+          :description (or (alist-get 'description plugin)
+                           (alist-get 'summary plugin))
+          :version version
+          :local-version (and installed version)
+          :installed installed
+          :enabled (and installed (eq (alist-get 'enabled plugin) t))
+          :available t
+          :source-label (codex-ide-claude-payloads--plugin-source
+                         (alist-get 'source plugin))
+          :category (alist-get 'category plugin)
+          :marketplace (list :name market :display-name market)
+          :scope (alist-get 'scope plugin)
+          :built-in (equal market "builtin"))))
+
+(defun codex-ide-claude-payloads-plugins (installed available)
+  "Return the listing of Claude's INSTALLED and AVAILABLE plugins."
+  (list :plugins
+        (nconc (mapcar (lambda (plugin)
+                         (codex-ide-claude-payloads--plugin plugin t))
+                       installed)
+               (mapcar (lambda (plugin)
+                         (codex-ide-claude-payloads--plugin plugin nil))
+                       available))
+        :errors nil))
+
+(defun codex-ide-claude-payloads-plugin-detail (plugin text)
+  "Return the detail of PLUGIN, a converted one.
+TEXT is what `claude plugin details' prints, or nil.  Claude prints it for
+people only, so what is not understood is left out."
+  (cl-flet ((names (label)
+              (when (and text
+                         (string-match
+                          (format "^ +%s ([0-9]+) +\\(.*\\)$"
+                                  (regexp-quote label))
+                          text))
+                (split-string
+                 ;; A note can follow the names.
+                 (replace-regexp-in-string "  (.*" "" (match-string 1 text))
+                 ", *" t " +"))))
+    (list :summary plugin
+          :marketplace-name (plist-get (plist-get plugin :marketplace) :name)
+          :description (and text
+                            (string-match "^ +Description: \\(.*\\)$" text)
+                            (match-string 1 text))
+          :skills (names "Skills")
+          :agents (names "Agents")
+          :mcp-servers (names "MCP servers")
+          :hooks (names "Hooks"))))
 
 (provide 'codex-ide-claude-payloads)
 
