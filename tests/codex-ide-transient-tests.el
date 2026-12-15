@@ -148,8 +148,7 @@
     (should (codex-ide-test--transient-suffix-object
              'codex-ide-agent-config-menu "4"))
     (should-not (codex-ide-test--transient-suffix-object
-                 'codex-ide-agent-config-menu "5"))
-    (should-error (transient-get-suffix 'codex-ide-agent-config-menu "P"))))
+                 'codex-ide-agent-config-menu "5"))))
 
 ;; Before Emacs 30, a closure from uncompiled code is a list, and
 ;; transient evaluates the command: it must be a lambda form.
@@ -189,10 +188,10 @@
                                columns))
          (agent-column (car columns))
          (agent-suffixes (codex-ide-test--transient-node-children agent-column))
-         (actions-column (caddr columns))
+         (actions-column (nth 3 columns))
          (actions-suffixes (codex-ide-test--transient-node-children
                             actions-column))
-         (navigation-column (cadddr columns))
+         (navigation-column (nth 4 columns))
          (navigation-suffixes (codex-ide-test--transient-node-children
                                navigation-column))
          (keys (mapcar (lambda (suffix)
@@ -210,14 +209,15 @@
                                        (codex-ide-test--transient-suffix-prop
                                         suffix :description))
                                      agent-suffixes)))
-    (should (equal descriptions '("Agent Config" "Presets" "Actions" "Navigation")))
-    (should (equal keys '("m" "f" "r" "a" "v" "s" "p")))
+    (should (equal descriptions '("Agent Config" "Permission Details" "Presets"
+                                   "Actions" "Navigation")))
+    (should (equal keys '("m" "f" "r" "p" "P")))
     (should (equal actions-keys '("o" "h")))
     (should (equal navigation-keys '("DEL" "C-g")))
     (should (member "o" actions-keys))
     (should (member "h" actions-keys))
     (should-error (transient-get-suffix 'codex-ide-agent-config-menu "q"))
-    (should (equal agent-descriptions '(nil nil nil nil nil nil nil)))))
+    (should (equal agent-descriptions '(nil nil nil nil nil)))))
 
 (ert-deftest codex-ide-agent-config-menu-agent-labels-show-current-values ()
   (let ((codex-ide-model "gpt-5.4")

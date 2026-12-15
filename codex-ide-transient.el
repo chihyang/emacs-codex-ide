@@ -9,6 +9,7 @@
 (require 'subr-x)
 (require 'transient)
 (require 'codex-ide-config)
+(require 'codex-ide-settings)
 
 (declare-function codex-ide-mcp-bridge-enable "codex-ide-mcp-bridge" ())
 (declare-function codex-ide-mcp-bridge-disable "codex-ide-mcp-bridge" ())
@@ -159,9 +160,8 @@
 (defun codex-ide--config-menu-agent-value-label (key)
   "Return a config menu display label for agent setting KEY."
   (let* ((session (codex-ide--session-for-current-buffer))
-         (label (codex-ide-config--label key))
-         (value (codex-ide-config-format-value
-                 (codex-ide-config-effective-value key session))))
+         (label (codex-ide-settings-name key))
+         (value (codex-ide-settings-value key session)))
     (concat (upcase (substring label 0 1))
             (substring label 1)
             " "
@@ -185,17 +185,6 @@
 				 (or (car rest) (car available))))
 			 (message "Codex config scope: %s"
 				  (codex-ide--config-menu-scope-label)))
-
-(defun codex-ide--config-menu-apply-agent-setting (key value &optional session)
-  "Apply agent config KEY VALUE using the config menu's sticky scope."
-  (let* ((session (or session (codex-ide--session-for-current-buffer)))
-         (scope (codex-ide--config-menu-scope))
-         (count (progn
-                  (codex-ide-permissions-confirm-settings
-                   (list key value) scope session)
-                  (codex-ide-config-apply key value scope session))))
-    (message "%s"
-             (codex-ide-config-format-apply-message key value scope count))))
 
 (transient-define-suffix codex-ide--config-menu-apply-preset (&optional preset)
 			 "Apply a named Codex config preset."
@@ -229,7 +218,8 @@
 
 (defun codex-ide--config-menu-preset (index)
   "Return the configured preset at zero-based INDEX."
-  (nth index codex-ide-config-presets))
+  (nth index (codex-ide-config-available-presets
+              (codex-ide--session-for-current-buffer))))
 
 (defun codex-ide--config-menu-preset-label (index)
   "Return the menu label for the configured preset at zero-based INDEX."
@@ -244,7 +234,8 @@
 (defun codex-ide--config-menu-preset-suffix-specs ()
   "Return transient suffix specs for visible config presets."
   (let ((index 0)
-        (presets codex-ide-config-presets)
+        (presets (codex-ide-config-available-presets
+                  (codex-ide--session-for-current-buffer)))
         specs)
     (while (and presets (< index codex-ide--config-menu-preset-limit))
       (let ((index index)
@@ -289,94 +280,34 @@
 			   (setq codex-ide-cli-extra-flags flags)
 			   (message "Codex extra flags set to %s" flags)))
 
-(transient-define-suffix codex-ide--set-approval-policy (&optional value)
-			 "Set `codex-ide-approval-policy'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'approval-policy))
-			 :transient t
-			 (interactive)
-			 (codex-ide--config-menu-apply-agent-setting
-			  'approval-policy
-			  (or value
-			      (codex-ide-config-read-value 'approval-policy))))
+;; The whole set of settings.  The menu has a fixed key for each, and shows
+;; those the current session's backend has.
 
-(transient-define-suffix codex-ide--set-approvals-reviewer (&optional value)
-			 "Set `codex-ide-approvals-reviewer'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'approvals-reviewer))
-			 :transient t
-			 (interactive)
-			 (codex-ide--config-menu-apply-agent-setting
-			  'approvals-reviewer
-			  (or value
-			      (codex-ide-config-read-value 'approvals-reviewer))))
+(defmacro codex-ide--define-setting-suffix (name key)
+  "Define the menu command NAME, which changes the setting KEY."
+  `(transient-define-suffix ,name (&optional value)
+     ,(format "Change the setting `%s', to VALUE if non-nil." key)
+     :description (lambda () (codex-ide--config-menu-agent-value-label ',key))
+     :if (lambda ()
+           (codex-ide-settings-supported-p
+            ',key (codex-ide--session-for-current-buffer)))
+     :transient t
+     (interactive)
+     (codex-ide-settings-change ',key
+                                :value value
+                                :scope (codex-ide--config-menu-scope))))
 
-(transient-define-suffix codex-ide--set-sandbox-mode (&optional value)
-			 "Set `codex-ide-sandbox-mode'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'sandbox-mode))
-			 :transient t
-			 (interactive)
-			 (codex-ide--config-menu-apply-agent-setting
-			  'sandbox-mode
-			  (or value
-			      (codex-ide-config-read-value 'sandbox-mode))))
-
-(transient-define-suffix codex-ide--set-personality (&optional value)
-			 "Set `codex-ide-personality'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'personality))
-			 :transient t
-			 (interactive)
-			 (codex-ide--config-menu-apply-agent-setting
-			  'personality
-			  (or value
-			      (codex-ide-config-read-value 'personality))))
-
-(transient-define-suffix codex-ide--set-model (&optional model)
-			 "Set the Codex model."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'model))
-			 :transient t
-			 (interactive)
-			 (let ((model (or model
-					  (codex-ide-config-read-value 'model))))
-			   (codex-ide--config-menu-apply-agent-setting
-			    'model
-			    (unless (string-empty-p model) model))))
-
-(transient-define-suffix codex-ide--set-fast (&optional value)
-			 "Set `codex-ide-fast'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'fast))
-			 :transient t
-			 (interactive)
-			 (let ((value
-				(or value
-				    (codex-ide-config-read-value 'fast))))
-			   (codex-ide--config-menu-apply-agent-setting
-			    'fast
-			    value)))
-
-(transient-define-suffix codex-ide--set-reasoning-effort (&optional value)
-			 "Set `codex-ide-reasoning-effort'."
-			 :description (lambda ()
-					(codex-ide--config-menu-agent-value-label
-					 'reasoning-effort))
-			 :transient t
-			 (interactive)
-			 (let ((value
-				(or value
-				    (codex-ide-config-read-value 'reasoning-effort))))
-			   (codex-ide--config-menu-apply-agent-setting
-			    'reasoning-effort
-			    value)))
+(codex-ide--define-setting-suffix codex-ide--set-model model)
+(codex-ide--define-setting-suffix codex-ide--set-fast fast)
+(codex-ide--define-setting-suffix codex-ide--set-reasoning-effort
+                                  reasoning-effort)
+(codex-ide--define-setting-suffix codex-ide--set-personality personality)
+(codex-ide--define-setting-suffix codex-ide--set-permissions permissions)
+(codex-ide--define-setting-suffix codex-ide--set-approval-policy
+                                  approval-policy)
+(codex-ide--define-setting-suffix codex-ide--set-approvals-reviewer
+                                  approvals-reviewer)
+(codex-ide--define-setting-suffix codex-ide--set-sandbox-mode sandbox-mode)
 
 (defun codex-ide--running-submit-action-label ()
   "Return a short label for `codex-ide-running-submit-action'."
@@ -517,10 +448,12 @@
 			   ("m" codex-ide--set-model)
 			   ("f" codex-ide--set-fast)
 			   ("r" codex-ide--set-reasoning-effort)
+			   ("p" codex-ide--set-personality)
+			   ("P" codex-ide--set-permissions)]
+			  ["Permission Details"
 			   ("a" codex-ide--set-approval-policy)
 			   ("v" codex-ide--set-approvals-reviewer)
-			   ("s" codex-ide--set-sandbox-mode)
-			   ("p" codex-ide--set-personality)]
+			   ("s" codex-ide--set-sandbox-mode)]
 			  ["Presets"
 			   :class transient-column
 			   :setup-children codex-ide--config-menu-preset-suffixes]

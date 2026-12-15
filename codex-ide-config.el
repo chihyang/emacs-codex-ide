@@ -202,6 +202,11 @@ keys are left unchanged when applying the preset.")
   "Return the default variable symbol for config KEY."
   (plist-get (codex-ide-config--descriptor key) :global-var))
 
+(cl-defgeneric codex-ide-config-session-variable (_session key)
+  "Return the variable with the default of KEY for SESSION, or nil.
+It is nil when SESSION's backend has no such setting."
+  (codex-ide-config--global-var key))
+
 (defun codex-ide-config-applies-to-live-session-p (key)
   "Return non-nil when config KEY affects future turns in a live session."
   (plist-get (codex-ide-config--descriptor key) :applies-to-live-session))
@@ -504,12 +509,15 @@ The return value is (BOUND VALUE)."
 
 (defun codex-ide-config--default-value (key &optional session)
   "Return the default value for config KEY, using SESSION's buffer if available."
-  (let ((variable (codex-ide-config--global-var key))
+  (let ((variable (codex-ide-config-session-variable session key))
         (buffer (and session (codex-ide-session-buffer session))))
-    (if (buffer-live-p buffer)
-        (with-current-buffer buffer
-          (symbol-value variable))
-      (symbol-value variable))))
+    (cond
+     ;; The session's backend has no such setting.
+     ((null variable) nil)
+     ((buffer-live-p buffer)
+      (with-current-buffer buffer
+        (symbol-value variable)))
+     (t (symbol-value variable)))))
 
 (defun codex-ide-config-effective-value (key &optional session)
   "Return the effective value for config KEY in SESSION."
@@ -647,6 +655,14 @@ Return the number of live sessions affected."
    scope
    session))
 
+(defun codex-ide-config-available-presets (&optional session)
+  "Return the presets whose settings SESSION's backend all has."
+  (seq-filter
+   (lambda (preset)
+     (cl-loop for key in (codex-ide-config--preset-values preset) by #'cddr
+              always (codex-ide-config-session-variable session key)))
+   codex-ide-config-presets))
+
 (defun codex-ide-config-format-preset (preset)
   "Return a compact display string for PRESET."
   (let* ((name (car preset))
@@ -668,13 +684,14 @@ Return the number of live sessions affected."
 
 (defun codex-ide-config-read-preset ()
   "Read a config preset from the minibuffer."
-  (unless codex-ide-config-presets
-    (user-error "No Codex config presets configured"))
-  (let* ((candidates
+  (let* ((presets (or (codex-ide-config-available-presets
+                       (codex-ide--session-for-current-buffer))
+                      (user-error "No config presets for this session")))
+         (candidates
           (mapcar (lambda (preset)
                     (cons (codex-ide-config-format-preset preset)
                           preset))
-                  codex-ide-config-presets))
+                  presets))
          (completion-extra-properties
           codex-ide-config--completion-extra-properties))
     (cdr (assoc (completing-read "Apply config preset: "

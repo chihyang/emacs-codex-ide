@@ -99,19 +99,24 @@ future sessions."
     (unless (eq level (codex-ide-permissions--codex-level session))
       (plist-get level :warning))))
 
-(cl-defgeneric codex-ide-permissions-apply (session level)
-  "Give SESSION the permission LEVEL.
-Return non-nil when a running turn goes on with the level it had."
-  (codex-ide-config-apply-values (plist-get level :values)
-                                 'this-session session)
-  (and (codex-ide-session-current-turn-id session) t))
+(cl-defgeneric codex-ide-permissions-apply (session level scope)
+  "Give the permission LEVEL to the sessions in SCOPE.
+SESSION is the current session, or nil.  SCOPE is as in
+`codex-ide-config-apply'.  Return non-nil when SESSION has a running turn,
+which goes on with the level it had."
+  (codex-ide-config-apply-values (plist-get level :values) scope session)
+  (and session
+       (not (eq scope 'future-sessions))
+       (codex-ide-session-current-turn-id session)
+       t))
 
 (defun codex-ide-permissions-label (session)
-  "Return the name of SESSION's permission level."
+  "Return the name of SESSION's permission level.
+A nil SESSION stands for future sessions."
   (or (plist-get (codex-ide-permissions-current session) :label)
       "Custom"))
 
-(defun codex-ide-permissions--read (session)
+(defun codex-ide-permissions-read (session)
   "Read one of SESSION's permission levels in the minibuffer."
   (let* ((levels (codex-ide-permissions-levels session))
          (labels (mapcar (lambda (level) (plist-get level :label)) levels))
@@ -139,44 +144,26 @@ Return non-nil when a running turn goes on with the level it had."
               nil t nil nil
               (and (member current labels) current)))))
 
+(defun codex-ide-permissions-confirm (warning question)
+  "Let the user confirm QUESTION when WARNING is non-nil.
+Signal a `user-error' when the user declines."
+  (unless (or (null warning)
+              (yes-or-no-p (format "%s  %s " warning question)))
+    (user-error "Settings unchanged")))
+
 (defun codex-ide-permissions-confirm-settings (changes scope session)
   "Let the user confirm the settings CHANGES if they are dangerous.
 SCOPE and SESSION are as in `codex-ide-config-apply-values'.  Signal a
 `user-error' when the user declines."
-  (when-let* ((warning
-               (seq-some
-                (lambda (affected)
-                  (codex-ide-permissions-settings-warning affected changes))
-                (pcase scope
-                  ('this-session (list session))
-                  ('all-sessions (cons nil (codex-ide-config--live-sessions)))
-                  (_ (list nil))))))
-    (unless (yes-or-no-p (format "%s  Go on? " warning))
-      (user-error "Settings unchanged"))))
-
-;;;###autoload
-(defun codex-ide-set-permissions (&optional level)
-  "Choose what the agent of the current session may do without asking.
-LEVEL is one of `codex-ide-permissions-levels'.  Only this session changes.
-Ask for confirmation when the level comes with a warning."
-  (interactive)
-  (let* ((session (or (and (boundp 'codex-ide--session) codex-ide--session)
-                      (codex-ide--get-default-session-for-current-buffer)
-                      (user-error "No Codex session available")))
-         (level (or level
-                    (codex-ide-permissions--read session)
-                    (user-error "No permission level chosen")))
-         (label (plist-get level :label))
-         (warning (plist-get level :warning)))
-    (if (and warning
-             (not (yes-or-no-p (format "%s  Use %s? " warning label))))
-        (message "Permissions unchanged: %s"
-                 (codex-ide-permissions-label session))
-      (let ((later (codex-ide-permissions-apply session level)))
-        (message "Permissions for this session%s: %s (%s)"
-                 (if later ", from the next turn" "")
-                 label
-                 (plist-get level :description))))))
+  (codex-ide-permissions-confirm
+   (seq-some
+    (lambda (affected)
+      (codex-ide-permissions-settings-warning affected changes))
+    (pcase scope
+      ('this-session (list session))
+      ('all-sessions (cons nil (codex-ide-config--live-sessions)))
+      (_ (list nil))))
+   "Go on?"))
 
 (provide 'codex-ide-permissions)
 

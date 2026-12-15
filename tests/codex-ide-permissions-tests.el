@@ -36,7 +36,7 @@
     ;; In both directions, so that no level leaves settings of another.
     (dolist (level (append (codex-ide-permissions-levels session)
                            (reverse (codex-ide-permissions-levels session))))
-      (codex-ide-permissions-apply session level)
+      (codex-ide-permissions-apply session level 'this-session)
       (should (eq (codex-ide-permissions-current session) level)))
     ;; Other sessions keep theirs.
     (should (equal codex-ide-sandbox-mode "workspace-write"))))
@@ -44,12 +44,12 @@
 (ert-deftest codex-ide-permissions-are-sent-with-the-next-turn ()
   (codex-ide-permissions-test--with-session
     (codex-ide-permissions-apply
-     session (codex-ide-permissions-test--level session 'auto))
+     session (codex-ide-permissions-test--level session 'auto) 'this-session)
     (should (equal (codex-ide-config-effective-value 'approvals-reviewer
                                                      session)
                    "auto_review"))
     (codex-ide-permissions-apply
-     session (codex-ide-permissions-test--level session 'full-access))
+     session (codex-ide-permissions-test--level session 'full-access) 'this-session)
     (should (equal (alist-get 'type
                               (codex-ide--turn-start-sandbox-policy session))
                    "dangerFullAccess"))))
@@ -63,7 +63,7 @@
 (ert-deftest codex-ide-permissions-change-is-one-history-entry ()
   (codex-ide-permissions-test--with-session
     (codex-ide-permissions-apply
-     session (codex-ide-permissions-test--level session 'full-access))
+     session (codex-ide-permissions-test--level session 'full-access) 'this-session)
     (should (= (length codex-ide-config-history) 1))
     (codex-ide-config-restore-last)
     (should (equal (codex-ide-permissions-label session) "Ask"))))
@@ -103,7 +103,7 @@
         (let ((level (append '(:warning "It bites.")
                              (codex-ide-permissions-test--level
                               session 'auto))))
-          (codex-ide-set-permissions level)
+          (should-error (codex-ide-set-permissions level) :type 'user-error)
           (should (string-match-p "It bites\\..*Auto" (car asked)))
           (should (equal (codex-ide-permissions-label session) "Ask"))
           (setq answer t)
@@ -135,15 +135,13 @@
         (setq asked 0 answer t)
         (let ((codex-ide-agent-config-menu-scope 'this-session))
           ;; One by one: only the step that makes it dangerous is confirmed.
-          (codex-ide--config-menu-apply-agent-setting
-           'approval-policy "never" session)
+          (codex-ide-settings-change 'approval-policy :value "never")
           (should (= asked 0))
-          (codex-ide--config-menu-apply-agent-setting
-           'sandbox-mode "danger-full-access" session)
+          (codex-ide-settings-change 'sandbox-mode :value "danger-full-access")
           (should (= asked 1))
           (should (equal (codex-ide-permissions-label session) "Full access"))
           ;; Other changes to a session that is there already are not.
-          (codex-ide--config-menu-apply-agent-setting 'fast "on" session)
+          (codex-ide-settings-change 'fast :value "on")
           (should (= asked 1)))))))
 
 (provide 'codex-ide-permissions-tests)

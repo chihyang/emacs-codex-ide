@@ -104,9 +104,9 @@ Use `M-x codex-ide-menu` as the main entry point. It opens a transient menu for 
 (`P`), and skill (`$`) browsers, and adjusting configuration.  In a session
 buffer, `C-c C-o` opens it.
 
-Its Agent configuration submenu (`C`) sets the model, reasoning, approval
-policy, sandbox, and personality, for the current session or for all of
-them.  `v` there sets who answers approval requests: you, or Codex's
+Its Agent configuration submenu (`C`, or `/settings` in a session) sets the
+model, reasoning, permissions, and personality, for the current session or
+for all of them.  It shows the settings that the session's agent has.  `v` there sets who answers approval requests: you, or Codex's
 auto-review, where a reviewer subagent approves or denies each request by
 its risk, as Claude Code's auto mode does.  The Auto-review preset turns it
 on with the `on-request` policy and a workspace-write sandbox, as `codex
@@ -214,6 +214,7 @@ you can also type a command and submit it:
 | `/fork` | Fork the session's complete stored history, after confirming |
 | `/permissions` | Choose what the agent may do without asking (see below) |
 | `/plan` | Toggle Plan mode (see below) |
+| `/settings` | Open the Agent configuration menu, with all settings |
 | `/status` | Show the session's status, including its collaboration mode |
 | `/skills` | Open the [skills browser](#skills-browser) |
 | `/plugins` | Open the [plugin browser](#plugin-browser) |

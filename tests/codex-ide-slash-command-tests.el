@@ -21,7 +21,8 @@
 (ert-deftest codex-ide-slash-command-default-registry-contains-session-commands ()
   (should (equal (codex-ide-slash-command-names)
                  '("agents" "buffers" "cd" "compact" "diff" "fast" "fork" "loop"
-                   "model" "permissions" "plan" "plugins" "reasoning" "sessions" "skills" "status"
+                   "model" "permissions" "plan" "plugins" "reasoning" "sessions" "settings" "skills"
+                   "status"
                    "subagents")))
   (should (eq (codex-ide-slash-command-entry-command
                (codex-ide-slash-command-lookup "agents"))
@@ -178,6 +179,7 @@
            ("sessions" codex-ide-status "Manage sessions."))))
     (codex-ide-slash-command--ensure-core-entries)
     (should (codex-ide-slash-command-lookup "permissions"))
+    (should (codex-ide-slash-command-lookup "settings"))
     (should (eq (codex-ide-slash-command-entry-command
                  (codex-ide-slash-command-lookup "status"))
                 'codex-ide-show-session-status))

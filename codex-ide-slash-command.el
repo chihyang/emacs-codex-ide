@@ -31,7 +31,9 @@
 (autoload 'codex-ide-skills "codex-ide-skills" nil t)
 (autoload 'codex-ide-plugins "codex-ide-plugins" nil t)
 (autoload 'codex-ide-show-session-status "codex-ide-session-status" nil t)
-(autoload 'codex-ide-set-permissions "codex-ide-permissions" nil t)
+(autoload 'codex-ide-set-permissions "codex-ide-settings" nil t)
+(autoload 'codex-ide-settings-change "codex-ide-settings")
+(autoload 'codex-ide-agent-config-menu "codex-ide-transient" nil t)
 (autoload 'codex-ide-submit "codex-ide-transcript" nil t)
 
 (defgroup codex-ide-slash-command nil
@@ -73,6 +75,11 @@
     "Choose what this session's agent may do without asking.")
   "Default slash command entry for the permission level.")
 
+(defconst codex-ide-slash-command--settings-entry
+  '("settings" codex-ide-agent-config-menu
+    "Open the menu with all settings of this session's agent.")
+  "Default slash command entry for the settings menu.")
+
 (defconst codex-ide-slash-command--subagents-entry
   '("subagents" codex-ide-subagents
     "Switch among this session's subagents.")
@@ -111,6 +118,7 @@
     ("reasoning" codex-ide-slash-command-set-reasoning-effort
      "Set the reasoning effort for this session.")
     ("sessions" codex-ide-sessions "List this directory's Codex sessions.")
+    ,codex-ide-slash-command--settings-entry
     ,codex-ide-slash-command--skills-entry
     ,codex-ide-slash-command--status-entry
     ,codex-ide-slash-command--subagents-entry)
@@ -157,6 +165,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
                     (list codex-ide-slash-command--permissions-entry))))
+    (unless (assoc "settings" codex-ide-slash-commands)
+      (setq codex-ide-slash-commands
+            (append codex-ide-slash-commands
+                    (list codex-ide-slash-command--settings-entry))))
     (unless (assoc "status" codex-ide-slash-commands)
       (setq codex-ide-slash-commands
             (append codex-ide-slash-commands
@@ -182,14 +194,6 @@ symbol, and DESCRIPTION is shown in completion annotations."
       (codex-ide--get-default-session-for-current-buffer)
       (user-error "No Codex session available")))
 
-(defun codex-ide-slash-command--apply-session-config (key value &optional session)
-  "Apply config KEY VALUE to SESSION and report the change."
-  (let ((session (or session (codex-ide-slash-command--current-session))))
-    (codex-ide-config-apply key value 'this-session session)
-    (message "%s"
-             (codex-ide-config-format-apply-message
-              key value 'this-session 1))))
-
 ;;;###autoload
 (defun codex-ide-slash-command-set-model (&optional model reasoning-effort)
   "Set the Codex model and reasoning effort for the current session."
@@ -205,11 +209,10 @@ symbol, and DESCRIPTION is shown in completion annotations."
 (defun codex-ide-slash-command-set-reasoning-effort (&optional value)
   "Set the reasoning effort for the current session."
   (interactive)
-  (let* ((session (codex-ide-slash-command--current-session))
-         (value (or value
-                    (codex-ide-config-read-value 'reasoning-effort session))))
-    (codex-ide-slash-command--apply-session-config
-     'reasoning-effort value session)))
+  (codex-ide-settings-change
+   'reasoning-effort
+   :value value
+   :session (codex-ide-slash-command--current-session)))
 
 ;;;###autoload
 (defun codex-ide-slash-command-toggle-fast ()
@@ -220,7 +223,7 @@ symbol, and DESCRIPTION is shown in completion annotations."
                            "on")
                     "off"
                   "on")))
-    (codex-ide-slash-command--apply-session-config 'fast value session)))
+    (codex-ide-settings-change 'fast :value value :session session)))
 
 ;;;###autoload
 (defun codex-ide-slash-command-toggle-plan ()
