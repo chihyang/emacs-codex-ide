@@ -48,6 +48,19 @@
 (defconst codex-ide--selection-summary-text-limit 12
   "Maximum selection text length to render directly in context summaries.")
 
+(defvar codex-ide-context-note-functions nil
+  "Functions that add a note for the agent to the prompts the user sends.
+Each is called with the session and returns a string or nil.  Like the rest of
+the context, the notes are sent before the prompt and not shown with it.")
+
+(defun codex-ide--format-context-notes (session)
+  "Return the notes of `codex-ide-context-note-functions' for SESSION, or nil."
+  (when-let* ((notes (delq nil (mapcar (lambda (function)
+                                         (funcall function session))
+                                       codex-ide-context-note-functions))))
+    (format "[Emacs context]\n%s\n[/Emacs context]"
+            (string-join notes "\n\n"))))
+
 (defun codex-ide--remote-buffer-p (&optional buffer)
   "Return non-nil when BUFFER is backed by a remote file or directory.
 Checking with `file-remote-p' only parses the path, so this predicate does not
@@ -347,6 +360,8 @@ the shell commands the user ran, which then wait for the next prompt."
          (shell-context (unless suppress-context
                           (codex-ide-shell-command-pending-context session)))
          (prefixes (delq nil (list session-prefix
+                                   (unless suppress-context
+                                     (codex-ide--format-context-notes session))
                                    (alist-get 'formatted shell-context)
                                    prompt-prefix)))
          (joined-prefix (when prefixes
