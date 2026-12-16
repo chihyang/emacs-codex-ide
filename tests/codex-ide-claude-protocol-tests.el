@@ -260,7 +260,15 @@
         (should (= (length (requests)) 3))
         (answer "success")
         (codex-ide-claude-test--receive session end)
-        (should (= (length (requests)) 3))))))
+        (should (= (length (requests)) 3))
+        ;; A refusal that arrives after the turn's end has no other to wait for.
+        (codex-ide-claude--reload-plugins session)
+        (codex-ide-claude-test--receive session end)
+        (should (= (length (requests)) 4))
+        (answer "error")
+        (should (= (length (requests)) 5))
+        (answer "error")
+        (should (= (length (requests)) 5))))))
 
 (ert-deftest codex-ide-claude-command-has-the-options ()
   (let ((codex-ide-claude-model "opus")

@@ -547,10 +547,12 @@ INPUT is as `codex-ide--user-input-items' describes it."
       (codex-ide-claude--note-model session))
     ;; First, since the UI can answer the end of a turn with a queued prompt,
     ;; and then Claude is busy again.
-    (when (and (equal (alist-get 'type message) "result")
-               (codex-ide--session-metadata-get session
-                                                :claude-plugins-changed))
-      (codex-ide-claude--reload-plugins session))
+    (when (equal (alist-get 'type message) "result")
+      (codex-ide--session-metadata-put
+       session :claude-turns-ended
+       (1+ (codex-ide-claude--turns-ended session)))
+      (when (codex-ide--session-metadata-get session :claude-plugins-changed)
+        (codex-ide-claude--reload-plugins session)))
     (dolist (event events)
       (codex-ide-claude--ui-event session event)
       (funcall codex-ide-protocol-receive-event-function
@@ -836,21 +838,31 @@ another DIRECTORY nor end at LAST-TURN-ID."
                 (alist-get 'commands payload))))
   (codex-ide-claude--refresh-skills session))
 
+(defun codex-ide-claude--turns-ended (session)
+  "Return how many turns SESSION's Claude has ended."
+  (or (codex-ide--session-metadata-get session :claude-turns-ended) 0))
+
 (defun codex-ide-claude--reload-plugins (session)
   "Let SESSION's Claude load its plugins again.
 It refuses while a turn runs.  Then try again whenever a turn ends, until it
 has done so."
   (codex-ide--session-metadata-put session :claude-plugins-changed nil)
-  (codex-ide-claude--control-async
-   session "reload_plugins" '((refuse_if_busy . t))
-   (lambda (response error)
-     (if (not error)
+  (let ((turns (codex-ide-claude--turns-ended session)))
+    (codex-ide-claude--control-async
+     session "reload_plugins" '((refuse_if_busy . t))
+     (lambda (response error)
+       (cond
+        ((not error)
          (when (assq 'commands response)
-           (codex-ide-claude--note-commands session response))
-       (codex-ide--session-metadata-put
-        session :claude-plugins-changed t)
-       (codex-ide-log-message session "Plugins were not reloaded: %s"
-                              (codex-ide--request-error-message error))))))
+           (codex-ide-claude--note-commands session response)))
+        (t
+         (codex-ide-log-message session "Plugins were not reloaded: %s"
+                                (codex-ide--request-error-message error))
+         (if (= turns (codex-ide-claude--turns-ended session))
+             (codex-ide--session-metadata-put
+              session :claude-plugins-changed t)
+           ;; The turn that was in the way has ended before this answer came.
+           (codex-ide-claude--reload-plugins session))))))))
 
 (defun codex-ide-claude--reload-plugins-everywhere ()
   "Let every running Claude load its plugins again."
