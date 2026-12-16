@@ -73,15 +73,18 @@ Each is (NAME . SKILL-OVERRIDES), the strongest last."
           (response
            . ((effective
                . ((skillOverrides
-                   . ,(seq-uniq (apply #'append
-                                       (reverse (mapcar #'cdr sources)))
-                                (lambda (a b) (eq (car a) (car b)))))))
+                   ;; nil would become null, and not {}.
+                   . ,(or (seq-uniq (apply #'append
+                                           (reverse (mapcar #'cdr sources)))
+                                    (lambda (a b) (eq (car a) (car b))))
+                          (make-hash-table)))))
               (sources
                . ,(vconcat
                    (mapcar (lambda (source)
                              `((source . ,(car source))
                                (settings . ((skillOverrides
-                                             . ,(cdr source))))))
+                                             . ,(or (cdr source)
+                                                    (make-hash-table)))))))
                            sources)))))))))
    "\n"))
 
@@ -397,17 +400,36 @@ Component inventory
                  ""))))
     (codex-ide-claude-extensions-test--with nil
       (let ((file (concat home "settings.json")))
-        (dolist (response '("{\"applied\":{}}" "{\"effective\":{}}"
-                            "{\"sources\":[]}" "\"text\"" "null"
-                            "{\"effective\":{},\"sources\":\"none\"}"))
+        (dolist (response
+                 (append
+                  '("{\"applied\":{}}" "{\"effective\":{}}" "{\"sources\":[]}"
+                    "\"text\"" "null" "[]")
+                  (mapcar (lambda (sources)
+                            (format "{\"effective\":{},\"sources\":%s}" sources))
+                          '("null" "{}" "\"none\"" "[{}]" "[null]" "[[]]"
+                            "[{\"source\":\"localSettings\"}]"
+                            "[{\"settings\":{}}]"
+                            "[{\"source\":null,\"settings\":{}}]"
+                            "[{\"source\":\"localSettings\",\"settings\":null}]"
+                            "[{\"source\":\"localSettings\",\"settings\":[]}]"
+                            "[{\"source\":\"localSettings\",
+                               \"settings\":{\"skillOverrides\":[]}}]"
+                            ;; One good record does not excuse another.
+                            "[{\"source\":\"userSettings\",\"settings\":{}},{}]"))
+                  (mapcar (lambda (effective)
+                            (format "{\"effective\":%s,\"sources\":[]}" effective))
+                          '("null" "[]" "{\"skillOverrides\":null}"))))
           (setq outputs (reply response))
           (should-error (codex-ide--set-skill-enabled session '("mine") nil))
           (should-error (codex-ide--list-skills session))
           (should-not (file-exists-p file)))
         ;; That nothing else is set is an answer.
-        (setq outputs (reply "{\"effective\":{},\"sources\":[]}"))
-        (codex-ide--set-skill-enabled session '("mine") nil)
-        (should (file-exists-p file))))))
+        (dolist (sources '("[]" "[{\"source\":\"localSettings\",\"settings\":{}}]"))
+          (setq outputs (reply (format "{\"effective\":{},\"sources\":%s}"
+                                       sources)))
+          (codex-ide--set-skill-enabled session '("mine") nil)
+          (should (file-exists-p file))
+          (delete-file file))))))
 
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()
   (codex-ide-claude-extensions-test--with '(("-p" 1 "" "Not logged in\n")

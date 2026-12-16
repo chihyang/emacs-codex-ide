@@ -91,11 +91,15 @@ Return the result, or signal the error."
      (done result)
      (t (error "Timed out waiting for Claude")))))
 
-(defun codex-ide-claude-extensions--parse (text)
-  "Return the JSON value in TEXT, or nil when it is none."
+(defun codex-ide-claude-extensions--parse (text &optional typed)
+  "Return the JSON value in TEXT, or nil when it is none.
+Arrays are lists and null is nil.  When TYPED is non-nil they are vectors and
+:null instead, so that only an object is a list, and an empty one nil."
   (ignore-errors
-    (json-parse-string text :object-type 'alist :array-type 'list
-                       :null-object nil :false-object :json-false)))
+    (json-parse-string text :object-type 'alist
+                       :array-type (if typed 'array 'list)
+                       :null-object (and typed :null)
+                       :false-object :json-false)))
 
 ;;;; Plugins
 
@@ -306,12 +310,13 @@ Choose one with: claude plugin uninstall --scope SCOPE %s"
       (when modes (set-file-modes new modes))
       (rename-file new file t))))
 
-(defun codex-ide-claude-extensions--answers (output)
-  "Return the answers to control requests in OUTPUT, by their request's id."
+(defun codex-ide-claude-extensions--answers (output &optional typed)
+  "Return the answers to control requests in OUTPUT, by their request's id.
+TYPED is as for `codex-ide-claude-extensions--parse'."
   (delq nil
         (mapcar
          (lambda (line)
-           (let* ((message (codex-ide-claude-extensions--parse line))
+           (let* ((message (codex-ide-claude-extensions--parse line typed))
                   (response (and (consp message)
                                  (equal (alist-get 'type message)
                                         "control_response")
@@ -322,10 +327,12 @@ Choose one with: claude plugin uninstall --scope SCOPE %s"
                         (alist-get 'response response)))))
          (split-string output "\n" t))))
 
-(defun codex-ide-claude-extensions--ask (directory subtypes &optional settings)
+(defun codex-ide-claude-extensions--ask
+    (directory subtypes &optional settings typed)
   "Start a `claude' in DIRECTORY and return its answers to SUBTYPES.
 These are the names of control requests, and the answers are in the same
-order.  SETTINGS is an alist of settings for this `claude' only."
+order.  SETTINGS is an alist of settings for this `claude' only.  TYPED is as
+for `codex-ide-claude-extensions--parse'."
   (codex-ide-claude-extensions--await
    (lambda (callback)
      (codex-ide-claude-extensions--run
@@ -340,7 +347,7 @@ order.  SETTINGS is an alist of settings for this `claude' only."
                            "\n"))
                  subtypes "")
       (lambda (status output errors)
-        (let* ((answers (codex-ide-claude-extensions--answers output))
+        (let* ((answers (codex-ide-claude-extensions--answers output typed))
                (missing (seq-find (lambda (subtype)
                                     (not (assoc subtype answers)))
                                   subtypes)))
@@ -356,17 +363,37 @@ order.  SETTINGS is an alist of settings for this `claude' only."
                              subtypes)
                      nil))))))))
 
+(defun codex-ide-claude-extensions--settings-p (settings)
+  "Return non-nil when SETTINGS, parsed as typed, can be Claude's settings."
+  (and (listp settings)
+       (listp (alist-get 'skillOverrides settings))))
+
+(defun codex-ide-claude-extensions--source-p (source)
+  "Return non-nil when SOURCE, parsed as typed, says whose settings it has."
+  (and (consp source)
+       (stringp (alist-get 'source source))
+       (not (string-empty-p (alist-get 'source source)))
+       (assq 'settings source)
+       (codex-ide-claude-extensions--settings-p
+        (alist-get 'settings source))))
+
 (defun codex-ide-claude-extensions--settings (directory)
   "Return what Claude says about its settings in DIRECTORY.
-Its `effective' are those that apply, and its `sources' where they are from.
-Signal an error when it lacks either, which is not the same as their being
-empty: nothing is known then about what goes before the user's settings."
-  (let ((settings (car (codex-ide-claude-extensions--ask
-                        directory '("get_settings")))))
-    (dolist (field '(effective sources) settings)
-      (let ((entry (and (listp settings) (assq field settings))))
-        (unless (and entry (listp (cdr entry)))
-          (error "Claude did not report its settings: no %s" field))))))
+Its `effective' are those that apply, and its `sources', a vector, where they
+are from.  Signal an error when either is missing or is not understood: then
+it is not known what goes before the user's settings."
+  (let* ((reply (car (codex-ide-claude-extensions--ask
+                      directory '("get_settings") nil 'typed)))
+         (fields (and (listp reply) reply))
+         (sources (alist-get 'sources fields)))
+    (unless (and (assq 'effective fields)
+                 (codex-ide-claude-extensions--settings-p
+                  (alist-get 'effective fields)))
+      (error "Claude did not report which settings apply"))
+    (unless (and (vectorp sources)
+                 (seq-every-p #'codex-ide-claude-extensions--source-p sources))
+      (error "Claude did not report where its settings are from"))
+    fields))
 
 (cl-defmethod codex-ide--list-skills
   ((session codex-ide-claude-session) &optional _force-reload)
@@ -402,9 +429,9 @@ settings that go before the user's mention any of them."
          (file (codex-ide-claude-extensions--user-settings-file)))
     (when (string-match-p ":" name)
       (user-error "%s belongs to a plugin; enable or disable the plugin" name))
-    (dolist (source (alist-get 'sources
-                               (codex-ide-claude-extensions--settings
-                                (codex-ide-session-directory session))))
+    (seq-doseq (source (alist-get 'sources
+                                  (codex-ide-claude-extensions--settings
+                                   (codex-ide-session-directory session))))
       (when (and (not (equal (alist-get 'source source) "userSettings"))
                  (seq-intersection
                   keys
