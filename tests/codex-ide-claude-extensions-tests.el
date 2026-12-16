@@ -389,6 +389,26 @@ Component inventory
       (should-error (codex-ide--set-skill-enabled session '("mine") nil))
       (should-not (file-exists-p file)))))
 
+(ert-deftest codex-ide-claude-extensions-needs-complete-settings ()
+  (cl-flet ((reply (response)
+              `(("-p" 0 ,(format "{\"type\":\"control_response\",\"response\":\
+{\"subtype\":\"success\",\"request_id\":\"get_settings\",\"response\":%s}}\n"
+                                 response)
+                 ""))))
+    (codex-ide-claude-extensions-test--with nil
+      (let ((file (concat home "settings.json")))
+        (dolist (response '("{\"applied\":{}}" "{\"effective\":{}}"
+                            "{\"sources\":[]}" "\"text\"" "null"
+                            "{\"effective\":{},\"sources\":\"none\"}"))
+          (setq outputs (reply response))
+          (should-error (codex-ide--set-skill-enabled session '("mine") nil))
+          (should-error (codex-ide--list-skills session))
+          (should-not (file-exists-p file)))
+        ;; That nothing else is set is an answer.
+        (setq outputs (reply "{\"effective\":{},\"sources\":[]}"))
+        (codex-ide--set-skill-enabled session '("mine") nil)
+        (should (file-exists-p file))))))
+
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()
   (codex-ide-claude-extensions-test--with '(("-p" 1 "" "Not logged in\n")
                                             ("list" 1 "" "No network\n"))

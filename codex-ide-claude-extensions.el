@@ -358,8 +358,15 @@ order.  SETTINGS is an alist of settings for this `claude' only."
 
 (defun codex-ide-claude-extensions--settings (directory)
   "Return what Claude says about its settings in DIRECTORY.
-Its `effective' are those that apply, and its `sources' where they are from."
-  (car (codex-ide-claude-extensions--ask directory '("get_settings"))))
+Its `effective' are those that apply, and its `sources' where they are from.
+Signal an error when it lacks either, which is not the same as their being
+empty: nothing is known then about what goes before the user's settings."
+  (let ((settings (car (codex-ide-claude-extensions--ask
+                        directory '("get_settings")))))
+    (dolist (field '(effective sources) settings)
+      (let ((entry (and (listp settings) (assq field settings))))
+        (unless (and entry (listp (cdr entry)))
+          (error "Claude did not report its settings: no %s" field))))))
 
 (cl-defmethod codex-ide--list-skills
   ((session codex-ide-claude-session) &optional _force-reload)
