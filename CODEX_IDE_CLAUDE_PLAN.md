@@ -96,8 +96,14 @@ were rendered by the unchanged transcript.
 - [ ] A chosen backend that stays in use until changed (after the
       prototype, which has only `codex-ide-claude`)
 - [x] The settings menu shows only what the session's agent has
-- [x] Only the slash commands that Claude supports are offered: no `/fast`,
-      `/plugins`, `/skills`, or `/subagents`
+- [x] Only the slash commands that Claude supports are offered: no `/fast` or
+      `/subagents`
+- [ ] Once a backend can be chosen, and all features are done: merge
+      `codex-ide-claude`, `codex-ide-claude-skills`, and
+      `codex-ide-claude-plugins` into `codex-ide`, `codex-ide-skills`, and
+      `codex-ide-plugins`.  These pick the agent that is meant, and ask for it
+      with `C-u`.  `C-u` now asks `codex-ide-claude` for the directory, so that
+      needs another place.
 
 ### 4. Live sessions: first usable version
 
@@ -152,7 +158,10 @@ not know.
 - [ ] Context details (`get_context_usage`)
 - [-] Archiving: Claude has no counterpart
 
-### 9. Skills, Claude's own commands, and plugins (design, 2026-12-15)
+### 9. Skills, Claude's own commands, and plugins (2026-12-15)
+
+Works, but for one question of design: which of `$` and `/` is for what in
+Claude's sessions (see "To decide" below).
 
 **Using skills: one UI, the backend does the rest.**  `$` mentions a skill in
 every session.  The UI knows nothing of how an agent runs one:
@@ -166,15 +175,15 @@ every session.  The UI knows nothing of how an agent runs one:
   turns it into what its agent wants: for Codex its `skill` item, for Claude
   `/name arguments`.
 
-What stands in the way now:
+What stood in the way:
 
-- A mention needs the path of a `SKILL.md`, which Claude does not report.  The
-  path has to become the backend's own value, which the UI only hands back.
-- Skill names have no `:` in the UI, but Claude's plugins have names such as
+- A mention needed the path of a `SKILL.md`, which Claude does not report.  The
+  path had to become the backend's own value, which the UI only hands back.
+- Skill names had no `:` in the UI, but Claude's plugins have names such as
   `codex:review`.
 - Claude runs a command only when it is the message's last content block
   (tested 2026-12-15), so the Emacs context and images go in blocks before it,
-  not in the same text as now.
+  not in the same text as before.
 
 Steps, the first two from `main` with Codex unchanged:
 
@@ -201,6 +210,32 @@ also identifies bundled skills. ERT covers the handshake and command
 updates with a fake process. Real Claude ran a skill with an argument, and
 `/context`, sent after a block of editor context.
 
+**To decide: `$` and `/` in Claude's sessions.**  Claude has one sign, `/`, for
+skills and other commands alike.  `$` is Codex's sign for skills, and codex-ide
+brought it to Claude's sessions.  There the lists and what runs do not agree:
+
+| Sign | Its list offers | Typed by hand, it runs |
+|---|---|---|
+| `$` | skills | skills and Claude's other commands |
+| `/` | codex-ide's and Claude's commands, no skills | all of these, and skills |
+
+- `/pdf` runs, but `/` does not complete it.  Whatever a sign runs, its list
+  should offer (the user, 2026-12-15).
+- `$name` means a skill only at the start of a prompt, while Codex takes it
+  anywhere.
+- `$` is read twice, by the UI's mentions and by Claude's backend, and the two
+  can disagree.  Mentions leave names of common variables alone, but the
+  backend does not: with a skill named `path`, `$path is a variable` runs it.
+  A fix that shares the list of names is written but not committed, since the
+  design may do without it.
+
+Proposed, not agreed: in Claude's sessions `/` lists and runs commands and
+skills, and `$` is an ordinary character, with the backend saying whether its
+agent has `$`.  Codex's sessions stay as they are.
+
+- [ ] Decide, then make the lists and what runs agree
+- [ ] Fix `$path`, by the design or by the fix that is written
+
 **Managing skills and plugins** (2026-12-15).  The browsers are shared, and
 show one agent at a time, named in the buffer's title.  For now each agent has
 commands of its own, as sessions do:
@@ -210,9 +245,17 @@ commands of its own, as sessions do:
 - [x] `/skills` and `/plugins` show those of the session's agent.
 - [x] `codex-ide-claude-skills` and `codex-ide-claude-plugins` show Claude's
       from anywhere, without a session.
+- [x] A skill is not switched when other settings than the user's decide about
+      it, or when Claude does not say clearly whether they do.
+- [x] Running sessions reload their plugins after a change, busy ones when
+      their turn ends and before a queued prompt.  Tried with a fake Claude,
+      not yet in a busy session.
 - [ ] Merge them once a default backend can be chosen (section 3)
 - [ ] Choosing a scope: installing plugins, or switching skills, for one
-      project only.  Now both are done for the user.
+      project only.  Now both are done for the user.  Uninstalling a plugin
+      that is installed in several scopes is refused until one can be chosen.
+- [ ] Settings given in `codex-ide-claude-cli-extra-flags` are not heeded by
+      the skill list, which asks a `claude` without these flags.
 - [ ] Plugins that run a command to install: Claude wants it shown to and
       accepted by the user, so codex-ide refuses them for now.
 
@@ -221,6 +264,8 @@ Checked against 2.1.348 by running it:
 - `claude plugin list --available --json` lists the installed plugins and all
   others; the other `claude plugin` commands answer with `--json` too, except
   `details`.
+- It lists a plugin once for each scope it is installed in, and also those
+  installed only for other projects, with their `projectPath`.
 - `get_context_usage` reports the skills with their source, path, and plugin,
   before any prompt.  It leaves out those only the user can run; `initialize`
   has them.
@@ -280,7 +325,8 @@ conversation sees a note only if it is sent with a prompt.
 
 - **Skills have one UI in every session** (2026-12-15, by the user).  The
   backend provides the list and translates a skill with its arguments into
-  what its agent understands.  See section 9.
+  what its agent understands.  Using `$` for this in Claude's sessions is
+  open again; see section 9.
 
 - **No list mixes the plugins of two agents** (2026-12-15, by the user).
 
