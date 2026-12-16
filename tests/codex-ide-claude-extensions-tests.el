@@ -264,7 +264,14 @@ Component inventory
       (codex-ide-claude-extensions-test--write
        (concat project ".claude/settings.local.json")
        "{\"skillOverrides\":{\"mine\":\"off\"}}")
-      (should-error (codex-ide--set-skill-enabled session "mine" t)))))
+      (should-error (codex-ide--set-skill-enabled session "mine" t))
+      ;; Nor does a refusal change other projects.
+      (codex-ide-claude-extensions-test--write
+       (concat project ".claude/settings.local.json")
+       "{\"skillOverrides\":{\"mine\":\"on\"}}")
+      (should-error (codex-ide--set-skill-enabled session "mine" nil)
+                    :type 'user-error)
+      (should-not (file-exists-p file)))))
 
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()
   (codex-ide-claude-extensions-test--with '(("-p" 1 "" "Not logged in\n")

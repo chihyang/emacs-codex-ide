@@ -280,19 +280,25 @@ The first is the user's."
       (when modes (set-file-modes new modes))
       (rename-file new file t))))
 
-(defun codex-ide-claude-extensions--skills-off (directory)
-  "Return the names of the skills that settings switch off in DIRECTORY."
+(defun codex-ide-claude-extensions--skill-overrides (files)
+  "Return what the settings in FILES say about skills, the last one winning.
+The result is an alist of skill names, as symbols, and values."
   (let (values)
-    (dolist (file (codex-ide-claude-extensions--settings-files directory))
+    (dolist (file files values)
       (pcase-dolist (`(,name . ,value)
                      (alist-get 'skillOverrides
                                 (codex-ide-claude-extensions--read-settings
                                  file)))
-        (setf (alist-get name values) value)))
-    (delq nil (mapcar (lambda (entry)
-                        (and (equal (cdr entry) "off")
-                             (symbol-name (car entry))))
-                      values))))
+        (setf (alist-get name values) value)))))
+
+(defun codex-ide-claude-extensions--skills-off (directory)
+  "Return the names of the skills that settings switch off in DIRECTORY."
+  (delq nil (mapcar (lambda (entry)
+                      (and (equal (cdr entry) "off")
+                           (symbol-name (car entry))))
+                    (codex-ide-claude-extensions--skill-overrides
+                     (codex-ide-claude-extensions--settings-files
+                      directory)))))
 
 (defun codex-ide-claude-extensions--skill-query (off)
   "Return the arguments and input with which `claude' reports its skills.
@@ -360,34 +366,33 @@ It leaves out those that are OFF, so they are switched on for this query."
 
 (cl-defmethod codex-ide--set-skill-enabled
   ((session codex-ide-claude-session) name enabled)
-  "Switch the skill NAME on when ENABLED, or off, in the user's settings."
+  "Switch the skill NAME on when ENABLED, or off, in the user's settings.
+Refuse, changing nothing, when the project's settings decide about it."
   (when (string-match-p ":" name)
     (user-error "%s belongs to a plugin; enable or disable the plugin" name))
-  (let* ((directory (codex-ide-session-directory session))
-         (file (car (codex-ide-claude-extensions--settings-files directory)))
-         (settings (codex-ide-claude-extensions--read-settings file))
-         (key (intern name))
-         (overrides (copy-sequence (alist-get 'skillOverrides settings))))
-    ;; Other values say how Claude may use a skill that is on.
-    (when (or (not enabled) (equal (alist-get key overrides) "off"))
-      (setq overrides (assq-delete-all key overrides)))
-    (unless enabled
-      (setq overrides (append overrides (list (cons key "off")))))
-    (cond
-     ((null overrides)
-      (setq settings (assq-delete-all 'skillOverrides settings)))
-     ((assq 'skillOverrides settings)
-      (setcdr (assq 'skillOverrides settings) overrides))
-     (t
-      (setq settings (append settings
-                             (list (cons 'skillOverrides overrides))))))
-    (codex-ide-claude-extensions--write-settings file settings)
-    (unless (eq (not enabled)
-                (and (member name
-                             (codex-ide-claude-extensions--skills-off
-                              directory))
-                     t))
-      (error "The settings of this project decide about %s" name))))
+  (pcase-let* ((`(,file . ,project-files)
+                (codex-ide-claude-extensions--settings-files
+                 (codex-ide-session-directory session)))
+               (key (intern name)))
+    (when (assq key (codex-ide-claude-extensions--skill-overrides
+                     project-files))
+      (user-error "The settings of this project decide about %s" name))
+    (let* ((settings (codex-ide-claude-extensions--read-settings file))
+           (overrides (copy-sequence (alist-get 'skillOverrides settings))))
+      ;; Other values say how Claude may use a skill that is on.
+      (when (or (not enabled) (equal (alist-get key overrides) "off"))
+        (setq overrides (assq-delete-all key overrides)))
+      (unless enabled
+        (setq overrides (append overrides (list (cons key "off")))))
+      (cond
+       ((null overrides)
+        (setq settings (assq-delete-all 'skillOverrides settings)))
+       ((assq 'skillOverrides settings)
+        (setcdr (assq 'skillOverrides settings) overrides))
+       (t
+        (setq settings (append settings
+                               (list (cons 'skillOverrides overrides))))))
+      (codex-ide-claude-extensions--write-settings file settings))))
 
 (provide 'codex-ide-claude-extensions)
 
