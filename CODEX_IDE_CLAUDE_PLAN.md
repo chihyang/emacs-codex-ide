@@ -227,6 +227,9 @@ Checked against 2.1.348 by running it:
 - `skillOverrides` in the settings switches a skill `off`.  Running sessions
   notice.  It has no effect on a plugin's skills.  `update_settings` refuses
   the key, so the settings file is changed.
+- A synced skill has a second name, such as `anthropic-skills:pdf`, which
+  `initialize` reports among its `aliases`.  `skillOverrides` can use either;
+  the second wins.
 - `get_settings` reports the settings that apply, and from which source each
   is.  codex-ide asks it which skills are off, and does not look for project
   settings itself: in a subdirectory or a worktree Claude finds the local file

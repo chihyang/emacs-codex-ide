@@ -130,11 +130,21 @@ Claude reports here how much of a window is used as a percentage."
           ((string-match-p "user" ending) "user")
           ((string-match-p "sync" ending) "synced"))))
 
-(defun codex-ide-claude-payloads-skills (commands details off directory)
+(defun codex-ide-claude-payloads--skill-on-p (names overrides)
+  "Return non-nil when OVERRIDES leave the skill with NAMES switched on.
+NAMES starts with its own.  Claude heeds the others first."
+  (not (equal (cdr (seq-some (lambda (name) (assq (intern name) overrides))
+                             (append (cdr names) (list (car names)))))
+              "off")))
+
+(defun codex-ide-claude-payloads-skills
+    (commands details overrides directory)
   "Return the listing of the skills Claude has in DIRECTORY.
 COMMANDS are all those it reports, and DETAILS the `skillFrontmatter' of its
-context usage, which leaves out skills that only the user can run.  OFF are
-the names of the skills that are switched off."
+context usage, which leaves out skills that only the user can run.  OVERRIDES
+are the `skillOverrides' that apply, an alist of names, as symbols, and values.
+A skill's :reference is the list of its names, since a skill that is synced
+has a second one, such as \"anthropic-skills:pdf\", that settings can use."
   (let ((by-name (make-hash-table :test #'equal))
         (listed (make-hash-table :test #'equal))
         (plugins (make-hash-table :test #'equal))
@@ -142,11 +152,13 @@ the names of the skills that are switched off."
     (cl-flet ((add (name command scope path plugin)
                 (puthash name t listed)
                 (push (list :name name
-                            :reference name
-                            :enabled (not (seq-intersection
-                                           (cons name
-                                                 (alist-get 'aliases command))
-                                           off))
+                            :reference (cons name (alist-get 'aliases command))
+                            ;; Claude ignores overrides for plugins' skills.
+                            :enabled (or (equal scope "plugin")
+                                         (codex-ide-claude-payloads--skill-on-p
+                                          (cons name
+                                                (alist-get 'aliases command))
+                                          overrides))
                             :description
                             (and command
                                  (codex-ide-claude-payloads--skill-description

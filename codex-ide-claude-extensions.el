@@ -361,47 +361,48 @@ order.  SETTINGS is an alist of settings for this `claude' only."
 Its `effective' are those that apply, and its `sources' where they are from."
   (car (codex-ide-claude-extensions--ask directory '("get_settings"))))
 
-(defun codex-ide-claude-extensions--skills-off (settings)
-  "Return the names of the skills that SETTINGS switch off."
-  (delq nil (mapcar (lambda (entry)
-                      (and (equal (cdr entry) "off")
-                           (symbol-name (car entry))))
-                    (alist-get 'skillOverrides settings))))
-
 (cl-defmethod codex-ide--list-skills
   ((session codex-ide-claude-session) &optional _force-reload)
   "List the skills Claude has in SESSION's directory, also those switched off."
   (let* ((directory (codex-ide-session-directory session))
-         (off (codex-ide-claude-extensions--skills-off
-               (alist-get 'effective
-                          (codex-ide-claude-extensions--settings directory)))))
+         (overrides (alist-get
+                     'skillOverrides
+                     (alist-get 'effective
+                                (codex-ide-claude-extensions--settings
+                                 directory)))))
     (pcase-let ((`(,start ,usage)
                  (codex-ide-claude-extensions--ask
                   directory '("initialize" "get_context_usage")
                   ;; It leaves out those that are off, so switch them on.
-                  (and off
-                       `((skillOverrides
-                          . ,(mapcar (lambda (name) (cons name "on"))
-                                     off)))))))
+                  (when-let* ((off (seq-filter (lambda (entry)
+                                                 (equal (cdr entry) "off"))
+                                               overrides)))
+                    `((skillOverrides
+                       . ,(mapcar (lambda (entry) (cons (car entry) "on"))
+                                  off)))))))
       (codex-ide-claude-payloads-skills
        (alist-get 'commands start)
        (alist-get 'skillFrontmatter (alist-get 'skills usage))
-       off directory))))
+       overrides directory))))
 
 (cl-defmethod codex-ide--set-skill-enabled
-  ((session codex-ide-claude-session) name enabled)
-  "Switch the skill NAME on when ENABLED, or off, in the user's settings.
-Refuse, changing nothing, when settings that go before them decide about it."
-  (when (string-match-p ":" name)
-    (user-error "%s belongs to a plugin; enable or disable the plugin" name))
-  (let ((file (codex-ide-claude-extensions--user-settings-file))
-        (key (intern name)))
+  ((session codex-ide-claude-session) names enabled)
+  "Switch a skill on when ENABLED, or off, in the user's settings.
+NAMES is the list of its names, its own first.  Refuse, changing nothing, when
+settings that go before the user's mention any of them."
+  (let* ((name (car names))
+         (keys (mapcar #'intern names))
+         (file (codex-ide-claude-extensions--user-settings-file)))
+    (when (string-match-p ":" name)
+      (user-error "%s belongs to a plugin; enable or disable the plugin" name))
     (dolist (source (alist-get 'sources
                                (codex-ide-claude-extensions--settings
                                 (codex-ide-session-directory session))))
       (when (and (not (equal (alist-get 'source source) "userSettings"))
-                 (assq key (alist-get 'skillOverrides
-                                      (alist-get 'settings source))))
+                 (seq-intersection
+                  keys
+                  (mapcar #'car (alist-get 'skillOverrides
+                                           (alist-get 'settings source)))))
         (user-error "Claude's %s decide about %s here"
                     (pcase (alist-get 'source source)
                       ("projectSettings" "project settings")
@@ -410,12 +411,15 @@ Refuse, changing nothing, when settings that go before them decide about it."
                       (other other))
                     name)))
     (let* ((settings (codex-ide-claude-extensions--read-settings file))
-           (overrides (copy-sequence (alist-get 'skillOverrides settings))))
-      ;; Other values say how Claude may use a skill that is on.
-      (when (or (not enabled) (equal (alist-get key overrides) "off"))
-        (setq overrides (assq-delete-all key overrides)))
+           (overrides
+            (seq-remove (lambda (entry)
+                          (and (memq (car entry) keys)
+                               ;; Other values say how Claude may use a skill
+                               ;; that is on.
+                               (or (not enabled) (equal (cdr entry) "off"))))
+                        (alist-get 'skillOverrides settings))))
       (unless enabled
-        (setq overrides (append overrides (list (cons key "off")))))
+        (setq overrides (append overrides (list (cons (car keys) "off")))))
       (cond
        ((null overrides)
         (setq settings (assq-delete-all 'skillOverrides settings)))

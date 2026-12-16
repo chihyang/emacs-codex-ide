@@ -103,7 +103,7 @@ Each is (NAME . SKILL-OVERRIDES), the strongest last."
              ((name . "tool:manual") (description . "(tool) Only by hand"))
              ((name . "pdf") (description . "PDFs (claude.ai sync)")
               (descriptionEnding . " (claude.ai sync)")
-              (aliases . ["synced:pdf"]))
+              (aliases . ["anthropic-skills:pdf"]))
              ((name . "context") (builtin . t))])))
      ("get_context_usage"
       . ((skills
@@ -261,7 +261,7 @@ Component inventory
   (codex-ide-claude-extensions-test--with
       `(("-p" 0 ,(concat
                   (codex-ide-claude-extensions-test--settings
-                   '("userSettings" (synced:pdf . "off") (mine . "off"))
+                   '("userSettings" (anthropic-skills:pdf . "off") (mine . "off"))
                    '("projectSettings" (mine . "on")))
                   (codex-ide-claude-extensions-test--skills))
          ""))
@@ -288,7 +288,7 @@ Component inventory
                                        :object-type 'alist)))
       (should (eq (alist-get 'disableAllHooks settings) t))
       (should (equal (alist-get 'skillOverrides settings)
-                     '((synced:pdf . "on")))))))
+                     '((anthropic-skills:pdf . "on")))))))
 
 (ert-deftest codex-ide-claude-extensions-switches-skills-in-the-settings ()
   (codex-ide-claude-extensions-test--with
@@ -308,15 +308,60 @@ Component inventory
 "))
       (codex-ide-claude-extensions-test--write file text)
       (set-file-modes file #o600)
-      (codex-ide--set-skill-enabled session "mine" nil)
-      (should (equal (codex-ide-claude-extensions--skills-off
-                      (codex-ide-claude-extensions--read-settings file))
-                     '("mine")))
+      (codex-ide--set-skill-enabled session '("mine") nil)
+      (should (equal (alist-get 'skillOverrides
+                                (codex-ide-claude-extensions--read-settings
+                                 file))
+                     '((mine . "off"))))
       (should (= (file-modes file) #o600))
       ;; Everything else is kept, so switching it on restores the file.
-      (codex-ide--set-skill-enabled session "mine" t)
+      (codex-ide--set-skill-enabled session '("mine") t)
       (should (equal (codex-ide-claude-extensions-test--read file) text))
       (should (equal (directory-files home nil "settings") '("settings.json"))))))
+
+(ert-deftest codex-ide-claude-extensions-heeds-both-names-of-a-skill ()
+  ;; As Claude does: the second name wins, and a plugin's skill stays on.
+  (pcase-dolist (`(,overrides ,pdf)
+                 '((nil t)
+                   (((pdf . "off")) nil)
+                   (((anthropic-skills:pdf . "off")) nil)
+                   (((pdf . "on") (anthropic-skills:pdf . "off")) nil)
+                   (((pdf . "off") (anthropic-skills:pdf . "on")) t)))
+    (let ((skills (plist-get
+                   (codex-ide-claude-payloads-skills
+                    '(((name . "pdf") (aliases . ("anthropic-skills:pdf")))
+                      ((name . "tool:run")))
+                    nil (cons '(tool:run . "off") overrides) "/tmp/")
+                   :skills)))
+      (should (eq (and (plist-get (car skills) :enabled) t) pdf))
+      (should (equal (plist-get (car skills) :reference)
+                     '("pdf" "anthropic-skills:pdf")))
+      (should (plist-get (cadr skills) :enabled))))
+  (codex-ide-claude-extensions-test--with
+      `(("-p" 0 ,(codex-ide-claude-extensions-test--settings '("userSettings"))
+         ""))
+    (let ((file (concat home "settings.json"))
+          (names '("pdf" "anthropic-skills:pdf")))
+      (cl-flet ((overrides ()
+                  (alist-get 'skillOverrides
+                             (codex-ide-claude-extensions--read-settings
+                              file))))
+        (codex-ide-claude-extensions-test--write
+         file "{\"skillOverrides\":{\"anthropic-skills:pdf\":\"off\",\"x\":\"off\"}}")
+        (codex-ide--set-skill-enabled session names t)
+        (should (equal (overrides) '((x . "off"))))
+        (codex-ide-claude-extensions-test--write
+         file "{\"skillOverrides\":{\"anthropic-skills:pdf\":\"on\"}}")
+        (codex-ide--set-skill-enabled session names nil)
+        (should (equal (overrides) '((pdf . "off"))))
+        ;; Other settings decide by either name.
+        (setq outputs
+              `(("-p" 0 ,(codex-ide-claude-extensions-test--settings
+                          '("localSettings" (anthropic-skills:pdf . "off")))
+                 "")))
+        (should-error (codex-ide--set-skill-enabled session names t)
+                      :type 'user-error)
+        (should (equal (overrides) '((pdf . "off"))))))))
 
 (ert-deftest codex-ide-claude-extensions-refuses-what-it-cannot-switch ()
   (codex-ide-claude-extensions-test--with
@@ -325,23 +370,23 @@ Component inventory
                   '("localSettings" (on . "on") (off . "off")))
          ""))
     (let ((file (concat home "settings.json")))
-      (should-error (codex-ide--set-skill-enabled session "tool:run" nil)
+      (should-error (codex-ide--set-skill-enabled session '("tool:run") nil)
                     :type 'user-error)
       ;; What goes before the user's settings decides, wherever Claude found
       ;; it, and a refusal does not change other projects.
-      (should-error (codex-ide--set-skill-enabled session "on" nil)
+      (should-error (codex-ide--set-skill-enabled session '("on") nil)
                     :type 'user-error)
-      (should-error (codex-ide--set-skill-enabled session "off" t)
+      (should-error (codex-ide--set-skill-enabled session '("off") t)
                     :type 'user-error)
       (should-not (file-exists-p file))
       ;; Settings that cannot be read are never overwritten.
       (codex-ide-claude-extensions-test--write file "{ broken")
-      (should-error (codex-ide--set-skill-enabled session "mine" nil))
+      (should-error (codex-ide--set-skill-enabled session '("mine") nil))
       (should (equal (codex-ide-claude-extensions-test--read file) "{ broken"))
       ;; Nor is anything written when Claude does not say what applies.
       (delete-file file)
       (setq outputs '(("-p" 1 "" "Too old\n")))
-      (should-error (codex-ide--set-skill-enabled session "mine" nil))
+      (should-error (codex-ide--set-skill-enabled session '("mine") nil))
       (should-not (file-exists-p file)))))
 
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()
