@@ -244,6 +244,18 @@
     (should-not codex-ide-session-list--hidden-marks)
     (should (= (codex-ide-session-list-forget-hidden-marks) 0))))
 
+(ert-deftest codex-ide-session-list-rows-are-one-line ()
+  (should (equal (substring-no-properties
+                  (codex-ide-session-list-cell "One.  \n\n  Two.\r\nThree" nil))
+                 "One. Two. Three")))
+
+(ert-deftest codex-ide-session-list-allows-line-numbers-beside-long-rows ()
+  (let ((default (default-value 'line-number-display-limit-width)))
+    (with-temp-buffer
+      (codex-ide-session-list-mode)
+      (should (> line-number-display-limit-width 10000)))
+    (should (= (default-value 'line-number-display-limit-width) default))))
+
 (provide 'codex-ide-session-list-tests)
 
 ;;; codex-ide-session-list-tests.el ends here

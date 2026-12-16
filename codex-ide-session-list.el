@@ -76,11 +76,20 @@
 
 (define-derived-mode codex-ide-session-list-mode tabulated-list-mode "Codex-Session-List"
   "Parent mode for Codex session list buffers."
+  ;; Rows with long descriptions, though truncated on screen, otherwise make
+  ;; the mode line show ?? as the line number.
+  (setq-local line-number-display-limit-width
+              (max 100000 line-number-display-limit-width))
   (codex-ide-disable-line-numbers))
 
 (defun codex-ide-session-list-cell (text face)
-  "Return TEXT propertized with FACE for a tabulated list cell."
-  (propertize (or text "") 'face face))
+  "Return TEXT propertized with FACE for a tabulated list cell.
+Line breaks become spaces, since a row is one line."
+  (setq text (or text ""))
+  ;; Lists can have tens of thousands of rows, few with line breaks.
+  (when (string-match-p "[\n\r]" text)
+    (setq text (replace-regexp-in-string "[ \t]*[\n\r][ \t\n\r]*" " " text)))
+  (propertize text 'face face))
 
 (defvar-local codex-ide-session-list-filters nil
   "The list's active filter, represented as a zero- or one-element list.
