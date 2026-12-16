@@ -16,9 +16,8 @@
 
 (require 'seq)
 (require 'codex-ide-core)
+(require 'codex-ide-log)
 (require 'codex-ide-protocol)
-
-(declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
 
 ;; Session metadata:
 ;;   :skills-list        the skills last received, as
