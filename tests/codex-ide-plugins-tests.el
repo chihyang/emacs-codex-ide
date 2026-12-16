@@ -417,7 +417,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                (lambda (session kind plugin callback)
                  (push (list session kind (plist-get plugin :id)) actions)
                  (funcall callback '((status . "ok")) nil)))
-              ((symbol-function 'codex-ide-plugins--refresh-completion-caches)
+              ((symbol-function 'codex-ide--backend-skills-changed-everywhere)
                #'ignore)
               ((symbol-function 'codex-ide-plugins--browser-buffer) #'ignore)
               ;; Codex's installed list can lag behind a remote install, so
@@ -616,7 +616,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                    (push (list session kind (plist-get plugin :id)) actions)
                    (funcall callback '((status . "ok")) nil)))
                 ((symbol-function
-                  'codex-ide-plugins--refresh-completion-caches)
+                  'codex-ide--backend-skills-changed-everywhere)
                  #'ignore)
                 ((symbol-function 'codex-ide-plugins--start-load)
                  (lambda (&rest _) (setq reloaded t)))
@@ -826,7 +826,7 @@ Binds `list-callback', `list-force', and `list-calls' for BODY."
                      (push (list session kind (plist-get plugin :id)) actions)
                      (funcall callback '((status . "ok")) nil)))
                   ((symbol-function
-                    'codex-ide-plugins--refresh-completion-caches)
+                    'codex-ide--backend-skills-changed-everywhere)
                    #'ignore)
                   ((symbol-function 'codex-ide-plugins--browser-buffer)
                    (lambda (&optional _backend) buffer))

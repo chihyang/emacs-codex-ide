@@ -34,7 +34,6 @@
 (require 'subr-x)
 (require 'codex-ide-context)
 (require 'codex-ide-core)
-(require 'codex-ide-mention)
 (require 'codex-ide-errors)
 (require 'codex-ide-header)
 (require 'codex-ide-log)
@@ -43,6 +42,7 @@
 (require 'codex-ide-plan)
 (require 'codex-ide-protocol)
 (require 'codex-ide-protocol-receive)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-renderer)
 (require 'codex-ide-session-mode)
 (require 'codex-ide-threads)
@@ -280,7 +280,7 @@ for a later resume."
   (codex-ide--initialize-app-server session)
   (codex-ide--set-session-status session "idle" 'initialized)
   (unless (codex-ide--query-only-session-p session)
-    (codex-ide-mention-refresh-skill-cache session))
+    (codex-ide--refresh-backend-skills session))
   (codex-ide-log-message session "Initialization complete")
   (codex-ide--update-header-line session))
 
@@ -711,7 +711,7 @@ new Codex working directory."
     (codex-ide--session-metadata-put session :session-context-sent t)
     (codex-ide--remember-thread-model session thread-read)
     (codex-ide--update-header-line session)
-    (codex-ide-mention-refresh-skill-cache session)
+    (codex-ide--refresh-backend-skills session)
     session))
 
 ;;;###autoload

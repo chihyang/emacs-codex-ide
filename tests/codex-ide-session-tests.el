@@ -280,7 +280,7 @@
                      (lambda (_session method params)
                        (should (equal method "thread/unsubscribe"))
                        (setq unsubscribed (alist-get 'threadId params))))
-                    ((symbol-function 'codex-ide-mention-refresh-skill-cache)
+                    ((symbol-function 'codex-ide--refresh-backend-skills)
                      #'ignore)
                     ((symbol-function 'codex-ide--update-header-line)
                      #'ignore))

@@ -296,7 +296,7 @@
 						 (lambda (session path value)
 						   (push (list session path value) writes)))
 						((symbol-function
-						  'codex-ide-skills--refresh-completion-caches)
+						  'codex-ide--backend-skills-changed-everywhere)
 						 #'ignore)
 						((symbol-function 'codex-ide-skills--refresh-list)
 						 (lambda () (setq refreshed t))))

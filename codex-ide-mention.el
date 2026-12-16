@@ -16,9 +16,8 @@
 (require 'subr-x)
 (require 'codex-ide-core)
 (require 'codex-ide-protocol)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-utils)
-
-(declare-function codex-ide-log-message "codex-ide-log" (session format-string &rest args))
 
 (defgroup codex-ide-mention nil
   "Prompt mention completion for Codex IDE prompts."
@@ -36,12 +35,6 @@
 The `skill', `file', and `directory' providers are implemented.  The plugin
 entry reserves the remaining `@' provider shape without enabling it.")
 
-(defconst codex-ide-mention--skills-cache-key :skills-list)
-(defconst codex-ide-mention--skills-cache-errors-key :skills-list-errors)
-(defconst codex-ide-mention--skills-cache-state-key :skills-list-state)
-(defconst codex-ide-mention--skills-cache-token-key :skills-list-token)
-(defconst codex-ide-mention--skills-cache-fetched-at-key
-  :skills-list-fetched-at)
 (defconst codex-ide-mention--binding-property
   'codex-ide-mention-binding
   "Text property used to remember a selected mention binding.")
@@ -64,131 +57,11 @@ entry reserves the remaining `@' provider shape without enabling it.")
            codex-ide--session)
       (codex-ide--get-default-session-for-current-buffer)))
 
-(defun codex-ide-mention--skill-enabled-p (skill)
-  "Return non-nil when SKILL should be offered in completion."
-  (plist-get skill :enabled))
-
-(defun codex-ide-mention--store-skill-cache (session normalized)
-  "Store the skills listing NORMALIZED in SESSION metadata.
-NORMALIZED is as `codex-ide-protocol-payloads-skills' returns it."
-  (let* ((skills (plist-get normalized :skills))
-         (errors (plist-get normalized :errors)))
-    (codex-ide--session-metadata-put
-     session
-     codex-ide-mention--skills-cache-key
-     skills)
-    (codex-ide--session-metadata-put
-     session
-     codex-ide-mention--skills-cache-errors-key
-     errors)
-    (codex-ide--session-metadata-put
-     session
-     codex-ide-mention--skills-cache-state-key
-     'ready)
-    (codex-ide--session-metadata-put
-     session
-     codex-ide-mention--skills-cache-fetched-at-key
-     (float-time))
-    (codex-ide-log-message
-     session
-     "Skill completion cache refreshed: %d skills%s"
-     (length skills)
-     (if errors
-         (format ", %d errors" (length errors))
-       ""))))
-
-(defun codex-ide-mention-refresh-skill-cache (&optional session force-reload)
-  "Refresh SESSION's skill completion cache asynchronously.
-When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when (and session
-             (process-live-p (codex-ide-session-process session)))
-    (let ((token (list 'skills-list (float-time))))
-      (codex-ide--session-metadata-put
-       session
-       codex-ide-mention--skills-cache-token-key
-       token)
-      (codex-ide--session-metadata-put
-       session
-       codex-ide-mention--skills-cache-state-key
-       'loading)
-      (codex-ide-log-message
-       session
-       "Refreshing skill completion cache%s"
-       (if force-reload " with forceReload" ""))
-      (codex-ide--list-skills-async
-       session
-       force-reload
-       (lambda (result error)
-         (when (eq (codex-ide--session-metadata-get
-                    session
-                    codex-ide-mention--skills-cache-token-key)
-                   token)
-           (codex-ide--session-metadata-put
-            session
-            codex-ide-mention--skills-cache-token-key
-            nil)
-           (if error
-               (progn
-                 (codex-ide--session-metadata-put
-                  session
-                  codex-ide-mention--skills-cache-state-key
-                  'error)
-                 (codex-ide-log-message
-                  session
-                  "Skill completion cache refresh failed: %s"
-                  (or (codex-ide--request-error-message error)
-                      (format "%S" error))))
-             (codex-ide-mention--store-skill-cache session result))))))))
-
-(defun codex-ide-mention-invalidate-skill-cache (&optional session)
-  "Mark SESSION's skill completion cache stale."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when session
-    (codex-ide--session-metadata-put
-     session
-     codex-ide-mention--skills-cache-state-key
-     'stale)))
-
-(defun codex-ide-mention-refresh-skill-cache-after-change (&optional session)
-  "Refresh SESSION's skill completion cache after a `skills/changed' event."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when session
-    (codex-ide-mention-invalidate-skill-cache session)
-    (codex-ide-mention-refresh-skill-cache session t)))
-
-(defun codex-ide-mention--cached-skills (&optional session)
-  "Return cached skills for SESSION, triggering a background fetch if needed."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when session
-    (let ((state (codex-ide--session-metadata-get
-                  session
-                  codex-ide-mention--skills-cache-state-key)))
-      (when (or (null state) (eq state 'stale))
-        (codex-ide-mention-refresh-skill-cache
-         session
-         (eq state 'stale))))
-    (codex-ide--session-metadata-get
-     session
-     codex-ide-mention--skills-cache-key)))
-
-(defun codex-ide-mention--stored-skills (&optional session)
-  "Return cached skills for SESSION without triggering a background fetch."
-  (setq session (or session (codex-ide-mention--current-session)))
-  (when session
-    (codex-ide--session-metadata-get
-     session
-     codex-ide-mention--skills-cache-key)))
-
-(defun codex-ide-mention--available-skills (&optional session)
-  "Return enabled cached skills for SESSION."
-  (seq-filter #'codex-ide-mention--skill-enabled-p
-              (codex-ide-mention--cached-skills session)))
-
-(defun codex-ide-mention--available-stored-skills (&optional session)
-  "Return enabled cached skills for SESSION without triggering a fetch."
-  (seq-filter #'codex-ide-mention--skill-enabled-p
-              (codex-ide-mention--stored-skills session)))
+(defun codex-ide-mention--available-skills (&optional session no-refresh)
+  "Return the skills that can be mentioned in SESSION.
+NO-REFRESH is as for `codex-ide--backend-skills'."
+  (when-let* ((session (or session (codex-ide-mention--current-session))))
+    (codex-ide--backend-skills session no-refresh)))
 
 (defun codex-ide-mention--skill-description (skill)
   "Return a completion annotation description for SKILL."
@@ -315,7 +188,7 @@ When FORCE-RELOAD is non-nil, ask app-server to re-scan skills from disk."
             (when-let* ((skill-path (codex-ide-mention--skill-path skill)))
               (equal normalized
                      (codex-ide-mention--normalize-skill-path skill-path))))
-          (codex-ide-mention--available-stored-skills session)))))
+          (codex-ide-mention--available-skills session t)))))
 
 (defun codex-ide-mention--linked-skill-mention-p (mention &optional session)
   "Return non-nil when MENTION safely names a skill target."
@@ -1077,7 +950,7 @@ Only `$' skill mentions produce input parts today.  The parts are as
                     (lambda (mention)
                       (eq (plist-get mention :kind) 'skill))
                     (codex-ide-mention--collect-mentions source session)))
-         (skills (codex-ide-mention--available-stored-skills session)))
+         (skills (codex-ide-mention--available-skills session t)))
     (delq nil
           (mapcar #'codex-ide-mention--skill-input-item
                   (codex-ide-mention--resolve-mentions

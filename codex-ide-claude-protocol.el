@@ -40,6 +40,7 @@
 (require 'codex-ide-protocol)
 (require 'codex-ide-protocol-receive)
 (require 'codex-ide-protocol-requests)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-protocol-turn-config)
 
 (defvar codex-ide-request-timeout)
@@ -892,6 +893,7 @@ has done so."
                               commands))))
     (unless (equal skills (codex-ide--session-metadata-get session :claude-skills))
       (codex-ide--session-metadata-put session :claude-skills skills)
+      (codex-ide--backend-skills-changed session)
       (funcall codex-ide-protocol-receive-event-function
                session 'skills-changed nil))))
 

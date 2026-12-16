@@ -588,7 +588,7 @@ is used as the app-server interface short description."
   (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
         (session (make-codex-ide-session))
         refreshed)
-    (cl-letf (((symbol-function 'codex-ide-mention-refresh-skill-cache)
+    (cl-letf (((symbol-function 'codex-ide--refresh-backend-skills)
                (lambda (&rest _)
                  (setq refreshed t))))
       (should-not (append (codex-ide-mention-input-items
@@ -899,74 +899,6 @@ is used as the app-server interface short description."
                      decoded)))
       (should (equal (substring-no-properties decoded) "$imagegen now"))
       (should (equal (plist-get binding :path) "/virtual/imagegen")))))
-
-(ert-deftest codex-ide-mention-refresh-skill-cache-stores-async-result ()
-  (let ((codex-ide--session-metadata (make-hash-table :test 'eq))
-        (session (make-codex-ide-session
-                  :directory "/tmp/project"
-                  :process 'process))
-        force-reload-seen)
-    (cl-letf (((symbol-function 'process-live-p)
-               (lambda (_process) t))
-              ((symbol-function 'codex-ide-log-message)
-               (lambda (&rest _) nil))
-              ((symbol-function 'codex-ide--list-skills-async)
-               (lambda (_session force-reload callback)
-                 (setq force-reload-seen force-reload)
-                 (funcall callback
-                          (codex-ide-protocol-payloads-skills
-                          `((data . (((cwd . "/tmp/project")
-                                      (errors . nil)
-                                      (skills . (,(codex-ide-mention-test--raw-skill
-                                                   "imagegen"
-                                                   "Generate images."
-                                                   t))))))))
-                          nil))))
-      (codex-ide-mention-refresh-skill-cache session t))
-    (should force-reload-seen)
-    (should (equal (codex-ide-mention--skill-names session) '("imagegen")))))
-
-(ert-deftest codex-ide-initialize-session-warms-mention-cache ()
-  (let ((project-dir (codex-ide-test--make-temp-project))
-        warmed)
-    (codex-ide-test-with-fixture project-dir
-      (codex-ide-test-with-fake-processes
-       (let ((session (codex-ide--create-process-session)))
-         (cl-letf (((symbol-function 'codex-ide--request-sync)
-                    (lambda (_session method _params)
-                      (should (equal method "initialize"))
-                      '((ok . t))))
-                   ((symbol-function 'codex-ide-mention-refresh-skill-cache)
-                    (lambda (target-session &optional force-reload)
-                      (setq warmed (list target-session force-reload)))))
-           (codex-ide--initialize-session session)
-           (should (equal warmed (list session nil)))))))))
-
-(ert-deftest codex-ide-skills-changed-refreshes-mention-cache ()
-  (codex-ide-test-with-fixture temporary-file-directory
-    (with-temp-buffer
-      (let ((session (make-codex-ide-session
-                      :buffer (current-buffer)
-                      :directory default-directory
-                      :thread-id "thread-1"
-                      :status "idle"))
-            refreshed events)
-        (setq-local codex-ide--session session)
-        (let ((codex-ide-session-event-hook
-               (list (lambda (event event-session _payload)
-                       (push (list event event-session) events)))))
-          (cl-letf (((symbol-function 'codex-ide-log-message)
-                     (lambda (&rest _) nil))
-                    ((symbol-function
-                      'codex-ide-mention-refresh-skill-cache-after-change)
-                     (lambda (target-session)
-                       (setq refreshed target-session))))
-            (codex-ide--handle-notification
-             session
-             '((method . "skills/changed")
-               (params . nil)))))
-        (should (eq refreshed session))
-        (should (equal events (list (list 'skills-changed session))))))))
 
 (provide 'codex-ide-mention-tests)
 

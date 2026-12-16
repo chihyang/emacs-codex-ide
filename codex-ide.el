@@ -329,6 +329,7 @@ thread-list limit."
 (require 'codex-ide-log)
 (require 'codex-ide-websocket)
 (require 'codex-ide-protocol)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-compaction)
 (require 'codex-ide-mention)
 (require 'codex-ide-context)

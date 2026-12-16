@@ -6616,10 +6616,6 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 	   (codex-ide--schedule-live-usage-refresh session)
            (codex-ide-usage-note-updated session 'quota)))
         ('skills-changed
-         (codex-ide-log-message
-          session
-          "Skills changed; refreshing skill completion cache")
-         (codex-ide-mention-refresh-skill-cache-after-change session)
          (codex-ide--run-session-event 'skills-changed session))
 	('turn-started
 	 (let ((turn-id (plist-get data :turn-id)))

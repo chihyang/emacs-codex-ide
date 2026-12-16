@@ -16,6 +16,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-session-list)
 (require 'codex-ide-help)
 (require 'codex-ide-utils)
@@ -958,13 +959,6 @@ When GENERIC-ACTION is non-nil, apply it only to generic marks."
                         (if (= count 1) "plugin" "plugins")) parts))))
     (yes-or-no-p (concat (string-join (nreverse parts) " and ") "? "))))
 
-(defun codex-ide-plugins--refresh-completion-caches ()
-  "Refresh skill mention caches for live non-query sessions."
-  (dolist (session codex-ide--sessions)
-    (when (and (not (codex-ide-session-query-only session))
-               (process-live-p (codex-ide-session-process session)))
-      (codex-ide-mention-refresh-skill-cache-after-change session))))
-
 (defun codex-ide-plugins--show-failures (failures backend &optional hint)
   "Show FAILURES of operations on BACKEND's plugins, ending with HINT."
   (let ((buffer (get-buffer-create (codex-ide-plugins--buffer-name
@@ -1053,7 +1047,7 @@ SUCCEEDED lists the actions that succeeded.  The rows of their plugins are
 updated in the plugin list BUFFER when it is non-nil, and an open detail
 view of one of them is updated as well.  HINT ends the failure report."
   (when succeeded
-    (codex-ide-plugins--refresh-completion-caches)
+    (codex-ide--backend-skills-changed-everywhere)
     (codex-ide-plugins-detail--apply-actions succeeded backend)
     (when (buffer-live-p buffer)
       (with-current-buffer buffer

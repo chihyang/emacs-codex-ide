@@ -48,7 +48,8 @@
 ;;              `codex-ide--reasoning-effort-options',
 ;;              `codex-ide--list-collaboration-modes',
 ;;              `codex-ide--read-rate-limits'
-;;   Extensions `codex-ide--list-skills', `codex-ide--set-skill-enabled',
+;;   Extensions `codex-ide--backend-skills' (in codex-ide-protocol-skills.el),
+;;              `codex-ide--list-skills', `codex-ide--set-skill-enabled',
 ;;              `codex-ide--backend-slash-commands',
 ;;              `codex-ide--backend-slash-command-p',
 ;;              `codex-ide--list-plugins', `codex-ide--read-plugin',

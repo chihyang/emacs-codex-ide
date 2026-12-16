@@ -19,6 +19,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-session-list)
 (require 'codex-ide-help)
 (require 'codex-ide-utils)
@@ -606,13 +607,6 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
                          (if (= disable-count 1) "skill" "skills"))
                "")))))
 
-(defun codex-ide-skills--refresh-completion-caches ()
-  "Refresh skill mention caches for live non-query sessions."
-  (dolist (session codex-ide--sessions)
-    (when (and (not (codex-ide-session-query-only session))
-               (process-live-p (codex-ide-session-process session)))
-      (codex-ide-mention-refresh-skill-cache-after-change session))))
-
 (defun codex-ide-skills--show-failures (failures)
   "Show skill operation FAILURES in a diagnostic buffer."
   (let ((buffer (get-buffer-create
@@ -649,7 +643,7 @@ When GENERIC-ACTION is non-nil, use it only for generic marks."
             (error (push (cons name err) failures)))))
       (when succeeded
         (codex-ide-skills--clear-marks succeeded)
-        (codex-ide-skills--refresh-completion-caches)
+        (codex-ide--backend-skills-changed-everywhere)
         (setq codex-ide-skills--force-reload t)
         (codex-ide-skills--refresh-list))
       (when failures

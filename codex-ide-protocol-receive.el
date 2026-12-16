@@ -31,6 +31,7 @@
 (require 'codex-ide-protocol)
 (require 'codex-ide-protocol-events)
 (require 'codex-ide-protocol-requests)
+(require 'codex-ide-protocol-skills)
 (require 'codex-ide-protocol-turn-config)
 
 (defvar codex-ide--current-transcript-log-marker)
@@ -115,6 +116,8 @@ to `codex-ide-protocol-receive-event-function' when it concerns SESSION."
           (funcall codex-ide-protocol-receive-event-function
                    session 'model-changed ui-data))
         (codex-ide-protocol-turn-config-check session (car event) data)
+        (when (eq (car event) 'skills-changed)
+          (codex-ide--backend-skills-changed session))
         (codex-ide-protocol-receive--log-event session (car event) data)
         (funcall codex-ide-protocol-receive-event-function
                  session (car event) ui-data)))))
