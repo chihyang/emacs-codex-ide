@@ -54,6 +54,16 @@
                             :thread-id)
                  "thr-3")))
 
+(ert-deftest codex-ide-protocol-events-translate-tells-how-a-turn-ended ()
+  (dolist (case '(("completed" . completed) ("failed" . failed)
+                  ("interrupted" . interrupted) (nil . completed)))
+    (should (eq (plist-get (cdr (codex-ide-protocol-events-translate
+                                 "turn/completed"
+                                 `((turn . ((id . "t")
+                                            (status . ,(car case)))))))
+                           :outcome)
+                (cdr case)))))
+
 (ert-deftest codex-ide-protocol-events-translate-normalizes-status ()
   (should (equal (plist-get (cdr (codex-ide-protocol-events-translate
                                   "thread/status/changed"

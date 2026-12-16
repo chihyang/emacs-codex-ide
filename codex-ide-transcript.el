@@ -5065,9 +5065,11 @@ Return non-nil when BUFFER is a Codex transcript and the reveal was handled."
    'error)
   (codex-ide--insert-input-prompt session prompt))
 
-(defun codex-ide--finish-turn (&optional session closing-note)
+(defun codex-ide--finish-turn (&optional session closing-note outcome)
   "Reset SESSION after a turn and reopen the prompt.
-When CLOSING-NOTE is non-nil, append it before restoring the prompt."
+When CLOSING-NOTE is non-nil, append it before restoring the prompt.
+OUTCOME is how the turn ended, as in the event `turn-completed'; by default it
+failed if there is a CLOSING-NOTE."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -5097,7 +5099,8 @@ When CLOSING-NOTE is non-nil, append it before restoring the prompt."
      'turn-completed
      session
      :turn-id turn-id
-     :closing-note closing-note)
+     :closing-note closing-note
+     :outcome (or outcome (if closing-note 'failed 'completed)))
     (cond
      ((and active-prompt queued-prompt)
       (codex-ide--refresh-running-input-display session))
@@ -6764,7 +6767,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
                    (codex-ide-log-message session "Turn completed after interrupt request"))
 		 (codex-ide--finish-turn
                   session
-                  (when interrupted "[Agent interrupted]"))
+                  (when interrupted "[Agent interrupted]")
+                  (if interrupted 'interrupted (plist-get data :outcome)))
 		 (codex-ide--maybe-submit-queued-prompt session))
              (codex-ide-log-message
               session
