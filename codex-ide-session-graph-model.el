@@ -120,7 +120,7 @@
 
 ;;; Identifiers and classification
 
-(defun codex-ide-graph-node-id (thread-id item-id)
+(defun codex-ide-graph-make-node-id (thread-id item-id)
   "Return the node id for ITEM-ID in THREAD-ID."
   (format "%s/%s" thread-id item-id))
 
@@ -319,11 +319,11 @@ item id."
          (item-id (if (and own-id
                            (not (codex-ide-graph-node
                                  graph
-                                 (codex-ide-graph-node-id thread-id own-id))))
+                                 (codex-ide-graph-make-node-id thread-id own-id))))
                       own-id
                     (codex-ide-stored-item-fallback-id turn-id index))))
     (codex-ide-graph-node--make
-     :id (codex-ide-graph-node-id thread-id item-id)
+     :id (codex-ide-graph-make-node-id thread-id item-id)
      :type (codex-ide-graph-item-type item)
      :properties (list :thread-id thread-id
                        :turn-id turn-id

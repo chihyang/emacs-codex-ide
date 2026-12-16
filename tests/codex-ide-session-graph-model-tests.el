@@ -124,6 +124,15 @@ It has two turns.  Together they hold one item of every ThreadItem type."
                      (sort (copy-sequence (codex-ide-graph-roots graph))
                            #'string<))))))
 
+;; A function with an accessor's name replaces it, or is replaced by it,
+;; depending on the Emacs version and on how the file was compiled.
+(ert-deftest codex-ide-graph-node-id-is-the-accessor ()
+  (should (equal (codex-ide-graph-make-node-id "t" "i") "t/i"))
+  ;; `funcall' of a variable, since a direct call may be inlined.
+  (let ((accessor (intern "codex-ide-graph-node-id")))
+    (should (equal (funcall accessor (codex-ide-graph-node--make :id "t/i"))
+                   "t/i"))))
+
 (ert-deftest codex-ide-session-graph-model-builds-from-thread-read ()
   (let* ((thread-read
           `((thread
