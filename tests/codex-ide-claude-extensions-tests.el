@@ -162,6 +162,48 @@ the newest first, and `home' and `project', two new directories."
                        "is already disabled"))
         (should (= (length reloads) 2))))))
 
+(ert-deftest codex-ide-claude-extensions-refuses-to-guess-a-scope ()
+  (codex-ide-claude-extensions-test--with
+      `(("list" 0 ,(json-encode
+                    '[((id . "tool@market") (scope . "user"))
+                      ((id . "tool@market") (scope . "project"))])
+         "")
+        ("uninstall" 0 "{\"outcome\":\"ok\"}" ""))
+    (let (result)
+      (codex-ide--uninstall-plugin-async
+       session "tool@market" (lambda (&rest args) (setq result args)))
+      (should (string-match-p "user, project"
+                              (codex-ide--request-error-message
+                               (cadr result))))
+      (should-not (seq-some (lambda (call) (member "uninstall" call))
+                            calls)))))
+
+(ert-deftest codex-ide-claude-extensions-ignores-installs-of-other-projects ()
+  (let ((list '[((id . "both@market") (scope . "user"))
+                ((id . "both@market") (scope . "project")
+                 (projectPath . "/elsewhere"))
+                ((id . "theirs@market") (scope . "project") (enabled . t)
+                 (projectPath . "/elsewhere"))]))
+    (codex-ide-claude-extensions-test--with
+        `(("--available" 0 ,(json-encode `((installed . ,list)
+                                           (available . [])))
+           "")
+          ("list" 0 ,(json-encode list) "")
+          ("uninstall" 0 "{\"outcome\":\"ok\"}" ""))
+      (should (equal (mapcar (lambda (plugin) (plist-get plugin :id))
+                             (plist-get (codex-ide--installed-plugins session)
+                                        :plugins))
+                     '("both@market")))
+      ;; They can still be installed here.
+      (let ((theirs (seq-find (lambda (plugin)
+                                (equal (plist-get plugin :id) "theirs@market"))
+                              (plist-get (codex-ide--list-plugins session)
+                                         :plugins))))
+        (should (codex-ide-plugins--action-applies-p 'install theirs)))
+      (codex-ide--uninstall-plugin-async session "both@market" #'ignore)
+      (should (equal (car calls) '("plugin" "uninstall" "--scope" "user"
+                                   "--json" "--" "both@market"))))))
+
 (ert-deftest codex-ide-claude-extensions-reads-what-a-plugin-contains ()
   (codex-ide-claude-extensions-test--with
       '(("details" 0 "codex 1.0.6

@@ -223,29 +223,44 @@
       (should (equal (alist-get 'text (car (last content)))
                      "/context all of it")))))
 
-(ert-deftest codex-ide-claude-reloads-plugins-again-after-the-turn ()
+(ert-deftest codex-ide-claude-reloads-plugins-before-a-queued-prompt ()
   (codex-ide-claude-test-with-session session
-    (cl-flet ((requests ()
-                (seq-filter (lambda (message)
-                              (equal (alist-get 'subtype
-                                                (alist-get 'request message))
-                                     "reload_plugins"))
-                            (codex-ide-claude-test--sent session))))
-      (let ((codex-ide-claude-test--silent '("reload_plugins")))
+    (let ((codex-ide-claude-test--silent '("reload_plugins"))
+          (end '((type . "result") (subtype . "success"))))
+      (cl-labels
+          ((reload-p (message)
+             (equal (alist-get 'subtype (alist-get 'request message))
+                    "reload_plugins"))
+           (requests ()
+             (seq-filter #'reload-p (codex-ide-claude-test--sent session)))
+           (answer (subtype)
+             (codex-ide-claude-test--receive
+              session `((type . "control_response")
+                        (response . ((subtype . ,subtype)
+                                     (request_id
+                                      . ,(alist-get 'request_id
+                                                    (car (last (requests)))))
+                                     (error . "busy")))))))
+        (codex-ide--replace-current-input session "First")
+        (codex-ide-submit)
+        (codex-ide-claude-test--init session)
         (codex-ide-claude--reload-plugins-everywhere)
-        (should (= (length (requests)) 1))
-        (codex-ide-claude-test--receive
-         session `((type . "control_response")
-                   (response . ((subtype . "error")
-                                (request_id
-                                 . ,(alist-get 'request_id (car (requests))))
-                                (error . "busy")))))
-        (codex-ide-claude-test--receive
-         session '((type . "result") (subtype . "success")))
-        (should (= (length (requests)) 2))
-        (codex-ide-claude-test--receive
-         session '((type . "result") (subtype . "success")))
-        (should (= (length (requests)) 2))))))
+        (answer "error")
+        (codex-ide--replace-current-input session "Second")
+        (codex-ide-queue)
+        (codex-ide-claude-test--receive session end)
+        ;; The queued prompt makes Claude busy, so the request goes first.
+        (pcase-let ((`(,reload ,prompt)
+                     (last (codex-ide-claude-test--sent session) 2)))
+          (should (reload-p reload))
+          (should (equal (alist-get 'type prompt) "user")))
+        ;; Refused once more, it is tried again, and no more once it worked.
+        (answer "error")
+        (codex-ide-claude-test--receive session end)
+        (should (= (length (requests)) 3))
+        (answer "success")
+        (codex-ide-claude-test--receive session end)
+        (should (= (length (requests)) 3))))))
 
 (ert-deftest codex-ide-claude-command-has-the-options ()
   (let ((codex-ide-claude-model "opus")

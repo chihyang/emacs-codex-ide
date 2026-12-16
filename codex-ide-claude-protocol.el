@@ -545,14 +545,16 @@ INPUT is as `codex-ide--user-input-items' describes it."
       (when-let* ((mode (alist-get 'permissionMode message)))
         (codex-ide-claude--note-permission-mode session mode))
       (codex-ide-claude--note-model session))
-    (dolist (event events)
-      (codex-ide-claude--ui-event session event)
-      (funcall codex-ide-protocol-receive-event-function
-               session (car event) (cdr event)))
+    ;; First, since the UI can answer the end of a turn with a queued prompt,
+    ;; and then Claude is busy again.
     (when (and (equal (alist-get 'type message) "result")
                (codex-ide--session-metadata-get session
                                                 :claude-plugins-changed))
-      (codex-ide-claude--reload-plugins session 'last))))
+      (codex-ide-claude--reload-plugins session))
+    (dolist (event events)
+      (codex-ide-claude--ui-event session event)
+      (funcall codex-ide-protocol-receive-event-function
+               session (car event) (cdr event)))))
 
 (cl-defmethod codex-ide--process-message-1
   ((session codex-ide-claude-session) line)
@@ -834,10 +836,10 @@ another DIRECTORY nor end at LAST-TURN-ID."
                 (alist-get 'commands payload))))
   (codex-ide-claude--refresh-skills session))
 
-(defun codex-ide-claude--reload-plugins (session &optional last)
+(defun codex-ide-claude--reload-plugins (session)
   "Let SESSION's Claude load its plugins again.
-It refuses while a turn runs; then try again when the turn ends, unless this
-is the LAST attempt."
+It refuses while a turn runs.  Then try again whenever a turn ends, until it
+has done so."
   (codex-ide--session-metadata-put session :claude-plugins-changed nil)
   (codex-ide-claude--control-async
    session "reload_plugins" '((refuse_if_busy . t))
@@ -846,7 +848,7 @@ is the LAST attempt."
          (when (assq 'commands response)
            (codex-ide-claude--note-commands session response))
        (codex-ide--session-metadata-put
-        session :claude-plugins-changed (not last))
+        session :claude-plugins-changed t)
        (codex-ide-log-message session "Plugins were not reloaded: %s"
                               (codex-ide--request-error-message error))))))
 

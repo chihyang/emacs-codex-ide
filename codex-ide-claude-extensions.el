@@ -134,9 +134,17 @@ Claude does not list it."
         (cons (cons 'description description) plugin)
       plugin)))
 
+(defun codex-ide-claude-extensions--installed-here-p (plugin directory)
+  "Return non-nil when the installed PLUGIN is installed for DIRECTORY.
+Claude also lists those installed only for other projects."
+  (let ((project (alist-get 'projectPath plugin)))
+    (or (null project)
+        (file-in-directory-p directory project))))
+
 (defun codex-ide-claude-extensions--list (session available callback)
   "List SESSION's installed plugins, and with AVAILABLE all others.
-CALLBACK is called with the converted listing and an error."
+CALLBACK is called with the converted listing and an error.  A plugin that is
+installed in several scopes is listed once for each."
   (codex-ide-claude-extensions--plugin-command
    session `("list" "--json" ,@(and available '("--available")))
    (lambda (result error)
@@ -146,12 +154,21 @@ CALLBACK is called with the converted listing and an error."
        (funcall callback nil
                 '((message . "Claude did not answer with a plugin list"))))
       (t
-       (funcall callback
-                (codex-ide-claude-payloads-plugins
-                 (mapcar #'codex-ide-claude-extensions--describe
-                         (if available (alist-get 'installed result) result))
-                 (and available (alist-get 'available result)))
-                nil))))))
+       (let* ((plugins (mapcar #'codex-ide-claude-extensions--describe
+                               (if available (alist-get 'installed result)
+                                 result)))
+              (here (seq-filter
+                     (lambda (plugin)
+                       (codex-ide-claude-extensions--installed-here-p
+                        plugin (codex-ide-session-directory session)))
+                     plugins)))
+         (funcall callback
+                  (codex-ide-claude-payloads-plugins
+                   here
+                   (and available
+                        (append (seq-difference plugins here #'eq)
+                                (alist-get 'available result))))
+                  nil)))))))
 
 (cl-defmethod codex-ide--list-plugins-async
   ((session codex-ide-claude-session) force-refetch callback)
@@ -221,20 +238,30 @@ refused, as Claude wants the user to see and accept that command."
 
 (cl-defmethod codex-ide--uninstall-plugin-async
   ((session codex-ide-claude-session) plugin-id callback)
-  "Uninstall PLUGIN-ID where it is installed, then call CALLBACK."
+  "Uninstall PLUGIN-ID where it is installed, then call CALLBACK.
+Refuse when that is in several scopes, since the user has not chosen one."
   ;; Claude assumes the user's scope unless told otherwise.
   (codex-ide--installed-plugins-async
    session
    (lambda (listing error)
-     (if error
-         (funcall callback nil error)
-       (let ((plugin (seq-find (lambda (plugin)
-                                 (equal (plist-get plugin :id) plugin-id))
-                               (plist-get listing :plugins))))
+     (let ((scopes (mapcar (lambda (plugin) (plist-get plugin :scope))
+                           (seq-filter
+                            (lambda (plugin)
+                              (equal (plist-get plugin :id) plugin-id))
+                            (plist-get listing :plugins)))))
+       (cond
+        (error (funcall callback nil error))
+        ((cdr scopes)
+         (funcall callback nil
+                  `((message
+                     . ,(format "%s is installed in several scopes (%s).  \
+Choose one with: claude plugin uninstall --scope SCOPE %s"
+                                plugin-id (string-join scopes ", ")
+                                plugin-id)))))
+        (t
          (codex-ide-claude-extensions--change-plugin
-          session
-          (list "uninstall" "--scope" (or (plist-get plugin :scope) "user"))
-          plugin-id callback))))))
+          session (list "uninstall" "--scope" (or (car scopes) "user"))
+          plugin-id callback)))))))
 
 (cl-defmethod codex-ide--set-plugin-enabled-async
   ((session codex-ide-claude-session) plugin-id enabled callback)
