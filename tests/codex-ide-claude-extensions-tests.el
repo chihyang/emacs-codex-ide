@@ -62,6 +62,29 @@ the newest first, and `home' and `project', two new directories."
           (marketplaceName . "market") (version . "2.0")
           (source . ((source . "url") (url . "https://example.org/x"))))]))))
 
+(defun codex-ide-claude-extensions-test--settings (&rest sources)
+  "Return what `claude' prints when asked for settings that are from SOURCES.
+Each is (NAME . SKILL-OVERRIDES), the strongest last."
+  (concat
+   (json-encode
+    `((type . "control_response")
+      (response
+       . ((subtype . "success") (request_id . "get_settings")
+          (response
+           . ((effective
+               . ((skillOverrides
+                   . ,(seq-uniq (apply #'append
+                                       (reverse (mapcar #'cdr sources)))
+                                (lambda (a b) (eq (car a) (car b)))))))
+              (sources
+               . ,(vconcat
+                   (mapcar (lambda (source)
+                             `((source . ,(car source))
+                               (settings . ((skillOverrides
+                                             . ,(cdr source))))))
+                           sources)))))))))
+   "\n"))
+
 (defun codex-ide-claude-extensions-test--skills ()
   "Return what `claude' prints when it is asked for its skills."
   (mapconcat
@@ -236,14 +259,12 @@ Component inventory
 
 (ert-deftest codex-ide-claude-skills-shows-sources-and-what-is-off ()
   (codex-ide-claude-extensions-test--with
-      `(("-p" 0 ,(codex-ide-claude-extensions-test--skills) ""))
-    (codex-ide-claude-extensions-test--write
-     (concat home "settings.json")
-     "{\"skillOverrides\":{\"synced:pdf\":\"off\",\"mine\":\"off\"}}")
-    ;; The project's settings win.
-    (codex-ide-claude-extensions-test--write
-     (concat project ".claude/settings.json")
-     "{\"skillOverrides\":{\"mine\":\"on\"}}")
+      `(("-p" 0 ,(concat
+                  (codex-ide-claude-extensions-test--settings
+                   '("userSettings" (synced:pdf . "off") (mine . "off"))
+                   '("projectSettings" (mine . "on")))
+                  (codex-ide-claude-extensions-test--skills))
+         ""))
     (let ((default-directory project))
       (codex-ide-claude-skills)
       (should (equal (buffer-name) "*Claude Skills*"))
@@ -270,7 +291,11 @@ Component inventory
                      '((synced:pdf . "on")))))))
 
 (ert-deftest codex-ide-claude-extensions-switches-skills-in-the-settings ()
-  (codex-ide-claude-extensions-test--with nil
+  (codex-ide-claude-extensions-test--with
+      `(("-p" 0 ,(codex-ide-claude-extensions-test--settings
+                  '("userSettings" (mine . "off"))
+                  '("projectSettings" (other . "on")))
+         ""))
     (let ((file (concat home "settings.json"))
           (text "{
   \"model\": \"opus\",
@@ -284,7 +309,8 @@ Component inventory
       (codex-ide-claude-extensions-test--write file text)
       (set-file-modes file #o600)
       (codex-ide--set-skill-enabled session "mine" nil)
-      (should (equal (codex-ide-claude-extensions--skills-off project)
+      (should (equal (codex-ide-claude-extensions--skills-off
+                      (codex-ide-claude-extensions--read-settings file))
                      '("mine")))
       (should (= (file-modes file) #o600))
       ;; Everything else is kept, so switching it on restores the file.
@@ -293,26 +319,29 @@ Component inventory
       (should (equal (directory-files home nil "settings") '("settings.json"))))))
 
 (ert-deftest codex-ide-claude-extensions-refuses-what-it-cannot-switch ()
-  (codex-ide-claude-extensions-test--with nil
+  (codex-ide-claude-extensions-test--with
+      `(("-p" 0 ,(codex-ide-claude-extensions-test--settings
+                  '("userSettings")
+                  '("localSettings" (on . "on") (off . "off")))
+         ""))
     (let ((file (concat home "settings.json")))
       (should-error (codex-ide--set-skill-enabled session "tool:run" nil)
+                    :type 'user-error)
+      ;; What goes before the user's settings decides, wherever Claude found
+      ;; it, and a refusal does not change other projects.
+      (should-error (codex-ide--set-skill-enabled session "on" nil)
+                    :type 'user-error)
+      (should-error (codex-ide--set-skill-enabled session "off" t)
                     :type 'user-error)
       (should-not (file-exists-p file))
       ;; Settings that cannot be read are never overwritten.
       (codex-ide-claude-extensions-test--write file "{ broken")
       (should-error (codex-ide--set-skill-enabled session "mine" nil))
       (should (equal (codex-ide-claude-extensions-test--read file) "{ broken"))
+      ;; Nor is anything written when Claude does not say what applies.
       (delete-file file)
-      (codex-ide-claude-extensions-test--write
-       (concat project ".claude/settings.local.json")
-       "{\"skillOverrides\":{\"mine\":\"off\"}}")
-      (should-error (codex-ide--set-skill-enabled session "mine" t))
-      ;; Nor does a refusal change other projects.
-      (codex-ide-claude-extensions-test--write
-       (concat project ".claude/settings.local.json")
-       "{\"skillOverrides\":{\"mine\":\"on\"}}")
-      (should-error (codex-ide--set-skill-enabled session "mine" nil)
-                    :type 'user-error)
+      (setq outputs '(("-p" 1 "" "Too old\n")))
+      (should-error (codex-ide--set-skill-enabled session "mine" nil))
       (should-not (file-exists-p file)))))
 
 (ert-deftest codex-ide-claude-extensions-reports-why-claude-failed ()

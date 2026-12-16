@@ -227,6 +227,10 @@ Checked against 2.1.348 by running it:
 - `skillOverrides` in the settings switches a skill `off`.  Running sessions
   notice.  It has no effect on a plugin's skills.  `update_settings` refuses
   the key, so the settings file is changed.
+- `get_settings` reports the settings that apply, and from which source each
+  is.  codex-ide asks it which skills are off, and does not look for project
+  settings itself: in a subdirectory or a worktree Claude finds the local file
+  elsewhere.
 - `reload_plugins` applies plugin changes to a running session.  With
   `refuse_if_busy` it refuses during a turn.
 

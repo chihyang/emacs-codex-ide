@@ -12,7 +12,9 @@
 ;;   prompt, so listing costs nothing.  It runs no hooks.
 ;; - Claude has no command to switch a skill on or off.  It reads that from
 ;;   `skillOverrides' in its settings, so codex-ide changes the user's
-;;   settings file.  Running sessions notice by themselves.
+;;   settings file.  Running sessions notice by themselves.  Which other
+;;   settings apply in a directory is Claude's to say, as its rules for
+;;   finding them are intricate.
 ;;
 ;; Running sessions are told to reload their plugins after a change, those
 ;; with a running turn when it ends.
@@ -271,12 +273,9 @@ Choose one with: claude plugin uninstall --scope SCOPE %s"
 
 ;;;; Skills
 
-(defun codex-ide-claude-extensions--settings-files (directory)
-  "Return Claude's settings files for DIRECTORY, the strongest last.
-The first is the user's."
-  (list (expand-file-name "settings.json" (codex-ide-claude-store-directory))
-        (expand-file-name ".claude/settings.json" directory)
-        (expand-file-name ".claude/settings.local.json" directory)))
+(defun codex-ide-claude-extensions--user-settings-file ()
+  "Return the name of the user's settings file for Claude."
+  (expand-file-name "settings.json" (codex-ide-claude-store-directory)))
 
 (defun codex-ide-claude-extensions--read-settings (file)
   "Return the settings in FILE, an alist that can be written again."
@@ -307,47 +306,8 @@ The first is the user's."
       (when modes (set-file-modes new modes))
       (rename-file new file t))))
 
-(defun codex-ide-claude-extensions--skill-overrides (files)
-  "Return what the settings in FILES say about skills, the last one winning.
-The result is an alist of skill names, as symbols, and values."
-  (let (values)
-    (dolist (file files values)
-      (pcase-dolist (`(,name . ,value)
-                     (alist-get 'skillOverrides
-                                (codex-ide-claude-extensions--read-settings
-                                 file)))
-        (setf (alist-get name values) value)))))
-
-(defun codex-ide-claude-extensions--skills-off (directory)
-  "Return the names of the skills that settings switch off in DIRECTORY."
-  (delq nil (mapcar (lambda (entry)
-                      (and (equal (cdr entry) "off")
-                           (symbol-name (car entry))))
-                    (codex-ide-claude-extensions--skill-overrides
-                     (codex-ide-claude-extensions--settings-files
-                      directory)))))
-
-(defun codex-ide-claude-extensions--skill-query (off)
-  "Return the arguments and input with which `claude' reports its skills.
-It leaves out those that are OFF, so they are switched on for this query."
-  (cons
-   (list "-p" "--input-format" "stream-json" "--output-format" "stream-json"
-         "--verbose" "--no-session-persistence"
-         "--settings"
-         (json-encode
-          `((disableAllHooks . t)
-            ,@(and off
-                   `((skillOverrides
-                      . ,(mapcar (lambda (name) (cons name "on")) off)))))))
-   (mapconcat (lambda (subtype)
-                (concat (json-encode
-                         `((type . "control_request") (request_id . ,subtype)
-                           (request . ((subtype . ,subtype)))))
-                        "\n"))
-              '("initialize" "get_context_usage") "")))
-
-(defun codex-ide-claude-extensions--skill-answers (output)
-  "Return the answers in OUTPUT of a skill query, by their request's name."
+(defun codex-ide-claude-extensions--answers (output)
+  "Return the answers to control requests in OUTPUT, by their request's id."
   (delq nil
         (mapcar
          (lambda (line)
@@ -362,48 +322,93 @@ It leaves out those that are OFF, so they are switched on for this query."
                         (alist-get 'response response)))))
          (split-string output "\n" t))))
 
+(defun codex-ide-claude-extensions--ask (directory subtypes &optional settings)
+  "Start a `claude' in DIRECTORY and return its answers to SUBTYPES.
+These are the names of control requests, and the answers are in the same
+order.  SETTINGS is an alist of settings for this `claude' only."
+  (codex-ide-claude-extensions--await
+   (lambda (callback)
+     (codex-ide-claude-extensions--run
+      directory
+      (list "-p" "--input-format" "stream-json" "--output-format" "stream-json"
+            "--verbose" "--no-session-persistence"
+            "--settings" (json-encode `((disableAllHooks . t) ,@settings)))
+      (mapconcat (lambda (subtype)
+                   (concat (json-encode
+                            `((type . "control_request") (request_id . ,subtype)
+                              (request . ((subtype . ,subtype)))))
+                           "\n"))
+                 subtypes "")
+      (lambda (status output errors)
+        (let* ((answers (codex-ide-claude-extensions--answers output))
+               (missing (seq-find (lambda (subtype)
+                                    (not (assoc subtype answers)))
+                                  subtypes)))
+          (if missing
+              (funcall callback nil
+                       `((message
+                          . ,(if (string-blank-p errors)
+                                 (format "no answer to %s (status %s)"
+                                         missing status)
+                               (string-trim errors)))))
+            (funcall callback
+                     (mapcar (lambda (subtype) (cdr (assoc subtype answers)))
+                             subtypes)
+                     nil))))))))
+
+(defun codex-ide-claude-extensions--settings (directory)
+  "Return what Claude says about its settings in DIRECTORY.
+Its `effective' are those that apply, and its `sources' where they are from."
+  (car (codex-ide-claude-extensions--ask directory '("get_settings"))))
+
+(defun codex-ide-claude-extensions--skills-off (settings)
+  "Return the names of the skills that SETTINGS switch off."
+  (delq nil (mapcar (lambda (entry)
+                      (and (equal (cdr entry) "off")
+                           (symbol-name (car entry))))
+                    (alist-get 'skillOverrides settings))))
+
 (cl-defmethod codex-ide--list-skills
   ((session codex-ide-claude-session) &optional _force-reload)
   "List the skills Claude has in SESSION's directory, also those switched off."
   (let* ((directory (codex-ide-session-directory session))
-         (off (codex-ide-claude-extensions--skills-off directory))
-         (query (codex-ide-claude-extensions--skill-query off)))
-    (codex-ide-claude-extensions--await
-     (lambda (callback)
-       (codex-ide-claude-extensions--run
-        directory (car query) (cdr query)
-        (lambda (status output errors)
-          (let* ((answers (codex-ide-claude-extensions--skill-answers output))
-                 (start (cdr (assoc "initialize" answers)))
-                 (usage (cdr (assoc "get_context_usage" answers))))
-            (if (and start usage)
-                (funcall callback
-                         (codex-ide-claude-payloads-skills
-                          (alist-get 'commands start)
-                          (alist-get 'skillFrontmatter
-                                     (alist-get 'skills usage))
-                          off directory)
-                         nil)
-              (funcall callback nil
-                       `((message
-                          . ,(if (string-blank-p errors)
-                                 (format "no list of skills (status %s)"
-                                         status)
-                               (string-trim errors)))))))))))))
+         (off (codex-ide-claude-extensions--skills-off
+               (alist-get 'effective
+                          (codex-ide-claude-extensions--settings directory)))))
+    (pcase-let ((`(,start ,usage)
+                 (codex-ide-claude-extensions--ask
+                  directory '("initialize" "get_context_usage")
+                  ;; It leaves out those that are off, so switch them on.
+                  (and off
+                       `((skillOverrides
+                          . ,(mapcar (lambda (name) (cons name "on"))
+                                     off)))))))
+      (codex-ide-claude-payloads-skills
+       (alist-get 'commands start)
+       (alist-get 'skillFrontmatter (alist-get 'skills usage))
+       off directory))))
 
 (cl-defmethod codex-ide--set-skill-enabled
   ((session codex-ide-claude-session) name enabled)
   "Switch the skill NAME on when ENABLED, or off, in the user's settings.
-Refuse, changing nothing, when the project's settings decide about it."
+Refuse, changing nothing, when settings that go before them decide about it."
   (when (string-match-p ":" name)
     (user-error "%s belongs to a plugin; enable or disable the plugin" name))
-  (pcase-let* ((`(,file . ,project-files)
-                (codex-ide-claude-extensions--settings-files
-                 (codex-ide-session-directory session)))
-               (key (intern name)))
-    (when (assq key (codex-ide-claude-extensions--skill-overrides
-                     project-files))
-      (user-error "The settings of this project decide about %s" name))
+  (let ((file (codex-ide-claude-extensions--user-settings-file))
+        (key (intern name)))
+    (dolist (source (alist-get 'sources
+                               (codex-ide-claude-extensions--settings
+                                (codex-ide-session-directory session))))
+      (when (and (not (equal (alist-get 'source source) "userSettings"))
+                 (assq key (alist-get 'skillOverrides
+                                      (alist-get 'settings source))))
+        (user-error "Claude's %s decide about %s here"
+                    (pcase (alist-get 'source source)
+                      ("projectSettings" "project settings")
+                      ("localSettings" "local project settings")
+                      ("policySettings" "managed settings")
+                      (other other))
+                    name)))
     (let* ((settings (codex-ide-claude-extensions--read-settings file))
            (overrides (copy-sequence (alist-get 'skillOverrides settings))))
       ;; Other values say how Claude may use a skill that is on.
