@@ -306,8 +306,10 @@ SESSION is the current one.  A running turn gets it at once."
 ;;;; The process
 
 (defvar codex-ide-claude--forks (make-hash-table :test #'equal)
-  "The ids of forks that are not stored yet, to the ids of their sources.
-Claude makes a fork when it is started with the new id.")
+  "The ids of forks that are not stored yet, to (SOURCE . MESSAGE-ID).
+SOURCE is the id of the session forked, and MESSAGE-ID that of the last
+message the fork keeps, or nil when it keeps all.  Claude makes a fork when
+it is started with the new id.")
 
 (cl-defmethod codex-ide--set-resumed-thread
   ((session codex-ide-claude-session) thread-id)
@@ -321,12 +323,15 @@ Claude makes a fork when it is started with the new id.")
   "Return the arguments that choose the conversation of SESSION."
   (let* ((id (codex-ide-claude-events-state-thread-id
               (codex-ide-claude--state session)))
-         (source (gethash id codex-ide-claude--forks)))
+         (fork (gethash id codex-ide-claude--forks)))
     (cond
      ((not (codex-ide--session-metadata-get session :claude-resume))
       (list "--session-id" id))
-     ((and source (not (codex-ide-claude-store-p id)))
-      (list "--resume" source "--fork-session" "--session-id" id))
+     ((and fork (not (codex-ide-claude-store-p id)))
+      `("--resume" ,(car fork) "--fork-session" "--session-id" ,id
+        ;; `claude --help' does not list this one.
+        ,@(when (cdr fork)
+            (list "--resume-session-at" (cdr fork)))))
      (t (list "--resume" id)))))
 
 (cl-defmethod codex-ide--session-command ((session codex-ide-claude-session))
@@ -688,11 +693,12 @@ The session in this Emacs knows better."
 (cl-defmethod codex-ide--read-thread
   ((_session codex-ide-claude-session) thread-id &optional include-turns)
   "Read THREAD-ID, with INCLUDE-TURNS also its turns."
-  (let* ((source (and (not (codex-ide-claude-store-p thread-id))
-                      (gethash thread-id codex-ide-claude--forks)))
+  (let* ((fork (and (not (codex-ide-claude-store-p thread-id))
+                    (gethash thread-id codex-ide-claude--forks)))
+         (source (car fork))
          (thread (codex-ide-claude--own-status
                   (codex-ide-claude-store-read (or source thread-id)
-                                               include-turns))))
+                                               include-turns (cdr fork)))))
     `((thread . ,(if source
                      `((id . ,thread-id) (forkedFromId . ,source) ,@thread)
                    thread)))))
@@ -749,14 +755,18 @@ The session in this Emacs knows better."
 (cl-defmethod codex-ide--fork-thread-id
   ((_session codex-ide-claude-session) thread-id &key directory last-turn-id)
   "Return the id of a new fork of THREAD-ID.
-Claude makes the fork when a session resumes it.  It can be neither in
-another DIRECTORY nor end at LAST-TURN-ID."
-  (when (or directory last-turn-id)
-    (user-error "Claude sessions can only be forked whole, in their directory"))
+Claude makes the fork when a session resumes it.  With LAST-TURN-ID, it ends
+with that turn.  It cannot be in another DIRECTORY."
+  (when directory
+    (user-error "Claude sessions can only be forked in their directory"))
   (unless (codex-ide-claude-store-p thread-id)
     (user-error "Nothing was said in this Claude session yet"))
-  (let ((id (codex-ide-claude--make-uuid)))
-    (puthash id thread-id codex-ide-claude--forks)
+  (let ((id (codex-ide-claude--make-uuid))
+        (message-id
+         (when last-turn-id
+           (or (codex-ide-claude-store-turn-end thread-id last-turn-id)
+               (user-error "Claude has not stored turn %s" last-turn-id)))))
+    (puthash id (cons thread-id message-id) codex-ide-claude--forks)
     id))
 
 ;;;; Operations

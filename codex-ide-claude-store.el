@@ -415,9 +415,43 @@ A turn starts with a prompt and has the prompt's id."
       (finish))
     (nreverse turns)))
 
-(defun codex-ide-claude-store-read (id &optional include-turns)
+(defun codex-ide-claude-store--records-through (records message-id)
+  "Return RECORDS up to and with the one whose id is MESSAGE-ID."
+  (if-let* ((index (seq-position records message-id
+                                 (lambda (record id)
+                                   (equal (alist-get 'uuid record) id)))))
+      (seq-take records (1+ index))
+    (error "Claude has no stored message %s" message-id)))
+
+(defun codex-ide-claude-store-turn-end (id turn-id)
+  "Return the id of the last message of turn TURN-ID in the session ID.
+Return nil when the session has no such turn."
+  (when-let* ((file (codex-ide-claude-store--file id)))
+    (let* ((records (codex-ide-claude-store--records file))
+           (chain (codex-ide-claude-store--chain records))
+           end)
+      (catch 'done
+        (dolist (record records)
+          (let ((uuid (alist-get 'uuid record)))
+            (when (gethash uuid chain)
+              (cond
+               ((equal uuid turn-id) (setq end uuid))
+               ((null end))
+               ((codex-ide-claude-store--prompt record) (throw 'done nil))
+               ;; The summary of a compaction comes before the prompt that
+               ;; asked for it, but is no part of the turn before.
+               ((and (codex-ide-claude-store--message-p record)
+                     (not (codex-ide-claude-items-true-p
+                           (alist-get 'isCompactSummary record)))
+                     (not (codex-ide-claude-items-true-p
+                           (alist-get 'isMeta record))))
+                (setq end uuid)))))))
+      end)))
+
+(defun codex-ide-claude-store-read (id &optional include-turns message-id)
   "Return the session ID as a thread, with INCLUDE-TURNS also its turns.
-Signal an error when it is not stored."
+With MESSAGE-ID, leave out what comes after that message.  Signal an error
+when the session is not stored."
   (let* ((file (or (codex-ide-claude-store--file id)
                    (error "Claude has no stored session %s" id)))
          (thread (or (codex-ide-claude-store--listed-thread file)
@@ -426,8 +460,12 @@ Signal an error when it is not stored."
                   thread (codex-ide-claude-store-running))))
     (if include-turns
         (append thread
-                `((turns . ,(codex-ide-claude-store--turns
-                             (codex-ide-claude-store--records file)))))
+                (let ((records (codex-ide-claude-store--records file)))
+                  `((turns . ,(codex-ide-claude-store--turns
+                               (if message-id
+                                   (codex-ide-claude-store--records-through
+                                    records message-id)
+                                 records))))))
       thread)))
 
 (defun codex-ide-claude-store-p (id)

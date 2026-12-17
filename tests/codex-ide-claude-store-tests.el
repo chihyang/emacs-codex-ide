@@ -345,8 +345,79 @@ FIELDS are added to it."
           (should (equal (arguments fork) (list "--resume" fork))))
         (should-error (codex-ide--fork-thread-id
                        query codex-ide-claude-store-test--one
-                       :last-turn-id "u1")
+                       :directory "/elsewhere/")
                       :type 'user-error)))))
+
+(defun codex-ide-claude-store-test--compacted ()
+  "Store a session with a tool's turn, a turn, a compaction, and a turn."
+  (codex-ide-claude-store-test--write
+   codex-ide-claude-store-test--one
+   (codex-ide-claude-store-test--user "u1" nil "List")
+   (codex-ide-claude-store-test--reply
+    "a1" "u1" '((type . "tool_use") (id . "t1") (name . "Bash")
+                (input . ((command . "ls")))))
+   (codex-ide-claude-store-test--user
+    "r1" "a1" [((type . "tool_result") (tool_use_id . "t1")
+                (content . "file"))])
+   (codex-ide-claude-store-test--user
+    "i1" "r1" "[Request interrupted by user for tool use]")
+   (codex-ide-claude-store-test--user "x1" "i1" "Abandoned")
+   (codex-ide-claude-store-test--user "u2" "i1" "Second")
+   (codex-ide-claude-store-test--reply
+    "a2" "u2" (codex-ide-claude-store-test--text "Two"))
+   '((type . "system") (subtype . "compact_boundary") (uuid . "c1")
+     (logicalParentUuid . "a2"))
+   (codex-ide-claude-store-test--user "s1" "c1" "Summary"
+                                      '(isCompactSummary . t))
+   (codex-ide-claude-store-test--user "m1" "s1" "Caveat" '(isMeta . t))
+   (codex-ide-claude-store-test--user
+    "u3" "m1" "<command-name>/compact</command-name>")
+   (codex-ide-claude-store-test--user
+    "o3" "u3" "<local-command-stdout>Compacted</local-command-stdout>")
+   (codex-ide-claude-store-test--user "u4" "o3" "Last")
+   (codex-ide-claude-store-test--reply
+    "a4" "u4" (codex-ide-claude-store-test--text "Four"))))
+
+(ert-deftest codex-ide-claude-store-finds-the-end-of-a-turn ()
+  (codex-ide-claude-store-test-with-directory
+    (codex-ide-claude-store-test--compacted)
+    (cl-flet ((end (turn) (codex-ide-claude-store-turn-end
+                           codex-ide-claude-store-test--one turn)))
+      ;; An interrupted turn ends with a message that is no prompt.
+      (should (equal (end "u1") "i1"))
+      ;; The summary of the compaction after it is not part of a turn.
+      (should (equal (end "u2") "a2"))
+      (should (equal (end "u3") "o3"))
+      (should (equal (end "u4") "a4"))
+      (should-not (end "x1"))
+      (should-not (end "unknown")))
+    (should-not (codex-ide-claude-store-turn-end
+                 codex-ide-claude-store-test--two "u1"))))
+
+(ert-deftest codex-ide-claude-forks-from-an-earlier-turn ()
+  (codex-ide-claude-store-test-with-directory
+    (codex-ide-claude-store-test--compacted)
+    (let* ((codex-ide-backends '(codex claude))
+           (query (codex-ide--make-backend-session 'claude))
+           (session (codex-ide--make-backend-session 'claude))
+           (fork (codex-ide--fork-thread-id
+                  query codex-ide-claude-store-test--one :last-turn-id "u2"))
+           (thread (alist-get 'thread (codex-ide--read-thread query fork t))))
+      (codex-ide--set-resumed-thread session fork)
+      (should (equal (codex-ide-claude--conversation-arguments session)
+                     (list "--resume" codex-ide-claude-store-test--one
+                           "--fork-session" "--session-id" fork
+                           "--resume-session-at" "a2")))
+      ;; Until Claude made the fork, it reads as the part it keeps.
+      (should (equal (alist-get 'forkedFromId thread)
+                     codex-ide-claude-store-test--one))
+      (should (equal (mapcar #'car
+                             (codex-ide-claude-store-test--shape thread))
+                     '("u1" "u2")))
+      (should-error (codex-ide--fork-thread-id
+                     query codex-ide-claude-store-test--one
+                     :last-turn-id "unknown")
+                    :type 'user-error))))
 
 (provide 'codex-ide-claude-store-tests)
 

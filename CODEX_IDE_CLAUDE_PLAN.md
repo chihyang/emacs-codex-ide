@@ -51,6 +51,12 @@ Checked against 2.1.347 on 2026-12-15 by running it:
   `~/.claude/projects/DIR/ID.jsonl`, a format I found no promise about.
 - `--resume ID` continues a session.  With `--fork-session --session-id NEW`
   it continues a copy, which is stored only once Claude runs.
+- `--resume-session-at MESSAGE-ID` makes that copy end with a message.
+  `--help` does not list it.  Checked with 2.1.350 for turns that ran tools,
+  were interrupted, or came before a compaction.  The copy keeps the
+  messages' ids.  A compaction moves the last few messages after its
+  summary, so a copy that ends with one of them starts with the summary, and
+  the fork graph cannot tell where it was forked.
 - `rename_session` with a `title` renames a running session.  A stored one
   is renamed by adding a `custom-title` record.
 - Claude does not stop two processes from resuming the same session: both
@@ -146,7 +152,7 @@ Seen when rendering the recordings:
 - [x] Resume, and replay the history
 - [x] Rename, delete, fork
 - [x] Session list, agents list, detail page, session log
-- [ ] Fork from an earlier turn (Claude only copies whole sessions)
+- [x] Fork from an earlier turn, with `--resume-session-at`
 
 All reading of Claude's files is in that module, which skips what it does
 not know.
