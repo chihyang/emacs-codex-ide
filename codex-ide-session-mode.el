@@ -81,6 +81,7 @@
 (define-key codex-ide-session-mode-map (kbd "C-c C-o") #'codex-ide-menu)
 (define-key codex-ide-session-mode-map (kbd "C-c C-d") #'codex-ide-session-diff-open)
 (define-key codex-ide-session-mode-map (kbd "C-c C-l") #'codex-ide-session-log)
+(define-key codex-ide-session-mode-map (kbd "C-c C-t") #'codex-ide-talk-send)
 (define-key codex-ide-session-mode-map
             (kbd "C-c C-e")
             #'codex-ide-session-mode-edit-path-mention)
@@ -830,6 +831,7 @@ adds these bindings:
     (codex-ide-session-log "session log")
     (codex-ide-session-diff-open "turn diff")
     (codex-ide-agents "agents list")
+    (codex-ide-talk-send "have answer reviewed by another agent")
     (codex-ide-session-transcript-toggle-detail-level "detail level")
     (codex-ide-apply-config-preset "config preset"))))
 

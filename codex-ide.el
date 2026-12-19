@@ -359,6 +359,7 @@ thread-list limit."
 (require 'codex-ide-claude)
 (require 'codex-ide-subagents)
 (require 'codex-ide-loop)
+(require 'codex-ide-talk)
 (require 'codex-ide-delete-session-thread)
 
 (provide 'codex-ide)

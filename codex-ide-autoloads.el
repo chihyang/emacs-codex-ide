@@ -690,6 +690,42 @@ interval as the default.  Active loops are rescheduled from now.
 (register-definition-prefixes "codex-ide-loop" '("codex-ide-loop-"))
 
 
+;;; Generated autoloads from codex-ide-talk.el
+
+(defvar codex-ide-talk-instruction "Review this work. Don't change any files." "\
+What the reviewer is asked to do with the other agent's work.")
+(custom-autoload 'codex-ide-talk-instruction "codex-ide-talk" t)
+(defvar codex-ide-talk-reply-instruction "Fix the findings you agree with, and nothing else. For the others, say why you don't." "\
+What an agent is asked to do with the reviewer's findings.")
+(custom-autoload 'codex-ide-talk-reply-instruction "codex-ide-talk" t)
+(defvar codex-ide-talk-max-rounds 10 "\
+Maximum reviews per loop, or nil for no limit.
+If the final review has findings, the worker gets one last turn to address
+them, then the loop waits for the user.")
+(custom-autoload 'codex-ide-talk-max-rounds "codex-ide-talk" t)
+(autoload 'codex-ide-talk "codex-ide-talk"
+  "Let the agents of sessions A and B review each other's work.
+When one finishes something, the other reviews it and the first fixes what is
+found, until no problem is left.  `codex-ide-talk-send' starts this for the
+last answer, and `codex-ide-talk-stop' ends it.
+Interactively, choose both, existing sessions or new ones; the current session
+is the default for the first.
+
+(fn A B)" t)
+(autoload 'codex-ide-talk-stop "codex-ide-talk"
+  "End the talk of the current session, and any review loop.
+What the agents are doing now goes on, but no answer is passed on." t)
+(autoload 'codex-ide-talk-send "codex-ide-talk"
+  "Have this session's last answer reviewed by the session it talks to.
+While the agent is still working, its answer is sent when it is done.  Then the
+two go on by themselves, as `codex-ide-talk' describes.  INSTRUCTION says what
+the reviewer should do, by default `codex-ide-talk-instruction'; with a prefix
+argument, read it.  When this session talks to none, choose one first.
+
+(fn INSTRUCTION)" t)
+(register-definition-prefixes "codex-ide-talk" '("codex-ide-talk-"))
+
+
 ;;; Generated autoloads from codex-ide-agents.el
 
 (defvar codex-ide-agents-auto-refresh-interval 5

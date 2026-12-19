@@ -114,6 +114,33 @@ on with the `on-request` policy and a workspace-write sandbox, as `codex
 
 ![The main menu is the recommended starting point for everyday Codex IDE commands.](https://github.com/dgillis/emacs-codex-ide/blob/1c0bb00a35c8fcb20e8a30e28cdc56d774267049/screenshots/codex-ide-menu.png)
 
+### Agents reviewing each other: `codex-ide-talk`
+
+`M-x codex-ide-talk` links two sessions, such as one of Claude and one of
+Codex, existing or new.  When the agent in either finishes some work, the other
+reviews it, the first fixes the findings it agrees with, and the other reviews
+again, all without you.  This ends when:
+
+- the reviewer finds no more problems,
+- the working agent needs a decision from you,
+- you interrupt either agent, or a turn fails, or
+- you run `codex-ide-talk-stop`, which also ends the link.
+
+The agents know that they can ask for a review: a short note goes with the
+prompts you send while they are linked.  They should not ask for one after just
+answering a question.  `C-c C-t` has the last answer reviewed anyway, or the
+coming one while the agent still works; with `C-u` you can say what to look at.
+By default, a loop allows up to ten review rounds. If the final review has
+findings, the working agent gets one last turn to address them before the loop
+pauses for you. Set `codex-ide-talk-max-rounds` to change the limit, or to
+`nil` for unlimited reviews.
+
+Each message is an ordinary prompt, so you can read along in both buffers.  It
+waits while the receiving agent is busy, and does not disturb a prompt you are
+writing.  What you add to a review while it runs can show up in the answer that
+the other agent gets.  Each agent keeps its own permissions: to be sure that a
+reviewer changes nothing, make its session read-only.
+
 ### Commands in each buffer: `?`
 
 Every Codex buffer lists its own commands in a transient menu, grouped and

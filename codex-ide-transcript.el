@@ -5065,9 +5065,11 @@ Return non-nil when BUFFER is a Codex transcript and the reveal was handled."
    'error)
   (codex-ide--insert-input-prompt session prompt))
 
-(defun codex-ide--finish-turn (&optional session closing-note)
+(defun codex-ide--finish-turn (&optional session closing-note outcome)
   "Reset SESSION after a turn and reopen the prompt.
-When CLOSING-NOTE is non-nil, append it before restoring the prompt."
+When CLOSING-NOTE is non-nil, append it before restoring the prompt.
+OUTCOME is how the turn ended, as in the event `turn-completed'; by default it
+failed if there is a CLOSING-NOTE."
   (setq session (or session (codex-ide--get-default-session-for-current-buffer)))
   (unless session
     (error "No Codex session available"))
@@ -5097,7 +5099,8 @@ When CLOSING-NOTE is non-nil, append it before restoring the prompt."
      'turn-completed
      session
      :turn-id turn-id
-     :closing-note closing-note)
+     :closing-note closing-note
+     :outcome (or outcome (if closing-note 'failed 'completed)))
     (cond
      ((and active-prompt queued-prompt)
       (codex-ide--refresh-running-input-display session))
@@ -6624,6 +6627,7 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
 		 (codex-ide-session-current-message-prefix-inserted session) nil
 		 (codex-ide-session-current-message-start-marker session) nil
 		 (codex-ide-session-item-states session) (make-hash-table :test 'equal))
+           (codex-ide--session-metadata-put session :last-agent-message "")
            (codex-ide--record-pending-turn-start session turn-id)
            (codex-ide--mark-current-turn-diff-started session turn-id)
            (codex-ide-session-diff-note-session-updated session))
@@ -6748,6 +6752,9 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
               (alist-get 'id item)
               item)
              (codex-ide-session-diff-note-session-updated session))
+           (when (equal (alist-get 'type item) "agentMessage")
+             (codex-ide--session-metadata-put
+              session :last-agent-message (or (alist-get 'text item) "")))
            (codex-ide--render-item-completion session item)))
 	('turn-completed
 	 (let ((interrupted (codex-ide-session-interrupt-requested session))
@@ -6764,7 +6771,8 @@ EVENT and DATA are described in `codex-ide-protocol-events.el' and
                    (codex-ide-log-message session "Turn completed after interrupt request"))
 		 (codex-ide--finish-turn
                   session
-                  (when interrupted "[Agent interrupted]"))
+                  (when interrupted "[Agent interrupted]")
+                  (if interrupted 'interrupted (plist-get data :outcome)))
 		 (codex-ide--maybe-submit-queued-prompt session))
              (codex-ide-log-message
               session
@@ -7416,12 +7424,16 @@ IMAGE-DETAIL, when non-nil, is forwarded to each image input item."
   (codex-ide--queue-prompt))
 
 (cl-defun codex-ide-transcript-submit-prompt-to-session
-    (session prompt &key local-images image-detail metadata-line suppress-context)
+    (session prompt &key local-images image-detail metadata-line suppress-context
+             keep-draft)
   "Submit PROMPT to exactly SESSION.
 
 LOCAL-IMAGES, IMAGE-DETAIL, METADATA-LINE, and SUPPRESS-CONTEXT are forwarded
 to the normal prompt submission path.  This helper is for callers outside the
-session buffer that already hold a concrete session object."
+session buffer that already hold a concrete session object.
+
+When KEEP-DRAFT is non-nil, what the user is writing in SESSION, with the
+images attached to it, is not sent and stays in the new prompt."
   (unless (codex-ide-session-p session)
     (user-error "No Codex session provided"))
   (unless (process-live-p (codex-ide-session-process session))
@@ -7430,18 +7442,69 @@ session buffer that already hold a concrete session object."
     (unless (buffer-live-p buffer)
       (user-error "Codex session buffer is no longer live"))
     (with-current-buffer buffer
-      (when prompt
-        (if (codex-ide--input-prompt-active-p session)
-            (codex-ide--replace-current-input session prompt)
-          (codex-ide--insert-input-prompt session prompt)))
-      (let ((codex-ide--prompt-origin-buffer buffer))
-        (codex-ide--submit-prompt-to-session
-         session
-         prompt
-         local-images
-         image-detail
-         metadata-line
-         suppress-context)))))
+      (let ((restore (if keep-draft
+                         (codex-ide--set-draft-aside session)
+                       #'ignore)))
+        (unwind-protect
+            (progn
+              (when prompt
+                (if (codex-ide--input-prompt-active-p session)
+                    (codex-ide--replace-current-input session prompt)
+                  (codex-ide--insert-input-prompt session prompt)))
+              (let ((codex-ide--prompt-origin-buffer buffer))
+                (codex-ide--submit-prompt-to-session
+                 session
+                 prompt
+                 local-images
+                 image-detail
+                 metadata-line
+                 suppress-context)))
+          (funcall restore))))))
+
+(defun codex-ide--set-draft-aside (session)
+  "Take the images off SESSION's draft, and return a function to restore it.
+The function puts the draft and its images into the prompt active then, with
+point where it was in the draft."
+  (let* ((start (and (codex-ide--input-prompt-active-p session)
+                     (marker-position
+                      (codex-ide-session-input-start-marker session))))
+         (end (and start (codex-ide--input-end-position session)))
+         (draft (and start (buffer-substring start end)))
+         (offset (and start (<= start (point) end) (- (point) start)))
+         (images (codex-ide--pending-local-images session)))
+    (codex-ide--clear-pending-local-images session)
+    (lambda ()
+      (when images
+        (codex-ide--session-metadata-put session :pending-local-images images))
+      (when (and (codex-ide--input-prompt-active-p session)
+                 (or images (and draft (not (string-empty-p draft)))))
+        (codex-ide--replace-current-input session (or draft ""))
+        (when offset
+          (goto-char (min (+ (codex-ide-session-input-start-marker session)
+                             offset)
+                          (codex-ide--input-end-position session))))))))
+
+(defun codex-ide-transcript-last-agent-message (session)
+  "Return the last message of SESSION's agent, or nil when there is none.
+It is of the current turn or the one that ended last, also when that was
+before SESSION was opened."
+  (let ((text (or (codex-ide--session-metadata-get session :last-agent-message)
+                  (codex-ide--stored-last-agent-message session))))
+    (unless (or (null text) (string-blank-p text))
+      text)))
+
+(defun codex-ide--stored-last-agent-message (session)
+  "Return the last message of the agent in SESSION's stored thread, or nil."
+  (when-let* ((thread-id (codex-ide-session-thread-id session))
+              (turns (codex-ide--thread-read-turns
+                      (codex-ide--read-thread session thread-id t)))
+              ((> (length turns) 0)))
+    (alist-get 'text
+               (seq-find (lambda (item)
+                           (equal (alist-get 'type item) "agentMessage"))
+                         (reverse (append (codex-ide--thread-read-items
+                                           (elt turns (1- (length turns))))
+                                          nil))))))
 
 (defun codex-ide-transcript-append-to-buffer (buffer text &optional face properties)
   "Append TEXT to BUFFER as transcript text."

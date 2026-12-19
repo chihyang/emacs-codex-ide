@@ -170,7 +170,8 @@ JSON is parsed as codex-ide-protocol-receive.el does."
     (should (equal (alist-get 'http-status info) 404))
     (should-not (alist-get 'will-retry info))
     (should-not (codex-ide-claude-events-tests--of 'message-delta events))
-    (should (eq (caar (last events)) 'turn-completed))))
+    (should (eq (caar (last events)) 'turn-completed))
+    (should (eq (plist-get (cdar (last events)) :outcome) 'failed))))
 
 (ert-deftest codex-ide-claude-events-interrupting-is-not-an-error ()
   (let ((events (codex-ide-claude-events-tests--translate
@@ -186,7 +187,8 @@ JSON is parsed as codex-ide-protocol-receive.el does."
                               (car (codex-ide-claude-events-tests--completed
                                     "commandExecution" events)))
                    "failed"))
-    (should (eq (caar (last events)) 'turn-completed))))
+    (should (eq (caar (last events)) 'turn-completed))
+    (should (eq (plist-get (cdar (last events)) :outcome) 'interrupted))))
 
 (ert-deftest codex-ide-claude-events-retry-will-retry ()
   (let ((info (plist-get

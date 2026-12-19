@@ -26,7 +26,8 @@
 ;;   file-change-output-delta   :item-id :delta
 ;;   plan-delta                 :item-id :delta
 ;;   reasoning-summary-delta    :item-id :delta :summary-index
-;;   turn-completed             (none)
+;;   turn-completed             :outcome, `completed', `interrupted', or
+;;                              `failed'
 ;;   error                      :error-info, normalized by
 ;;                              `codex-ide--notification-error-info'
 ;;   action-denied              :text, why; an action was refused without
@@ -101,6 +102,12 @@
     ('turn-started
      (list :turn-id (or (alist-get 'id (alist-get 'turn params))
                         (alist-get 'turnId params))))
+    ('turn-completed
+     (list :outcome
+           (pcase (alist-get 'status (alist-get 'turn params))
+             ("interrupted" 'interrupted)
+             ("failed" 'failed)
+             (_ 'completed))))
     ((or 'item-started 'item-completed)
      (list :item (alist-get 'item params)))
     ((or 'message-delta 'command-output-delta 'file-change-output-delta

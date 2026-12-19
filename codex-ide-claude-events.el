@@ -111,6 +111,14 @@ RETRY is nil, or the delay in milliseconds before Claude tries again."
      (will-retry . ,(and retry t))
      (turn-id . ,(codex-ide-claude-events-state-turn-id state)))))
 
+(defun codex-ide-claude-events--outcome (result)
+  "Return how the turn that RESULT reports ended."
+  (cond
+   ((string-prefix-p "aborted" (or (alist-get 'terminal_reason result) ""))
+    'interrupted)
+   ((codex-ide-claude-items-true-p (alist-get 'is_error result)) 'failed)
+   (t 'completed)))
+
 (defun codex-ide-claude-events--result-error (state result)
   "Return the events for the error RESULT reports, if it is one.
 A turn the user interrupted also ends in an error, which is not shown."
@@ -145,7 +153,8 @@ A turn the user interrupted also ends in an error, which is not shown."
                    (codex-ide-claude-events--token-usage state)
                    (codex-ide-claude-events--result-error state result)
                    (list (codex-ide-claude-events--event
-                          state 'turn-completed)))
+                          state 'turn-completed
+                          :outcome (codex-ide-claude-events--outcome result))))
       (setf (codex-ide-claude-events-state-turn-id state) nil
             (codex-ide-claude-events-state-message-id state) nil
             (codex-ide-claude-events-state-block state) nil

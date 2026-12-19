@@ -34,7 +34,7 @@
 (require 'codex-ide-core)
 
 (declare-function codex-ide--finish-turn "codex-ide-transcript"
-                  (&optional session closing-note))
+                  (&optional session closing-note outcome))
 
 (defun codex-ide--stringify-error-payload (value)
   "Return a readable string representation for error VALUE."
