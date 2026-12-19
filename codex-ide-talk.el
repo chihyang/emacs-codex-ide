@@ -53,8 +53,10 @@ you don't."
   :group 'codex-ide-talk)
 
 ;;;###autoload
-(defcustom codex-ide-talk-max-rounds nil
-  "How many reviews a loop has before it waits for the user, or nil for any."
+(defcustom codex-ide-talk-max-rounds 10
+  "Maximum reviews per loop, or nil for no limit.
+If the final review has findings, the worker gets one last turn to address
+them, then the loop waits for the user."
   :type '(choice (const :tag "No limit" nil) natnum)
   :group 'codex-ide-talk)
 

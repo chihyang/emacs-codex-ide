@@ -275,12 +275,17 @@ Return the prompt it got."
 
 (ert-deftest codex-ide-talk-can-limit-the-rounds ()
   (codex-ide-talk-test-with-sessions a b
-    (let ((codex-ide-talk-max-rounds 1))
+    (let ((codex-ide-talk-max-rounds 10))
       (codex-ide-talk a b)
       (codex-ide-talk-test--turn a "a1" "Done.\nREVIEW REQUESTED")
-      (codex-ide-talk-test--answer b "b1" "A finding.")
-      (codex-ide-talk-test--answer a "a2" "Fixed.")
-      (should (codex-ide-talk-test--idle-p a)))))
+      (dotimes (round codex-ide-talk-max-rounds)
+        (codex-ide-talk-test--answer b (format "review-%d" round) "A finding.")
+        (codex-ide-talk-test--answer a (format "fix-%d" round) "Fixed."))
+      (codex-ide-talk-test--deliver)
+      (should (= (length codex-ide-talk-test--sent)
+                 (* 2 codex-ide-talk-max-rounds)))
+      (should (codex-ide-talk-test--idle-p a))
+      (should (codex-ide-talk--link-paused (codex-ide-talk--link a))))))
 
 (ert-deftest codex-ide-talk-waits-for-a-busy-agent ()
   (codex-ide-talk-test-with-sessions a b

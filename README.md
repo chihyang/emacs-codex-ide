@@ -130,7 +130,10 @@ The agents know that they can ask for a review: a short note goes with the
 prompts you send while they are linked.  They should not ask for one after just
 answering a question.  `C-c C-t` has the last answer reviewed anyway, or the
 coming one while the agent still works; with `C-u` you can say what to look at.
-There is no limit to the rounds unless you set `codex-ide-talk-max-rounds`.
+By default, a loop allows up to ten review rounds. If the final review has
+findings, the working agent gets one last turn to address them before the loop
+pauses for you. Set `codex-ide-talk-max-rounds` to change the limit, or to
+`nil` for unlimited reviews.
 
 Each message is an ordinary prompt, so you can read along in both buffers.  It
 waits while the receiving agent is busy, and does not disturb a prompt you are

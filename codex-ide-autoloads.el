@@ -698,8 +698,10 @@ What the reviewer is asked to do with the other agent's work.")
 (defvar codex-ide-talk-reply-instruction "Fix the findings you agree with, and nothing else. For the others, say why you don't." "\
 What an agent is asked to do with the reviewer's findings.")
 (custom-autoload 'codex-ide-talk-reply-instruction "codex-ide-talk" t)
-(defvar codex-ide-talk-max-rounds nil "\
-How many reviews a loop has before it waits for the user, or nil for any.")
+(defvar codex-ide-talk-max-rounds 10 "\
+Maximum reviews per loop, or nil for no limit.
+If the final review has findings, the worker gets one last turn to address
+them, then the loop waits for the user.")
 (custom-autoload 'codex-ide-talk-max-rounds "codex-ide-talk" t)
 (autoload 'codex-ide-talk "codex-ide-talk"
   "Let the agents of sessions A and B review each other's work.
