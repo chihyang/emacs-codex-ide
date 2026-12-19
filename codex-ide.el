@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026
 
 ;; Author: Duncan Gillis
-;; URL: https://github.com/dgillis/emacs-codex-ide
+;; URL: https://github.com/chihyang/emacs-codex-ide
 ;; Version: 0.3.2
 ;; Package-Requires: ((emacs "28.1") (transient "0.9.0"))
 ;; Keywords: codex, ai, agent, tools

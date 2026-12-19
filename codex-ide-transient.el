@@ -407,7 +407,7 @@
                            codex-ide-emacs-bridge-require-approval)
   (message "Codex IDE configuration saved"))
 
-;;;###autoload
+;;;###autoload (autoload 'codex-ide-menu "codex-ide-transient" nil t)
 (transient-define-prefix codex-ide-menu ()
 			 "Open the main Codex IDE menu."
 			 [:description codex-ide--session-status]
@@ -441,7 +441,7 @@
 			  ["Navigation"
 			   ("C-g" "Exit" transient-quit-all)]])
 
-;;;###autoload
+;;;###autoload (autoload 'codex-ide-agent-config-menu "codex-ide-transient" nil t)
 (transient-define-prefix codex-ide-agent-config-menu ()
 			 "Open the Codex IDE agent configuration menu."
 			 [["Agent Config"
@@ -477,7 +477,7 @@
 (add-hook 'transient-post-exit-hook
           #'codex-ide--config-menu-commit-history-group)
 
-;;;###autoload
+;;;###autoload (autoload 'codex-ide-debug-menu "codex-ide-transient" nil t)
 (transient-define-prefix codex-ide-debug-menu ()
 			 "Open a small debug/status menu for Codex IDE."
 			 ["Codex IDE Debug"
