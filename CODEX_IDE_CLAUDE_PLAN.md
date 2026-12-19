@@ -166,8 +166,8 @@ not know.
 
 ### 9. Skills, Claude's own commands, and plugins (2026-12-15)
 
-Works, but for one question of design: which of `$` and `/` is for what in
-Claude's sessions (see "To decide" below).
+Works.  "Signs in the prompt" below proposes changes to how `$` and `/` are
+typed and sent in both agents.
 
 **Using skills: one UI, the backend does the rest.**  `$` mentions a skill in
 every session.  The UI knows nothing of how an agent runs one:
@@ -216,31 +216,133 @@ also identifies bundled skills. ERT covers the handshake and command
 updates with a fake process. Real Claude ran a skill with an argument, and
 `/context`, sent after a block of editor context.
 
-**To decide: `$` and `/` in Claude's sessions.**  Claude has one sign, `/`, for
-skills and other commands alike.  `$` is Codex's sign for skills, and codex-ide
-brought it to Claude's sessions.  There the lists and what runs do not agree:
+**Signs in the prompt: a proposal for both agents** (2026-12-16; discussed with
+the user, nothing is decided).  One open choice: `/` and `!` only lead a prompt,
+so they could stay as they are, found by the first character when the prompt is
+sent, with a type only for a literal one.  That changes much less, but a pasted
+`/model` or `!ls` then still runs.
 
-| Sign | Its list offers | Typed by hand, it runs |
+Now `$name` and `/name` are found in the text when a prompt
+is sent, by the UI and again by Claude's backend.  So `/pdf` runs in Claude's
+sessions though `/` does not offer it, and with a skill named `path`,
+`$path is a variable` runs it.
+
+Instead, **a prompt is text in which some pieces have a type that records the
+intention, and each backend writes these in its agent's language.**  The type
+is given when a piece is typed and kept as a text property.  The prompt stays
+ordinary text that can be edited.
+
+| Type | Comes from | When sent |
 |---|---|---|
-| `$` | skills | skills and Claude's other commands |
-| `/` | codex-ide's and Claude's commands, no skills | all of these, and skills |
+| skill, command | picking with `$` or `/` | the backend has the agent run it |
+| own command, shell command | picking with `/`, or `!` | Emacs runs it |
+| file | picking with `@` | the backend names the file |
+| literal | pressing a sign until it is itself | the backend keeps it from acting |
+| none | all other text, also what is pasted | sent as it is |
 
-- `/pdf` runs, but `/` does not complete it.  Whatever a sign runs, its list
-  should offer (the user, 2026-12-15).
-- `$name` means a skill only at the start of a prompt, while Codex takes it
-  anywhere.
-- `$` is read twice, by the UI's mentions and by Claude's backend, and the two
-  can disagree.  Mentions leave names of common variables alone, but the
-  backend does not: with a skill named `path`, `$path is a variable` runs it.
-  A fix that shares the list of names is written but not committed, since the
-  design may do without it.
+For example, press `$` and pick pdf, `@` and pick a.pdf, type ` costs `, and
+press `$` `$` `5`.  The prompt shows `$pdf @a.pdf costs $5`.  Its first `$` is
+of a skill and its last is literal.  What follows a skill are its arguments, and
+they can have pieces with types too.
 
-Proposed, not agreed: in Claude's sessions `/` lists and runs commands and
-skills, and `$` is an ordinary character, with the backend saying whether its
-agent has `$`.  Codex's sessions stay as they are.
+**1. Typing.**  Each press of a sign moves to its next choice.  When none is
+left, one sign is inserted, as a literal.  The presses are never stored.
 
-- [ ] Decide, then make the lists and what runs agree
-- [ ] Fix `$path`, by the design or by the fix that is written
+| Sign | Where it has choices | Presses |
+|---|---|---|
+| `$` | where a skill can begin | skills, then `$` |
+| `/` | empty prompt | commands, then `/` |
+| `!` | empty prompt | shell command, then `!` |
+| `@` | where a file can begin | open buffers, all files, then `@` |
+
+- A sign means the same in every session: a skill is `$`, a command is `/`.
+- Where a sign has no choices, such as `/` before other text, it is literal at
+  once.
+- In a list or minibuffer the next press counts only while the input is empty,
+  so that `/` and `@` can be typed in file names.
+- `C-g` inserts nothing.  Nor does a list that is empty or still loading, which
+  says so; the next press still gives the literal.
+- A list offers exactly what can be picked.  The backend provides its skills
+  and commands, each with a name, a description, a hint of its arguments, and
+  where it can be.  codex-ide's own commands are added to `/` and win where
+  names clash.
+- One table of signs and one key handler replace the four there are now.
+
+**2. Sending.**  Emacs reads the pieces and their types from the prompt, and
+never looks for signs in the text.  The list of pieces is made only then, and
+is not kept beside the text.
+
+- A literal is kept from acting by the mechanism the agent has, or the least
+  change that works.
+- Text without a type is sent as it is, and what it means is left to the
+  backend.  Claude's and Codex's pass it on to the agent and do not look for
+  names in it either.  A pasted `/model` or `!ls` is text.
+- Claude's backend sends the prompt in a block of its own, the last one, so
+  that what happens does not depend on the Emacs context before it.
+- The backend checks the pieces first.  It explains why it refuses a skill
+  placed where its agent cannot run it (in Claude's sessions after other text,
+  or as a second skill), or one that is gone or switched off.
+- Queued and steered prompts keep their types until they are sent.
+
+**3. History.**  `M-p` and `M-n` bring back the types with the text.  The history
+that is kept between Emacs sessions needs a written form for them.  Old entries
+have none.
+
+**4. Copying** within session buffers and undo keep the types.  In a session of
+another agent a skill or command is looked up by name, and loses its type if it
+is not there.
+
+**5. Text from elsewhere** has no types.  That includes the earlier prompts of a
+resumed session, which the agent returns as text.
+
+**6. Faces** show the type, so one sees before sending what will happen, also
+when a skill is where it cannot run.  A literal has a tip, such as "Plain text,
+not the skill pdf", if it would mean something otherwise.  Text without a type
+looks as usual.
+
+Editing the name of something picked removes its type.  Prompts that are not
+typed in a session, from loop buffers or Lisp, have to say what they mean in
+the same way; loops that use `/` or `!` work now and must go on working.
+
+Tested 2026-12-16 with 2.1.348 and Codex, in text:
+
+- Claude runs `/context` only as the very start of the last block.  A space or
+  a newline before it makes it text.  An unknown `/name` is text anyway.
+- Claude puts the content of a file named by `@name` in the prompt, anywhere in
+  the last block.  A backslash before the `@` stops it.  `!` and `#` do nothing.
+- Codex runs a skill for `$name` anywhere, also after a backslash, in backticks,
+  and after a letter or another `$`.  A zero-width space after the `$` stops
+  it, so add one where a literal sign names a skill that exists.  `/status` is
+  text.
+
+Steps:
+
+- [ ] The types, reading the pieces of a prompt, and how each backend checks and
+      writes them.  These are plain functions, tested without a session.
+- [ ] See what Codex does with `@` and `!` in text, and whether it has a
+      mechanism of its own for a literal `$name`
+- [ ] The table of signs, and repeated presses
+- [ ] Faces and tips; types removed by editing, kept by copying, undo, and
+      history
+- [ ] Submitting, queueing, and steering by the types; drop what looks for
+      signs in the text
+- [ ] Loop buffers and prompts from Lisp
+- [ ] Explain how to pick a skill with `$` when the user looks for it under
+      `/`
+
+**Skills are like functions, plugins like packages** (2026-12-16, by the
+user).  A skill is used, switched on or off, and visited, but never removed.
+It is known by its name, and where it comes from is only information.  A
+plugin is installed and removed, and known by its id and scope.
+
+Scopes, not built:
+
+- [ ] One row for each installed copy, with its scope; removing one leaves the
+      others.  Claude reports whether a plugin is enabled for all of them
+      together only, so it is shown so.  Codex reports no scopes.
+- [ ] Ask for the scope when installing
+- Claude reports one of several skills with the same name, the one that runs,
+  and switches them all by that name.  codex-ide does not look for the others.
 
 **Managing skills and plugins** (2026-12-15).  The browsers are shared, and
 show one agent at a time, named in the buffer's title.  For now each agent has
@@ -257,9 +359,10 @@ commands of its own, as sessions do:
       their turn ends and before a queued prompt.  Tried with a fake Claude,
       not yet in a busy session.
 - [ ] Merge them once a default backend can be chosen (section 3)
-- [ ] Choosing a scope: installing plugins, or switching skills, for one
-      project only.  Now both are done for the user.  Uninstalling a plugin
-      that is installed in several scopes is refused until one can be chosen.
+- [ ] Until scopes are built (above), plugins are installed for the user, and
+      uninstalling one that is in several scopes is refused.
+- [ ] Switching a skill for one project only.  Optional; now it is done for the
+      user.
 - [ ] Settings given in `codex-ide-claude-cli-extra-flags` are not heeded by
       the skill list, which asks a `claude` without these flags.
 - [ ] Plugins that run a command to install: Claude wants it shown to and
@@ -331,17 +434,16 @@ conversation sees a note only if it is sent with a prompt.
 
 - **Skills have one UI in every session** (2026-12-15, by the user).  The
   backend provides the list and translates a skill with its arguments into
-  what its agent understands.  Using `$` for this in Claude's sessions is
-  open again; see section 9.
+  what its agent understands.  See section 9.
 
 - **No list mixes the plugins of two agents** (2026-12-15, by the user).
 
 ## Open questions
 
-- What does `$name` in the middle of a prompt mean to Claude, or two of them
-  in one prompt?  Codex allows both, but Claude's commands only start a
-  message.  Perhaps naming the skill in the text is enough, since Claude can
-  run skills by itself.  To test.
+- Could a skill after other text, or a second one, work in Claude's sessions?
+  Codex allows both, but Claude's commands only start a message, so for now
+  this is refused.  Perhaps naming the skill in the text is enough, since
+  Claude can run skills by itself.  To test.
 - Skills run during a turn: a command sent then ran as a turn of its own after
   the current one, in one test.  Codex's steering adds to the current turn.
 - Does a running turn survive quitting Emacs?  Codex's daemon keeps it;
