@@ -13,7 +13,7 @@ It talks to each agent natively: to Codex through `codex app-server`, and to Cla
 ### Features
 
 - [Codex and Claude sessions](#sessions) as real Emacs buffers, no terminal wrapper (`codex-ide`, `codex-ide-claude`).
-- A powerful [agents manager](#agents-list) for Codex and Claude, with familiar Emacs keys and tabulated UI, to review, resume, rename, fork, archive, or delete sessions (`codex-ide-agents`).
+- A powerful [agents manager](#agents-list) for Codex and Claude, with familiar Emacs keys and tabulated UI, to review, resume, rename, fork, archive (Codex only), or delete sessions (`codex-ide-agents`).
 - A `magit-log` style [graph](#session-log) for reviewing session metadata, forking at any turn, and displaying the fork relationship between sessions (`codex-ide-session-log`).
 - Two agents talking with each other back and forth for [code review](#agents-reviewing-each-other) (`codex-ide-talk`).
 - Managing Codex and Claude [skills and plugins](#skills-and-plugins) within Emacs (`codex-ide-skills`, `codex-ide-claude-skills`, `codex-ide-plugins`, `codex-ide-claude-plugins`).
@@ -149,8 +149,9 @@ Then restart Emacs, or reload the configuration with `SPC f e R`.
 
 #### Starting
 
-Run `M-x codex-ide` for Codex or `M-x codex-ide-claude` for Claude, or
-`M-x codex-ide-menu` for a menu; see [Sessions](#sessions).
+Run `M-x codex-ide` for Codex or `M-x codex-ide-claude` for Claude; see
+[Sessions](#sessions).  `M-x codex-ide-menu` opens a menu of the main commands,
+where starting and continuing a session are for Codex only.
 
 codex-ide binds no global keys.  Bind the commands you use often to keys you
 like.
@@ -236,10 +237,27 @@ The agent also learns which file buffer you used last, where point is, and what
 is selected there.  The selected text itself is sent up to 400 characters, and
 only its position beyond that.
 
-A prompt sent while the agent works steers the running turn.  Set
-`codex-ide-running-submit-action` to `queue` to have it wait for the next turn
-instead; `S` and `Q` in the main menu do either once.  `i` and `I` there attach
-an image from a file or the clipboard.
+A prompt sent from the session's buffer while the agent works steers the
+running turn.  Set `codex-ide-running-submit-action` to `queue` to have it wait
+for the next turn instead; `S` and `Q` in the main menu do either once.  `i`
+and `I` there attach an image from a file or the clipboard.
+
+##### Prompting from any buffer
+
+`M-x codex-ide-prompt`, or `p` in the main menu, reads a prompt in the
+minibuffer and sends it to the project's session without your going there
+first.  With several sessions, of either agent, it goes to the one last active;
+the minibuffer shows which.  The agent learns where you are: the buffer, point,
+and the selected region.  The buffer need not visit a file, so you can select
+an error in a compilation buffer and ask about it.
+
+If the project has no session, you are asked whether to start one, with Codex.
+If the session is busy, the command refuses before it reads a prompt, unless
+you call it in the session's own buffer: go there to steer the turn or queue a
+prompt.
+
+Once the prompt is sent, the session is shown in another window.  Text you had
+typed but not sent in the session's prompt is replaced.
 
 ##### Buffers and files: `@`
 
@@ -826,9 +844,11 @@ Without opening the browser:
 #### Main menu
 
 `M-x codex-ide-menu`, or `C-c C-o` in a session buffer, opens a transient menu
-of codex-ide's main commands: starting, continuing, and switching sessions,
-sending a prompt from the minibuffer, the agent (`a`), plugin (`P`), and skill
-(`$`) browsers, and settings.
+of codex-ide's main commands: showing the project's session, [sending a prompt
+from any buffer](#prompting-from-any-buffer) (`p`), the agent (`a`), plugin
+(`P`), and skill (`$`) browsers, and settings.  Its commands to start (`s`) and
+continue (`c`) a session are for Codex; start Claude with
+`M-x codex-ide-claude`.
 
 Its Agent configuration submenu (`C`, or `/settings` in a session) sets the
 model, reasoning, permissions, and personality, for the current session or
