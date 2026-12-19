@@ -125,6 +125,26 @@ More text."
                           #'codex-ide-help-test--second))))
         (transient--emergency-exit)))))
 
+(ert-deftest codex-ide-help-looks-under-emulation-keymaps ()
+  ;; As Evil's states do, a keymap laid over the buffer's hides its keys,
+  ;; but not in the open menu.
+  (with-temp-buffer
+    (codex-ide-help-test-parent-mode)
+    (let ((emulation-mode-map-alists
+           (list (list (cons t (let ((map (make-sparse-keymap)))
+                                 (define-key map "a" #'ignore)
+                                 map))))))
+      (should (eq (key-binding "a") #'ignore))
+      (should (equal (codex-ide-help--key #'codex-ide-help-test--first)
+                     "a")))))
+
+(ert-deftest codex-ide-help-shows-a-note-above-the-groups ()
+  (let ((groups '(("Act" ("a" "first" ignore)))))
+    (should (equal (codex-ide-help--layout groups)
+                   '([["Act" ("a" "first" ignore)]])))
+    (should (equal (codex-ide-help--layout groups "Note")
+                   '(["Note" ["Act" ("a" "first" ignore)]])))))
+
 (ert-deftest codex-ide-help-is-on-every-codex-buffer ()
   ;; Read-only buffers use `?'; buffers that take typing use `C-c ?'.
   (dolist (map '(codex-ide-section-mode-map

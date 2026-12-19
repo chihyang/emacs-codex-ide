@@ -132,6 +132,27 @@ Lists, logs, diffs, and detail pages hide the line numbers of
 `global-display-line-numbers-mode`, like Magit's buffers; set
 `codex-ide-disable-line-numbers` to nil to keep them.
 
+### With Evil
+
+In lists, logs, diffs, and detail pages, Evil's keys work as everywhere else,
+and the buffer's own keys come after your local leader: `SPC m` in Doom, `,`
+in Spacemacs and plain Evil, or the one you set with `evil-set-leader`.  With
+`,`, for example, `, d` marks a session for deletion in the agents list, and
+`, l a` draws the fork graph in a session log.
+
+`RET`, `TAB`, `q`, and `?` need no leader.  In the menu that `?` opens, type
+the keys as shown, without it: `? d`.
+
+To use another key, or nil for none, set it before Evil and codex-ide are
+loaded:
+
+```emacs-lisp
+(setq codex-ide-evil-leader "-")
+```
+
+Session buffers, where you type prompts, are left as they are.  Evil is
+optional, and codex-ide does not load it.
+
 ### `codex-ide-session-mode`
 
 `codex-ide-session-mode` is the buffer interface to Codex. It renders the conversation transcript, keeps the active prompt editable in-place, streams assistant output, turns file references into links, and handles interruption or approval flows from inside Emacs.

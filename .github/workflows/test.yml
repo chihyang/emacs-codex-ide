@@ -18,7 +18,7 @@ jobs:
           # Optional packages, so the tests of how codex-ide calls them
           # run (needs Emacs 29.1+).
           - emacs-version: '31.1'
-            optional: latex-to-svg-backend
+            optional: latex-to-svg-backend evil
           # The minimum versions codex-ide declares.
           - emacs-version: '28.1'
             transient: '0.9.0'

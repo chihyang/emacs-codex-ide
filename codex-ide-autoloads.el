@@ -851,6 +851,14 @@ name.  SESSION is as for `codex-ide-plugin-install'.
 (register-definition-prefixes "codex-ide-help" '("codex-ide-help-"))
 
 
+;;; Generated autoloads from codex-ide-evil.el
+
+(defvar codex-ide-evil-leader 'auto "\
+Key before codex-ide's own keys in its read-only buffers, under Evil.")
+(custom-autoload 'codex-ide-evil-leader "codex-ide-evil" t)
+(register-definition-prefixes "codex-ide-evil" '("codex-ide-evil-"))
+
+
 (provide 'codex-ide-autoloads)
 
 ;; Local Variables:

@@ -319,6 +319,7 @@ thread-list limit."
            (if codex-ide-logging-enabled "enabled" "disabled")))
 
 (require 'codex-ide-core)
+(require 'codex-ide-evil)
 (require 'codex-ide-plan)
 (require 'codex-ide-approvals-data)
 (require 'codex-ide-config)

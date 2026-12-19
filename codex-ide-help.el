@@ -10,9 +10,11 @@
 ;; commands themselves.  The keys are not written down: they are looked up
 ;; in the buffer's keymaps when the menu opens, so the menu shows the keys
 ;; that actually work, including the user's own bindings, and leaves out
-;; commands that have no key.  A mode's menu also has the groups of the
-;; modes it derives from, so every section buffer lists the section keys.
-;; A mode without groups gets a menu made from its own bindings.
+;; commands that have no key.  Keymaps laid over the buffer's, as Evil's
+;; are, do not count, since the open menu goes before them.  A mode's menu
+;; also has the groups of the modes it derives from, so every section
+;; buffer lists the section keys. A mode without groups gets a menu made
+;; from its own bindings.
 
 ;;; Code:
 
@@ -26,6 +28,10 @@
 The hint is shown once per mode in each Emacs session."
   :type 'boolean
   :group 'codex-ide)
+
+(defvar codex-ide-help-note-function nil
+  "Function that returns a line to show above the command menu, or nil.
+It is called without arguments in the buffer the menu is for.")
 
 (defvar codex-ide-help--menus nil
   "Alist of (MODE . GROUPS); see `codex-ide-help-define'.")
@@ -83,7 +89,12 @@ so DEL is preferred to S-SPC and RET to <return>."
   (when-let* ((keys (seq-filter
                      #'codex-ide-help--usable-key-p
                      (where-is-internal
-                      command (delq (current-global-map) (current-active-maps))))))
+                      command
+                      (delq (current-global-map)
+                            ;; Not the keys of Evil's states: they hide the
+                            ;; buffer's own, but not in the menu.
+                            (let ((emulation-mode-map-alists nil))
+                              (current-active-maps)))))))
     (key-description
      (car (sort keys
                 (lambda (a b)
@@ -165,13 +176,18 @@ and groups left empty are dropped."
                (cons (car group) suffixes)))
            groups))))
 
-(defun codex-ide-help--layout (groups)
-  "Return the transient layout of GROUPS: rows of up to three columns."
-  (mapcar (lambda (row)
-            (vconcat (mapcar (lambda (group) (vconcat (list (car group))
-                                                      (cdr group)))
-                             row)))
-          (seq-partition groups 3)))
+(defun codex-ide-help--layout (groups &optional note)
+  "Return the transient layout of GROUPS: rows of up to three columns.
+NOTE, if non-nil, is a line to show above them."
+  (let ((rows (mapcar (lambda (row)
+                        (mapcar (lambda (group)
+                                  (vconcat (list (car group)) (cdr group)))
+                                row))
+                      (seq-partition groups 3))))
+    (when (and note rows)
+      ;; A string before the columns is the heading of the row.
+      (push note (car rows)))
+    (mapcar #'vconcat rows)))
 
 ;;;###autoload
 (defun codex-ide-help ()
@@ -179,7 +195,10 @@ and groups left empty are dropped."
 Typing a key in the menu runs its command, as typing it in the buffer
 would."
   (interactive)
-  (let ((layout (codex-ide-help--layout (codex-ide-help--groups))))
+  (let ((layout (codex-ide-help--layout
+                 (codex-ide-help--groups)
+                 (and codex-ide-help-note-function
+                      (funcall codex-ide-help-note-function)))))
     (unless layout
       (user-error "No commands to show here"))
     ;; The menu depends on the buffer, so it is defined anew each time.
