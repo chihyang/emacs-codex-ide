@@ -159,10 +159,10 @@ Keys are cons cells of the form `(DIRECTORY . THREAD-ID)'."
          (codex-ide-session-list--setup
           "*Codex Session Buffers*"
           #'codex-ide-session-buffer-list-mode
-          [("Buffer" 28 t)
-           ("Status" 14 t)
-           ("Updated" 16 t)
-           ("Preview" 48 t)]
+          (vector '("Buffer" 28 t)
+                  '("Status" 14 t)
+                  (codex-ide-session-list-time-column "Updated" t)
+                  '("Preview" 48 t))
           #'codex-ide-session-buffer-list--entries
           #'codex-ide-session-buffer-list--visit
           '("Buffer" . nil))))

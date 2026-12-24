@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 
 (cl-defun codex-ide-read-entry
@@ -74,29 +75,62 @@ TURN-ID is not a non-empty string."
             (ignore-errors (date-to-time trimmed)))))))
    (t timestamp)))
 
-(defun codex-ide-human-time-ago (timestamp)
-  "Return a compact human-readable relative time string for TIMESTAMP."
+(defcustom codex-ide-time-style 'age
+  "How lists and logs show when something happened.
+The styles are those of `magit-log-margin':
+
+  `age'              how long ago, as \" 3 days\"
+  `age-abbreviated'  the same with its unit as one character, as \" 3d\"
+  a string           the time itself, formatted by `format-time-string',
+                     as \"%Y-%m-%d %H:%M\"
+
+Ages keep their counts two columns wide, so their units line up."
+  :type '(choice (const :tag "Age" age)
+                 (const :tag "Abbreviated age" age-abbreviated)
+                 (string :tag "Time format"))
+  :group 'codex-ide)
+
+(defconst codex-ide--age-units
+  '((?Y "year" "years" 31556952)
+    (?M "month" "months" 2629746)
+    (?w "week" "weeks" 604800)
+    (?d "day" "days" 86400)
+    (?h "hour" "hours" 3600)
+    (?m "minute" "minutes" 60)
+    (?s "second" "seconds" 1))
+  "Units of an age, longest first: (CHARACTER SINGULAR PLURAL SECONDS).")
+
+(defun codex-ide-format-time (timestamp &optional style now)
+  "Return TIMESTAMP shown in STYLE, or nil when it cannot be read.
+STYLE defaults to `codex-ide-time-style'.  TIMESTAMP is in seconds or
+milliseconds since the epoch, or a date string.  Ages are counted to NOW,
+in seconds since the epoch, which defaults to the current time."
   (when-let* ((time (codex-ide--human-time-normalize timestamp)))
-    (let* ((seconds (max 0 (floor (float-time (time-since time))))))
-      (cond
-       ((< seconds 60)
-        "just now")
-       ((< seconds 3600)
-        (format "%d minute%s ago"
-                (/ seconds 60)
-                (if (= (/ seconds 60) 1) "" "s")))
-       ((< seconds (* 3600 24))
-        (format "%d hour%s ago"
-                (/ seconds 3600)
-                (if (= (/ seconds 3600) 1) "" "s")))
-       ((< seconds (* 3600 24 7))
-        (format "%d day%s ago"
-                (/ seconds (* 3600 24))
-                (if (= (/ seconds (* 3600 24)) 1) "" "s")))
-       ((< seconds (* 3600 24 14))
-        "last week")
-       (t
-        (format-time-string "%Y-%m-%d" time))))))
+    (let ((style (or style codex-ide-time-style)))
+      (if (stringp style)
+          (format-time-string style time)
+        (let* ((age (max 0 (- (or now (float-time)) (float-time time))))
+               (unit (or (seq-find (lambda (unit) (>= age (nth 3 unit)))
+                                   codex-ide--age-units)
+                         (car (last codex-ide--age-units))))
+               (count (floor age (nth 3 unit))))
+          (if (eq style 'age-abbreviated)
+              (format "%2d%c" count (nth 0 unit))
+            (format "%2d %s" count
+                    (if (= count 1) (nth 1 unit) (nth 2 unit)))))))))
+
+(defun codex-ide-time-width (&optional style)
+  "Return the width of the widest time shown in STYLE.
+STYLE defaults to `codex-ide-time-style'."
+  (let ((style (or style codex-ide-time-style)))
+    (cond
+     ((stringp style)
+      ;; The last second of a year has the longest numbers.
+      (string-width (format-time-string
+                     style (encode-time '(59 59 23 31 12 2026 nil -1 nil)))))
+     ((eq style 'age-abbreviated) 3)
+     (t (+ 3 (apply #'max (mapcar (lambda (unit) (length (nth 2 unit)))
+                                  codex-ide--age-units)))))))
 
 (defcustom codex-ide-disable-line-numbers t
   "Whether to turn off line numbers in Codex buffers that are not text.

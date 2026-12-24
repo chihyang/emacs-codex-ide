@@ -1195,8 +1195,9 @@ Mnemonic marks are not selected by this command."
            (vconcat
             '(("Session" 15 t)
               ("Status" 14 t)
-              ("Running In" 12 t)
-              ("Updated" 16 codex-ide-agents--updated-less-p))
+              ("Running In" 12 t))
+            (list (codex-ide-session-list-time-column
+                   "Updated" #'codex-ide-agents--updated-less-p))
             (and show-agent '(("Agent" 8 t)))
             '(("Directory" 36 t)))
            #'codex-ide-agents--entries

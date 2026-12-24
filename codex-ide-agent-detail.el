@@ -199,10 +199,13 @@ Links to related threads use it, one per line."
               (codex-ide-agent-detail--source-label (alist-get 'source thread)))
      (funcall field "Originator" (alist-get 'originator thread))
      (funcall field "CLI Version" (alist-get 'cliVersion thread))
+     ;; A field needs no padding to line up with other ages.
      (funcall field "Created"
-              (codex-ide--format-thread-updated-at (alist-get 'createdAt thread)))
+              (string-trim-left (codex-ide--format-thread-updated-at
+                                 (alist-get 'createdAt thread))))
      (funcall field "Updated"
-              (codex-ide--format-thread-updated-at (alist-get 'updatedAt thread)))
+              (string-trim-left (codex-ide--format-thread-updated-at
+                                 (alist-get 'updatedAt thread))))
      (funcall field "Directory"
               (when-let* ((directory (alist-get 'cwd thread)))
                 (abbreviate-file-name directory)))

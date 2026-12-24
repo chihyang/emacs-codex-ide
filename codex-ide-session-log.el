@@ -150,8 +150,6 @@ expands one either way."
 (defconst codex-ide-session-log--id-width 7
   "Width of the short id column.")
 
-(defconst codex-ide-session-log--time-width 10
-  "Width of the time column.")
 
 (defvar-local codex-ide-session-log--thread-id nil
   "Thread id shown in the current session log buffer.")
@@ -396,23 +394,6 @@ tells them apart."
   (let ((alnum (replace-regexp-in-string "[^[:alnum:]]" "" (or id ""))))
     (substring alnum (max 0 (- (length alnum)
                                codex-ide-session-log--id-width)))))
-
-(defun codex-ide-session-log-age (timestamp &optional now)
-  "Return how long ago TIMESTAMP was, as \"3 days\", or nil.
-TIMESTAMP is in seconds or milliseconds since the epoch.  NOW defaults to
-the current time."
-  (when (numberp timestamp)
-    (let* ((seconds (float-time (codex-ide--human-time-normalize timestamp)))
-           (age (max 0 (- (or now (float-time)) seconds)))
-           (unit (seq-find (lambda (unit) (>= age (cdr unit)))
-                           '(("year" . 31536000) ("month" . 2592000)
-                             ("week" . 604800) ("day" . 86400)
-                             ("hour" . 3600) ("minute" . 60)
-                             ("second" . 0))))
-           (count (if (zerop (cdr unit))
-                      (floor age)
-                    (floor age (cdr unit)))))
-      (format "%d %s%s" count (car unit) (if (= count 1) "" "s")))))
 
 (defun codex-ide-session-log--turn-nodes (graph turn)
   "Return the nodes of TURN in GRAPH."
@@ -770,7 +751,7 @@ Like other Emacs lists, hovering names actions; eldoc describes the line."
              (codex-ide-session-log--indicator-width)
              codex-ide-session-log--id-width 1
              1 1
-             1 codex-ide-session-log--time-width
+             1 (codex-ide-time-width)
              1)))
 
 (cl-defun codex-ide-session-log-format-line
@@ -829,8 +810,8 @@ turn, before the prompt."
                (if prompt
                    (codex-ide-session-log-item-summary prompt)
                  "(no prompt)"))
-     :time (codex-ide-session-log-age (or (alist-get 'startedAt raw)
-                                          (alist-get 'completedAt raw)))
+     :time (codex-ide-format-time (or (alist-get 'startedAt raw)
+                                      (alist-get 'completedAt raw)))
      :width width)))
 
 (defun codex-ide-session-log--item-line (node row width last)
@@ -847,8 +828,8 @@ turn's time is."
     :message (codex-ide-session-log-item-summary node)
     :branch (concat (plist-get row :body) (if last "`-" "| "))
     :time (let ((raw (codex-ide-graph-node-raw node)))
-            (codex-ide-session-log-age (or (alist-get 'startedAtMs raw)
-                                           (alist-get 'startedAt raw))))
+            (codex-ide-format-time (or (alist-get 'startedAtMs raw)
+                                       (alist-get 'startedAt raw))))
     :width width)))
 
 (defun codex-ide-session-log--graph-line (text)

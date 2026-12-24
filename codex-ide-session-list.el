@@ -82,6 +82,11 @@
               (max 100000 line-number-display-limit-width))
   (codex-ide-disable-line-numbers))
 
+(defun codex-ide-session-list-time-column (name sort)
+  "Return the column NAME of times, sorted by SORT, as wide as they need.
+Its width follows `codex-ide-time-style'.  See `tabulated-list-format'."
+  (list name (max (string-width name) (codex-ide-time-width)) sort))
+
 (defun codex-ide-session-list-cell (text face)
   "Return TEXT propertized with FACE for a tabulated list cell.
 Line breaks become spaces, since a row is one line."

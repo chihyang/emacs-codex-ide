@@ -525,20 +525,6 @@
   (should (equal (codex-ide-session-log-short-id "c1") "c1"))
   (should (equal (codex-ide-session-log-short-id nil) "")))
 
-(ert-deftest codex-ide-session-log-formats-ages ()
-  (let ((now 1700000000))
-    (should (equal (codex-ide-session-log-age now now) "0 seconds"))
-    (should (equal (codex-ide-session-log-age (- now 1) now) "1 second"))
-    (should (equal (codex-ide-session-log-age (- now 125) now) "2 minutes"))
-    (should (equal (codex-ide-session-log-age (- now (* 3 86400)) now)
-                   "3 days"))
-    (should (equal (codex-ide-session-log-age (- now (* 400 86400)) now)
-                   "1 year"))
-    ;; Milliseconds are accepted too.
-    (should (equal (codex-ide-session-log-age (* 1000 (- now 3600)) now)
-                   "1 hour"))
-    (should-not (codex-ide-session-log-age nil now))))
-
 (ert-deftest codex-ide-session-log-formats-fixed-columns ()
   (cl-flet ((time-column (line time)
               ;; Times are left-aligned, so each starts in this column.
@@ -597,7 +583,7 @@
                (save-excursion
                  (codex-ide-session-log-test--goto "> Fix the refresh race")
                  (re-search-forward
-                  (concat (regexp-quote (codex-ide-session-log-age 1700000000))
+                  (concat (regexp-quote (codex-ide-format-time 1700000000))
                           "$"))
                  (- (match-beginning 0) (line-beginning-position)))))
     ;; Turns are in the order they happened; each final reply stays
@@ -725,23 +711,28 @@
          (line (lambda (text)
                  (codex-ide-session-log-test--goto text)
                  (buffer-substring-no-properties (point)
-                                                 (line-end-position))))
-         (buffer nil))
+                                                 (line-end-position)))))
     (setcdr command (cons '(startedAtMs . 1700000005000) (cdr command)))
-    (setq buffer (save-window-excursion
-                   (codex-ide-session-log-show-thread
-                    "t1" default-directory
-                    (codex-ide-graph-from-thread-read thread-read))))
-    (unwind-protect
-        (with-current-buffer buffer
-          ;; Items show their times as turns do.
-          (should (string-suffix-p (codex-ide-session-log-age 1700000005)
-                                   (funcall line "| $ make test")))
-          (should (string-suffix-p (codex-ide-session-log-age 1700000000)
-                                   (funcall line "> Fix the refresh race")))
-          ;; An item without a time leaves the column empty.
-          (should (string-match-p "a\\.el *\\'" (funcall line "| + a.el"))))
-      (kill-buffer buffer))))
+    ;; Seconds tell the item's time from its turn's.
+    (dolist (style '(age "%Y-%m-%d %H:%M:%S"))
+      (let* ((codex-ide-time-style style)
+             (buffer (save-window-excursion
+                       (codex-ide-session-log-show-thread
+                        "t1" default-directory
+                        (codex-ide-graph-from-thread-read thread-read)))))
+        (unwind-protect
+            (with-current-buffer buffer
+              ;; Items show their times as turns do.
+              (should (string-suffix-p
+                       (codex-ide-format-time 1700000005)
+                       (funcall line "| $ make test")))
+              (should (string-suffix-p
+                       (codex-ide-format-time 1700000000)
+                       (funcall line "> Fix the refresh race")))
+              ;; An item without a time leaves the column empty.
+              (should (string-match-p "a\\.el *\\'"
+                                      (funcall line "| + a.el"))))
+          (kill-buffer buffer))))))
 
 (ert-deftest codex-ide-session-log-expands-turns-by-default ()
   (let ((buffer (save-window-excursion

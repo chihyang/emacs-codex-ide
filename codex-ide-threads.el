@@ -53,14 +53,11 @@
 (require 'codex-ide-utils)
 
 (defun codex-ide--format-thread-updated-at (updated-at)
-  "Format UPDATED-AT for thread labels."
-  (cond
-   ((numberp updated-at)
-    (codex-ide-human-time-ago updated-at))
-   ((stringp updated-at)
-    (or (codex-ide-human-time-ago updated-at)
-        updated-at))
-   (t "")))
+  "Format UPDATED-AT for thread labels, in `codex-ide-time-style'.
+A string that is no time is shown as it is."
+  (or (codex-ide-format-time updated-at)
+      (and (stringp updated-at) updated-at)
+      ""))
 
 (defun codex-ide--thread-updated-at-time (thread)
   "Return THREAD's `updatedAt' value as an Emacs time."
