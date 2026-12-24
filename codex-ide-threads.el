@@ -39,7 +39,9 @@
 ;;   sessionId                 shown on the detail page
 ;;   gitInfo                   ((branch . B) (sha . S) (repositoryUrl . U))
 ;;   turns                     list of turns, each with id, status, and
-;;                             items, when read with its turns
+;;                             items, when read with its turns, and
+;;                             startedAt, completedAt (seconds since the
+;;                             epoch) and durationMs when known
 
 ;;; Code:
 

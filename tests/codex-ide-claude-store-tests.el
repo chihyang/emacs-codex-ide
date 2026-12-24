@@ -185,6 +185,61 @@ FIELDS are added to it."
     (should-not (assq 'turns (codex-ide-claude-store-read
                               codex-ide-claude-store-test--one)))))
 
+(ert-deftest codex-ide-claude-store-reads-when-turns-and-items-happened ()
+  (codex-ide-claude-store-test-with-directory
+    (cl-flet ((at (seconds record)
+                (cons `(timestamp
+                        . ,(format "2026-12-01T10:%02d:%06.3fZ"
+                                   (floor seconds 60)
+                                   (- seconds (* 60 (floor seconds 60)))))
+                      (assq-delete-all 'timestamp record)))
+              (ms (seconds)
+                (round (* 1000 (+ seconds
+                                  (float-time (parse-iso8601-time-string
+                                               "2026-12-01T10:00:00Z")))))))
+      (codex-ide-claude-store-test--write
+       codex-ide-claude-store-test--one
+       (at 0 (codex-ide-claude-store-test--user "u1" nil "Run it"))
+       (at 5 (codex-ide-claude-store-test--reply
+              "a1" "u1" '((type . "tool_use") (id . "t1") (name . "Bash")
+                          (input . ((command . "ls"))))))
+       ;; Times keep their milliseconds.
+       (at 9.25 (codex-ide-claude-store-test--user
+                 "r1" "a1" [((type . "tool_result") (tool_use_id . "t1")
+                             (content . "file"))]
+                 '(toolUseResult . ((stdout . "file")))))
+       (at 12 (codex-ide-claude-store-test--reply
+               "a2" "r1" (codex-ide-claude-store-test--text "Done")))
+       ;; A record without a time takes nothing from the turn's.
+       (assq-delete-all 'timestamp
+                        (codex-ide-claude-store-test--user
+                         "m1" "a2" "Caveat" '(isMeta . t)))
+       (at 60 (codex-ide-claude-store-test--user "u2" "m1" "Again"))
+       (at 63 (codex-ide-claude-store-test--reply
+               "a3" "u2" '((type . "tool_use") (id . "t2") (name . "Bash")
+                           (input . ((command . "never ended")))))))
+      (let* ((turns (alist-get 'turns (codex-ide-claude-store-read
+                                       codex-ide-claude-store-test--one t)))
+             (times (lambda (item)
+                      (list (alist-get 'type item)
+                            (alist-get 'startedAtMs item)
+                            (alist-get 'completedAtMs item)))))
+        (should (equal (mapcar (lambda (turn)
+                                 (list (alist-get 'startedAt turn)
+                                       (alist-get 'completedAt turn)
+                                       (alist-get 'durationMs turn)))
+                               turns)
+                       (list (list (/ (ms 0) 1000) (/ (ms 12) 1000) 12000)
+                             (list (/ (ms 60) 1000) (/ (ms 63) 1000) 3000))))
+        (should (equal (mapcar times (alist-get 'items (car turns)))
+                       `(("userMessage" ,(ms 0) ,(ms 0))
+                         ("commandExecution" ,(ms 5) ,(ms 9.25))
+                         ("agentMessage" ,(ms 12) ,(ms 12)))))
+        ;; A tool that never ended stops when its turn did.
+        (should (equal (mapcar times (alist-get 'items (cadr turns)))
+                       `(("userMessage" ,(ms 60) ,(ms 60))
+                         ("commandExecution" ,(ms 63) ,(ms 63)))))))))
+
 (ert-deftest codex-ide-claude-store-leaves-out-abandoned-branches ()
   (codex-ide-claude-store-test-with-directory
     (codex-ide-claude-store-test--write

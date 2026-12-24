@@ -26,6 +26,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'iso8601)
 (require 'seq)
 (require 'subr-x)
 (require 'codex-ide-claude-events)
@@ -358,51 +359,96 @@ followed further, earlier records are taken to belong to it."
           ,@record))
     record))
 
-(defun codex-ide-claude-store--event-items (events)
-  "Return the items EVENTS completed."
-  (delq nil (mapcar (lambda (event)
-                      (and (eq (car event) 'item-completed)
-                           (plist-get (cdr event) :item)))
-                    events)))
+(defun codex-ide-claude-store--time (record)
+  "Return when RECORD was written, in milliseconds since the epoch, or nil."
+  (when-let* ((timestamp (alist-get 'timestamp record))
+              ((stringp timestamp))
+              ;; With FORM t, the fraction of a second is kept.
+              (time (ignore-errors
+                      (encode-time (iso8601-parse timestamp t)))))
+    (round (* 1000 (float-time time)))))
+
+(defun codex-ide-claude-store--timed (item started completed)
+  "Return ITEM with STARTED and COMPLETED, in milliseconds, as its times."
+  `(,@(and started `((startedAtMs . ,started)))
+    ,@(and completed `((completedAtMs . ,completed)))
+    ,@item))
+
+(defun codex-ide-claude-store--event-items (events time starts)
+  "Return the items EVENTS completed, with their times.
+TIME is when the record EVENTS came from was written, in milliseconds, or
+nil.  STARTS is a hash table of when each item began; items EVENTS begin are
+added to it, and an item began when it was completed unless it is there."
+  (let (items)
+    (dolist (event events)
+      (when-let* ((item (plist-get (cdr event) :item)))
+        (let ((id (alist-get 'id item)))
+          (pcase (car event)
+            ('item-started
+             (when (and id time (not (gethash id starts)))
+               (puthash id time starts)))
+            ('item-completed
+             (push (codex-ide-claude-store--timed
+                    item (or (and id (gethash id starts)) time) time)
+                   items))))))
+    (nreverse items)))
 
 (defun codex-ide-claude-store--user-item (record text)
   "Return the item of the TEXT the user sent with RECORD."
-  `((id . ,(alist-get 'uuid record)) (type . "userMessage")
-    (content . (((type . "text") (text . ,text))))))
+  (let ((time (codex-ide-claude-store--time record)))
+    (codex-ide-claude-store--timed
+     `((id . ,(alist-get 'uuid record)) (type . "userMessage")
+       (content . (((type . "text") (text . ,text)))))
+     time time)))
+
+(defun codex-ide-claude-store--turn-times (started ended)
+  "Return the times of a turn from STARTED to ENDED, in milliseconds.
+They are given as Codex gives a turn's: in seconds, and its duration."
+  `(,@(and started `((startedAt . ,(/ started 1000))))
+    ,@(and ended `((completedAt . ,(/ ended 1000))))
+    ,@(and started ended (>= ended started)
+           `((durationMs . ,(- ended started))))))
 
 (defun codex-ide-claude-store--turns (records)
   "Return the turns RECORDS hold, oldest first.
-A turn starts with a prompt and has the prompt's id."
+A turn starts with a prompt and has the prompt's id.  Turns and items have
+the times their records were written."
   (let ((chain (codex-ide-claude-store--chain records))
         (state (codex-ide-claude-events-make-state))
-        turns id items skipping)
+        (starts (make-hash-table :test #'equal))
+        turns id items skipping started ended)
     (cl-flet ((add (new) (setq items (append (reverse new) items)))
               (finish ()
                 (setq items
                       (append (reverse
                                (codex-ide-claude-store--event-items
                                 (codex-ide-claude-events-translate
-                                 state '((type . "result")))))
+                                 state '((type . "result")))
+                                ended starts))
                               items))
                 (when items
                   (push `((id . ,id) (status . "completed")
+                          ,@(codex-ide-claude-store--turn-times started ended)
                           (itemsView . "full") (items . ,(nreverse items)))
                         turns))
-                (setq items nil)))
+                (setq items nil started nil ended nil)))
       (dolist (record records)
-        (let ((uuid (alist-get 'uuid record)))
+        (let ((uuid (alist-get 'uuid record))
+              (time (codex-ide-claude-store--time record)))
           (if-let* ((prompt (codex-ide-claude-store--prompt record)))
               (progn
                 (setq skipping (not (gethash uuid chain)))
                 (unless skipping
                   (finish)
-                  (setq id uuid)
+                  (setq id uuid started time ended time)
                   (add (list (codex-ide-claude-store--user-item
                               record prompt)))))
             (unless (or skipping
                         (codex-ide-claude-items-true-p
                          (alist-get 'isSidechain record)))
-              (setq id (or id uuid))
+              (setq id (or id uuid)
+                    started (or started time)
+                    ended (or time ended))
               (if-let* ((steering (codex-ide-claude-store--steering record)))
                   (add (list (codex-ide-claude-store--user-item
                               record steering)))
@@ -411,7 +457,8 @@ A turn starts with a prompt and has the prompt's id."
                        (codex-ide-claude-store--event-items
                         (codex-ide-claude-events-translate
                          state
-                         (codex-ide-claude-store--message record))))))))))
+                         (codex-ide-claude-store--message record))
+                        time starts))))))))
       (finish))
     (nreverse turns)))
 

@@ -50,8 +50,8 @@
 ;;   contextCompaction, enteredReviewMode, exitedReviewMode: review
 ;;
 ;; Any item may also carry `error' (((message . M)), shown when it fails),
-;; `startedAt'/`startedAtMs', and `completedAt'/`completedAtMs'.  Arrays are lists, as JSON is parsed with
-;; `:array-type' `list'.
+;; and `startedAtMs' and `completedAtMs', in milliseconds since the epoch.
+;; Arrays are lists, as JSON is parsed with `:array-type' `list'.
 
 ;;; Code:
 
