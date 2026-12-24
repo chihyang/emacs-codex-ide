@@ -540,17 +540,37 @@
     (should-not (codex-ide-session-log-age nil now))))
 
 (ert-deftest codex-ide-session-log-formats-fixed-columns ()
-  (let ((short (codex-ide-session-log-format-line
-                :id "abc" :type ">" :message "hi" :time "3 days" :width 20))
-        (long (codex-ide-session-log-format-line
-               :id "0123456789" :type "$" :message (make-string 50 ?x)
-               :time "59 minutes" :branch "| " :width 20)))
-    (should (= (string-width short) (string-width long)))
-    (should (= (string-width short) (+ 7 1 1 1 20 1 10)))
-    (should (string-prefix-p "abc     > hi" short))
-    (should (string-suffix-p "    3 days" short))
-    (should (string-prefix-p "3456789 | $ xxx" long))
-    (should (string-match-p "x\\.\\.\\. 59 minutes\\'" long))))
+  (cl-flet ((time-column (line time)
+              ;; Times are left-aligned, so each starts in this column.
+              (should (string-suffix-p time line))
+              (- (string-width line) (string-width time))))
+    (let ((short (codex-ide-session-log-format-line
+                  :id "abc" :type ">" :message "hi" :time "3 days" :width 20))
+          (long (codex-ide-session-log-format-line
+                 :id "0123456789" :type "$" :message (make-string 50 ?x)
+                 :time "59 minutes" :branch "| " :width 20)))
+      (should (= (time-column short "3 days") (+ 7 1 1 1 20 1)))
+      (should (= (time-column long "59 minutes") (+ 7 1 1 1 20 1)))
+      (should (string-prefix-p "abc     > hi" short))
+      (should (string-match-p "hi +3 days\\'" short))
+      (should (string-prefix-p "3456789 | $ xxx" long))
+      (should (string-match-p "x\\.\\.\\. 59 minutes\\'" long))
+      ;; Times are also placed by position, since fonts can draw a
+      ;; character wider or narrower than its columns.
+      (pcase-dolist (`(,line . ,time) `((,short . "3 days")
+                                         (,long . "59 minutes")))
+        (should (equal (get-text-property (- (length line) (length time) 1)
+                                          'display line)
+                       `(space :align-to
+                               ,(+ (codex-ide-session-log--indicator-width)
+                                   7 1 1 1 20 1)))))
+      ;; Wide characters take two columns, and the time stays aligned.
+      (dolist (message '("人民日报" "在人民日报里找一找有没有用的东西"))
+        (should (= (time-column (codex-ide-session-log-format-line
+                                 :id "abc" :type "$" :message message
+                                 :time "00:38:51" :width 20)
+                                "00:38:51")
+                   (+ 7 1 1 1 20 1)))))))
 
 (ert-deftest codex-ide-session-log-renders-collapsed-turns ()
   (codex-ide-session-log-test--with-log
@@ -572,11 +592,14 @@
     ;; A failed turn marks its type column.
     (should (eq (get-text-property (+ (point) 10) 'face)
                 'codex-ide-session-log-failure))
-    ;; Every line has the same width.
+    ;; A line without a time ends where times start.
     (should (= (- (line-end-position) (line-beginning-position))
                (save-excursion
                  (codex-ide-session-log-test--goto "> Fix the refresh race")
-                 (- (line-end-position) (line-beginning-position)))))
+                 (re-search-forward
+                  (concat (regexp-quote (codex-ide-session-log-age 1700000000))
+                          "$"))
+                 (- (match-beginning 0) (line-beginning-position)))))
     ;; Turns are in the order they happened; each final reply stays
     ;; visible under its prompt.
     (should (codex-ide-session-log-test--line-visible-p
@@ -608,12 +631,13 @@
       ;; lines match with spaces in the text.
       (should (= (save-excursion (search-forward "<") (current-column))
                  (+ turn-type 2 (codex-ide-session-log--indicator-width))))
-      ;; Nesting does not change the displayed line width.
+      ;; Nesting does not change the displayed line width.  Neither line
+      ;; has a time.
       (should (= (- (line-end-position) (line-beginning-position))
                  (+ (codex-ide-session-log--indicator-width)
                     (save-excursion
                       (codex-ide-session-log-test--goto
-                       "> Fix the refresh race")
+                       "> Run the full suite")
                       (- (line-end-position) (line-beginning-position)))))))))
 
 (ert-deftest codex-ide-session-log-draws-turn-branches ()
@@ -690,6 +714,34 @@
     ;; The prompt is the turn line, not a separate item line.
     (should-not (text-property-any (point-min) (point-max)
                                    'codex-ide-session-log-node "t1/u1"))))
+
+(ert-deftest codex-ide-session-log-items-show-when-they-started ()
+  (let* ((thread-read (copy-tree (codex-ide-session-log-test--thread-read)))
+         (command (assoc '(id . "c1")
+                         (alist-get 'items
+                                    (car (alist-get 'turns
+                                                    (alist-get 'thread
+                                                               thread-read))))))
+         (line (lambda (text)
+                 (codex-ide-session-log-test--goto text)
+                 (buffer-substring-no-properties (point)
+                                                 (line-end-position))))
+         (buffer nil))
+    (setcdr command (cons '(startedAtMs . 1700000005000) (cdr command)))
+    (setq buffer (save-window-excursion
+                   (codex-ide-session-log-show-thread
+                    "t1" default-directory
+                    (codex-ide-graph-from-thread-read thread-read))))
+    (unwind-protect
+        (with-current-buffer buffer
+          ;; Items show their times as turns do.
+          (should (string-suffix-p (codex-ide-session-log-age 1700000005)
+                                   (funcall line "| $ make test")))
+          (should (string-suffix-p (codex-ide-session-log-age 1700000000)
+                                   (funcall line "> Fix the refresh race")))
+          ;; An item without a time leaves the column empty.
+          (should (string-match-p "a\\.el *\\'" (funcall line "| + a.el"))))
+      (kill-buffer buffer))))
 
 (ert-deftest codex-ide-session-log-expands-turns-by-default ()
   (let ((buffer (save-window-excursion

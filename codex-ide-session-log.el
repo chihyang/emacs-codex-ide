@@ -779,8 +779,13 @@ Like other Emacs lists, hovering names actions; eldoc describes the line."
 ID is shown shortened.  TYPE is the one-character type in TYPE-FACE,
 preceded by BRANCH, the tree connector that hangs the line off its turn.
 MESSAGE follows the type and is truncated with \"...\" so that the branch
-and message together take WIDTH.  TIME is right-aligned."
-  (let ((message-width (max 1 (- width (string-width branch)))))
+and message together take WIDTH.  TIME follows, so times start in one
+column."
+  (let* ((message-width (max 1 (- width (string-width branch))))
+         ;; Where times start, after the fold indicator turn lines have.
+         (time-column (+ (codex-ide-session-log--indicator-width)
+                         codex-ide-session-log--id-width 1
+                         (string-width branch) 1 1 message-width 1)))
     (concat
      (propertize (string-pad (codex-ide-session-log-short-id id)
                              codex-ide-session-log--id-width)
@@ -789,13 +794,12 @@ and message together take WIDTH.  TIME is right-aligned."
      (propertize branch 'face 'codex-ide-session-log-branch)
      (propertize type 'face (or type-face 'codex-ide-session-log-note))
      " "
-     (string-pad (truncate-string-to-width (or message "")
-                                           message-width nil nil "...")
-                 message-width)
-     " "
-     (propertize (string-pad (or time "") codex-ide-session-log--time-width
-                             nil t)
-                 'face 'codex-ide-session-log-time))))
+     (truncate-string-to-width (or message "") message-width nil ?\s "...")
+     ;; Fonts draw some characters narrower or wider than the columns
+     ;; Emacs counts for them, so the time is placed by position, not by
+     ;; padding alone.
+     (propertize " " 'display `(space :align-to ,time-column))
+     (propertize (or time "") 'face 'codex-ide-session-log-time))))
 
 (defun codex-ide-session-log--turn-line (graph row width)
   "Return the heading line for the turn of ROW in GRAPH with message WIDTH.
@@ -832,7 +836,8 @@ turn, before the prompt."
 (defun codex-ide-session-log--item-line (node row width last)
   "Return the line for item NODE of the turn of ROW with message WIDTH.
 LAST non-nil means NODE ends its turn's branch.  The lanes of ROW pass
-by on the left."
+by on the left.  The line ends with when NODE started, shown as the
+turn's time is."
   (concat
    (make-string (codex-ide-session-log--indicator-width) ?\s)
    (codex-ide-session-log-format-line
@@ -841,6 +846,9 @@ by on the left."
     :type-face (codex-ide-session-log-type-face node)
     :message (codex-ide-session-log-item-summary node)
     :branch (concat (plist-get row :body) (if last "`-" "| "))
+    :time (let ((raw (codex-ide-graph-node-raw node)))
+            (codex-ide-session-log-age (or (alist-get 'startedAtMs raw)
+                                           (alist-get 'startedAt raw))))
     :width width)))
 
 (defun codex-ide-session-log--graph-line (text)
